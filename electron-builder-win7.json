@@ -1,0 +1,55 @@
+{
+  "appId": "com.shreenath.auto.desktop",
+  "productName": "Shreenath Auto",
+  "npmRebuild": false,
+  "asar": true,
+  "electronVersion": "22.3.27",
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "!electron/wa-wrapper.cjs"
+  ],
+  "extraResources": [
+    {
+      "from": "build/OpenWA.zip",
+      "to": "OpenWA.zip"
+    }
+  ],
+  "directories": {
+    "buildResources": "build",
+    "output": "release"
+  },
+  "icon": "build/icon.ico",
+  "compression": "maximum",
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "ia32"
+        ]
+      }
+    ],
+    "icon": "build/icon.ico",
+    "publisherName": "Shreenath Developers",
+    "certificateFile": null,
+    "certificatePassword": null,
+    "signingHashAlgorithms": [
+      "sha256"
+    ],
+    "sign": null
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "runAfterFinish": true,
+    "uninstallDisplayName": "Shreenath Auto Uninstaller",
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "deleteAppDataOnUninstall": true,
+    "artifactName": "${productName} Setup ${version}-${arch}-win7.${ext}",
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "installerHeaderIcon": "build/icon.ico"
+  }
+}

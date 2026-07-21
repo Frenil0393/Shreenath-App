@@ -1,0 +1,649 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  *, *::before, *::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    height: 100%;
+  }
+
+  :root {
+    --colors-fills-tertiary: rgba(118, 118, 128, 0.12);
+    --colors-labels-primary: rgba(0, 0, 0, 1);
+    --colors-labels-muted: rgba(60, 60, 67, 0.6);
+    --colors-miscellaneous-segmented-control-selected-fill: rgba(255, 255, 255, 1);
+    --segmented-fill: var(--colors-fills-tertiary);
+    --segmented-label: var(--colors-labels-primary);
+    --segmented-label-muted: var(--colors-labels-muted);
+    --segmented-indicator: var(--colors-miscellaneous-segmented-control-selected-fill);
+    --animate-spin: spin 1s linear infinite;
+    --ios-blue: #3684f6;
+    --ios-focus-ring-shadow: 0 0 0 3px rgba(54, 132, 246, 0.28);
+    --messaging-sms: #3684f6;
+    --messaging-whatsapp: #32c748;
+  }
+
+  [data-colors-mode='light'] {
+    --colors-fills-tertiary: rgba(118, 118, 128, 0.12);
+    --colors-labels-primary: rgba(0, 0, 0, 1);
+    --colors-labels-muted: rgba(60, 60, 67, 0.6);
+    --colors-miscellaneous-segmented-control-selected-fill: rgba(255, 255, 255, 1);
+  }
+
+  [data-colors-mode='dark'] {
+    --colors-fills-tertiary: rgba(118, 118, 128, 0.24);
+    --colors-labels-primary: rgba(255, 255, 255, 1);
+    --colors-labels-muted: rgba(235, 235, 245, 0.65);
+    --colors-miscellaneous-segmented-control-selected-fill: rgba(108, 108, 113, 1);
+  }
+
+  [data-colors-mode='IC-light'] {
+    --colors-fills-tertiary: rgba(118, 118, 128, 0.2);
+    --colors-labels-primary: rgba(0, 0, 0, 1);
+    --colors-labels-muted: rgba(60, 60, 67, 0.6);
+    --colors-miscellaneous-segmented-control-selected-fill: rgba(255, 255, 255, 1);
+  }
+
+  [data-colors-mode='IC-dark'] {
+    --colors-fills-tertiary: rgba(118, 118, 128, 0.32);
+    --colors-labels-primary: rgba(255, 255, 255, 1);
+    --colors-labels-muted: rgba(235, 235, 245, 0.7);
+    --colors-miscellaneous-segmented-control-selected-fill: rgba(108, 108, 113, 1);
+  }
+
+  body {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', 'Helvetica', 'Arial', sans-serif;
+    font-feature-settings: 'liga' on, 'kern' on;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    scrollbar-width: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([disabled]),
+textarea:not([disabled]),
+select:not([disabled]),
+.ios-input,
+.ios-focus-ring {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([disabled]):focus,
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([disabled]):focus-visible,
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([disabled]):focus-within,
+textarea:not([disabled]):focus,
+textarea:not([disabled]):focus-visible,
+textarea:not([disabled]):focus-within,
+select:not([disabled]):focus,
+select:not([disabled]):focus-visible,
+select:not([disabled]):focus-within,
+.ios-input:focus,
+.ios-input:focus-visible,
+.ios-input:focus-within,
+.ios-focus-ring:focus,
+.ios-focus-ring:focus-visible,
+.ios-focus-ring:focus-within {
+  outline: none;
+  border-color: var(--ios-blue);
+  box-shadow: var(--ios-focus-ring-shadow);
+}
+
+html,
+body {
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+.dark body {
+  background: #08080b;
+  color: #f5f5f7;
+}
+
+#root {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* iOS-style safe area */
+.ios-safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.ios-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* iOS-style cards */
+.ios-card {
+  @apply bg-white/80 dark:bg-ios-gray-900/70 backdrop-blur-2xl rounded-[22px] border border-white/60 dark:border-white/10 p-4;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+.ios-card {
+  background-color: rgba(249, 250, 255, 0.95);
+  border-color: rgba(28, 28, 32, 0.08);
+}
+.dark .ios-card {
+  background-color: rgba(20, 20, 26, 0.9);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* iOS-style list view */
+.ios-list {
+  @apply rounded-[24px] border border-white/60 dark:border-white/10 bg-white/75 dark:bg-black/70 backdrop-blur-2xl divide-y divide-white/60 dark:divide-white/5 overflow-hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+.ios-list {
+  background-color: rgba(248, 250, 255, 0.95);
+  border-color: rgba(28, 28, 32, 0.08);
+}
+.dark .ios-list {
+  background-color: rgba(18, 18, 24, 0.9);
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.ios-list-item {
+  @apply flex w-full items-stretch gap-4 px-4 py-3 sm:px-5 sm:py-3.5 transition-colors duration-200 hover:bg-white/65 dark:hover:bg-white/10;
+}
+.ios-list-item {
+  color: #1c1c1e;
+}
+.dark .ios-list-item {
+  color: #f5f5f7;
+}
+
+/* iOS-style inputs */
+.ios-input {
+  @apply w-full px-4 py-2.5 rounded-[14px] bg-white/90 dark:bg-[#1b1b21]/85 border border-white/60 dark:border-white/15 text-[15px] font-medium text-ios-gray-900 dark:text-white placeholder:text-ios-gray-400 dark:placeholder:text-ios-gray-500 focus:outline-none focus:ring-2 focus:ring-ios-blue focus:border-ios-blue transition-all duration-200 backdrop-blur-xl;
+}
+.ios-input {
+  background-color: rgba(249, 250, 255, 0.98);
+  border-color: rgba(28, 28, 32, 0.12);
+  color: #18181b;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+.ios-input::placeholder {
+  color: rgba(60, 60, 67, 0.4);
+}
+.dark .ios-input {
+  background-color: rgba(30, 30, 38, 0.92);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f4f4f6;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.dark .ios-input::placeholder {
+  color: rgba(235, 235, 245, 0.45);
+}
+
+.ios-select-placeholder {
+  color: rgba(60, 60, 67, 0.4);
+}
+
+.dark .ios-select-placeholder {
+  color: rgba(235, 235, 245, 0.45);
+}
+
+input[type='date'].ios-input,
+select.ios-input {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+}
+
+select.ios-input[data-has-value='false'] {
+  color: rgba(60, 60, 67, 0.45);
+}
+
+.dark select.ios-input[data-has-value='false'] {
+  color: rgba(235, 235, 245, 0.45);
+}
+
+input[type='date'].ios-input::-webkit-calendar-picker-indicator {
+  opacity: 0;
+}
+
+select.ios-input::-ms-expand {
+  display: none;
+}
+
+/* iOS-style form labels */
+.ios-label {
+  @apply block text-[13px] text-ios-gray-600 dark:text-ios-gray-300 mb-1.5 ml-1;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* iOS-style toggle switch */
+.ios-toggle {
+  @apply relative inline-block w-12 h-7 rounded-full transition-colors;
+}
+
+.ios-toggle input:checked + .ios-toggle-slider {
+  @apply bg-green-500;
+}
+
+.ios-toggle-slider {
+  @apply absolute inset-0 rounded-full bg-gray-300 dark:bg-gray-600 transition-colors duration-200;
+}
+
+.ios-toggle-slider::before {
+  content: '';
+  @apply absolute top-0.5 left-0.5 w-6 h-6 rounded-full bg-white shadow-md transition-transform duration-200;
+}
+
+.ios-toggle input:checked + .ios-toggle-slider::before {
+  @apply translate-x-5;
+}
+
+/* Dark mode */
+.dark {
+  @apply bg-black text-white;
+  --ios-blue: #3684f6;
+  --ios-green: #32c748;
+  --ios-focus-ring-color: rgba(54, 132, 246, 0.28);
+  --ios-focus-ring-shadow: 0 0 0 3px rgba(54, 132, 246, 0.4);
+}
+
+/* Smooth scrolling everywhere */
+* {
+  -webkit-overflow-scrolling: touch;
+}
+
+.segmented-control-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  height: 2.25rem;
+  width: 100%;
+  max-width: 370px;
+  margin: 0 auto;
+  padding: 0.25rem 0.5rem;
+  border-radius: 9999px;
+  background-color: var(--colors-fills-tertiary);
+  backdrop-filter: blur(18px);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+
+.segmented-control-tab {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  padding: 0.25rem 0.625rem;
+  min-height: 1.75rem;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  transition: color 0.18s ease, transform 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.segmented-control-tab:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.3);
+  outline-offset: 2px;
+}
+
+.segmented-control-tab:active {
+  transform: scale(0.97);
+}
+
+.segmented-control-indicator {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -0.25rem;
+  right: -0.25rem;
+  border-radius: 1.25rem;
+  background-color: var(--colors-miscellaneous-segmented-control-selected-fill);
+  box-shadow: 0 2px 20px rgba(0, 0, 0, 0.06);
+  z-index: 0;
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+
+.segmented-control-label {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  font-family: 'SF_Pro-Medium', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  letter-spacing: -0.005em;
+  font-weight: 500;
+  color: var(--segmented-label-muted);
+  white-space: nowrap;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.25s ease, font-weight 0.2s ease;
+}
+
+.segmented-control-label-active {
+  /* Use the same family and weight as the normal label to avoid bolding
+     the active tab — preserve color change only. */
+  font-family: 'SF_Pro-Medium', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  font-weight: 500;
+  color: var(--colors-labels-primary);
+}
+
+
+/* iOS shadow helpers */
+.shadow-ios-sm {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.shadow-ios-md {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 2px 4px rgba(0, 0, 0, 0.08);
+}
+
+.shadow-ios-lg {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.shadow-ios-xl {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.08);
+}
+
+.dark .shadow-ios-sm {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.dark .shadow-ios-md {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.dark .shadow-ios-lg {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.dark .shadow-ios-xl {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 4px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* Error / required field animation */
+@keyframes ios-field-shake {
+  0% { transform: translateX(0); }
+  15% { transform: translateX(-6px); }
+  30% { transform: translateX(6px); }
+  45% { transform: translateX(-4px); }
+  60% { transform: translateX(4px); }
+  75% { transform: translateX(-2px); }
+  90% { transform: translateX(2px); }
+  100% { transform: translateX(0); }
+}
+
+.ios-field-error {
+  border-color: #FF3B30 !important;
+  box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.12);
+  animation: ios-field-shake 360ms ease-in-out;
+}
+
+/* Utility to show validation hint under field */
+.ios-field-hint {
+  color: #FF3B30;
+  font-size: 12px;
+  margin-top: 6px;
+  font-weight: 600;
+}
+
+/* iOS radius helpers */
+.ios-radius-sm {
+  border-radius: 8px;
+}
+
+.ios-radius-md {
+  border-radius: 12px;
+}
+
+.ios-radius-lg {
+  border-radius: 16px;
+}
+
+.ios-radius-xl {
+  border-radius: 20px;
+}
+
+.ios-radius-2xl {
+  border-radius: 24px;
+}
+
+/* iOS focus states */
+.ios-focus-ring {
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.ios-focus-ring:focus,
+.ios-focus-ring:focus-visible,
+.ios-focus-ring:focus-within {
+  outline: none;
+  border-color: var(--ios-blue);
+  box-shadow: var(--ios-focus-ring-shadow);
+}
+
+/* iOS buttons */
+.ios-btn-primary,
+.ios-btn-secondary,
+.ios-btn-whatsapp {
+  border-radius: 16px;
+  font-weight: 600;
+  padding: 0.65rem 1.1rem;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  will-change: transform, box-shadow;
+}
+
+.ios-btn-primary {
+  background-color: var(--messaging-sms);
+  color: #fff;
+  box-shadow: none;
+}
+
+.ios-btn-primary:hover {
+  filter: brightness(1.03);
+}
+
+.ios-btn-primary:active {
+  transform: scale(0.97);
+  filter: brightness(0.97);
+}
+
+.ios-btn-secondary {
+  background-color: rgba(255, 255, 255, 0.95);
+  color: rgba(28, 28, 30, 0.9);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(30px);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.ios-btn-secondary:hover {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 2px 4px rgba(0, 0, 0, 0.08);
+}
+
+.ios-btn-secondary:active {
+  transform: scale(0.97);
+}
+
+.dark .ios-btn-secondary {
+  background-color: rgba(28, 28, 30, 0.92);
+  color: #f5f5f7;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.ios-btn-whatsapp {
+  background-color: var(--messaging-whatsapp);
+  color: #fff;
+  box-shadow: none;
+}
+
+.ios-btn-whatsapp:hover {
+  filter: brightness(1.03);
+}
+
+.ios-btn-whatsapp:active {
+  transform: scale(0.97);
+  filter: brightness(0.97);
+}
+
+.ios-btn-sms {
+  background-color: var(--messaging-sms);
+  color: #fff;
+  box-shadow: none;
+}
+
+.ios-btn-sms:hover {
+  filter: brightness(1.03);
+}
+
+.ios-btn-sms:active {
+  transform: scale(0.97);
+  filter: brightness(0.97);
+}
+
+@layer components {
+  .ios-spinner {
+    position: relative;
+    width: 30px;
+    height: 30px;
+  }
+
+  .ios-spinner-line {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 10px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #5ac8fa 0%, #3684f6 100%);
+    transform-origin: center;
+    animation: ios-spinner-fade 1s linear infinite;
+  }
+
+  .dark .ios-spinner-line {
+    background: linear-gradient(180deg, rgba(117, 205, 255, 0.95) 0%, rgba(86, 161, 246, 0.95) 100%);
+  }
+
+  .ios-progress-track {
+    position: relative;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.08);
+    overflow: hidden;
+  }
+
+  .dark .ios-progress-track {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  .ios-progress-fill {
+    position: absolute;
+    inset: 0;
+    width: 35%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #3684f6 0%, #5ac8fa 100%);
+    transform-origin: left center;
+    animation: ios-progress-slide 1.6s ease-in-out infinite;
+  }
+}
+
+/* Custom Smooth Scrolling & Unified Scrollbar styling to fix scrolling jitters */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 120, 128, 0.15) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 128, 0.25);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 128, 0.4);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Force hardware accelerated scrolling on layout containers to prevent jitters */
+.overflow-y-auto, .overflow-x-auto {
+  scroll-behavior: smooth !important;
+  -webkit-overflow-scrolling: touch !important;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+  will-change: scroll-position, transform;
+}
+
+@keyframes ios-spinner-fade {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.15;
+  }
+}
+
+@keyframes ios-progress-slide {
+  0% {
+    transform: translateX(-120%);
+  }
+  50% {
+    transform: translateX(10%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}

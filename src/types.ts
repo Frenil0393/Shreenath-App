@@ -1,0 +1,113 @@
+export interface Record {
+  id: string;
+  vehicleNumber: string;
+  clientName: string;
+  phoneNumber: string;
+  expiryDate: string;
+  createdAt: number;
+  amount?: string; // For pending payments
+}
+
+export type RecordType = 'insurance' | 'puc' | 'fitness' | 'registration' | 'pending';
+
+export type NotificationStatus = 'expired' | 'today' | 'tomorrow' | 'in2days' | 'inweek';
+
+export type SendChannel = 'whatsapp' | 'sms';
+
+export interface SentReminderEntry {
+  id: string;
+  vehicleNumber: string;
+  clientName: string;
+  documentType: string;
+  recordType: RecordType;
+  status: NotificationStatus;
+  sentAt: number;
+  channel: SendChannel;
+  expiryDateISO: string;
+  amount?: string;
+  notes?: string;
+  phoneNumber?: string;
+  deliveryStatus?: 'success' | 'failed_no_whatsapp' | 'failed_error';
+  deliveryError?: string;
+}
+
+export type AppMode = 'instant' | 'record';
+
+export interface ClientRecord {
+  id: string;
+  vehicleNumber: string;
+  clientName: string;
+  phoneNumber: string;
+  insurance?: {
+    expiryDate: string;
+    vehicleDetails?: string;
+    insuranceCompany?: string;
+    policyNumber?: string;
+    notes?: string;
+    notified?: boolean;
+  };
+  puc?: {
+    expiryDate: string;
+    vehicleDetails?: string;
+    notes?: string;
+    notified?: boolean;
+  };
+  fitness?: {
+    expiryDate: string;
+    vehicleDetails?: string;
+    notes?: string;
+    notified?: boolean;
+  };
+  registration?: {
+    expiryDate: string;
+    vehicleDetails?: string;
+    notes?: string;
+    notified?: boolean;
+  };
+  pending?: {
+    expiryDate: string;
+    amount: string;
+    notified?: boolean;
+  };
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface YearData {
+  year: string;
+  records: ClientRecord[];
+}
+
+export interface MessageTemplate {
+  insurance: string;
+  puc: string;
+  fitness: string;
+  registration: string;
+  pending: string;
+  signature: string;
+}
+
+export interface Settings {
+  theme: 'light' | 'dark' | 'system';
+  showTutorial: boolean;
+  language: 'gu';
+  messageTemplates: MessageTemplate;
+  activeYear?: string;
+  insuranceCompanies: string[];
+  autoReminderEnabled?: boolean;
+  whatsappAutomateUrl?: string;
+  whatsappAutomateApiKey?: string;
+  whatsappAutomateSessionId?: string;
+  mockWhatsAppAutomate?: boolean;
+}
+
+export const DEFAULT_TEMPLATES: MessageTemplate = {
+  insurance: `પ્રતિ શ્રી [Client Name],\n        આપના વાહન નંબર *[Vehicle Number]* નો વીમો તારીખ - *[Expiry Date]* ના રોજ પૂરો થાય છે તો રીન્યુ કરવા આજે જ સંપર્ક કરો.\n\n[Company Signature]`,
+  puc: `પ્રતિ શ્રી [Client Name],\n        આપના વાહન નંબર *[Vehicle Number]* નું PUC પ્રમાણપત્ર તારીખ - *[Expiry Date]* ના રોજ સમાપ્ત થાય છે તો તેનું નવિનીકરણ કરવા આજે જ સંપર્ક કરો.\n\n[Company Signature]`,
+  fitness: `પ્રતિ શ્રી [Client Name],\n        આપના વાહન નંબર *[Vehicle Number]* નું ફિટનેસ પ્રમાણપત્ર તારીખ - *[Expiry Date]* ના રોજ પૂર્ણ થાય છે તો તેને નવિનીકરણ કરવા માટે આજે જ સંપર્ક કરો.\n\n[Company Signature]`,
+  registration: `પ્રતિ શ્રી [Client Name],\n        આપના વાહન નંબર *[Vehicle Number]* નું રજીસ્ટ્રેશન તારીખ - *[Expiry Date]* ના રોજ પૂર્ણ થાય છે તો તેને સમયસર નવિનીકરણ કરવા માટે આજે જ સંપર્ક કરો.\n\n[Company Signature]`,
+  pending: `પ્રતિ શ્રી [Client Name],\n        આપના વાહન નંબર *[Vehicle Number]* ની બાકી રકમ *[Amount]* ચુકવવાની બાકી છે. કૃપા કરીને તારીખ - *[Expiry Date]* પહેલા ચુકવણી માટે આજે જ સંપર્ક કરો.\n\n[Company Signature]`,
+  signature: `શ્રીનાથ ઑટો એડવાઇઝર\nMo. 9825866262\nMo. 9925466261`
+};
+
+export type DesktopView = 'record' | 'instant' | 'dashboard' | 'openwa';

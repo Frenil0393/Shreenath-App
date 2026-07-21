@@ -1,0 +1,88 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useLocalStorage } from './useLocalStorage';
+
+export function useTheme() {
+  const [theme, setTheme] = useLocalStorage<'light' | 'dark' | 'system'>('theme', 'system');
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) {
+      return 'light';
+    }
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
+
+  const prefersDarkQuery = useMemo(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) {
+      return null;
+    }
+    return window.matchMedia('(prefers-color-scheme: dark)');
+  }, []);
+
+  useEffect(() => {
+    const root = window.document.documentElement;
+  const pendingTimeouts: number[] = []; // Track retries to cancel on cleanup
+    const notifyAndroid = (mode: 'light' | 'dark', attempt = 0) => {
+      const bridge = (window as any)?.AndroidThemeBridge as { setTheme?: (value: string) => void } | undefined;
+      const setter = bridge?.setTheme;
+      if (typeof setter === 'function') {
+        try {
+          setter(mode);
+          if (pendingTimeouts.length) {
+            pendingTimeouts.forEach(timeoutId => window.clearTimeout(timeoutId));
+            pendingTimeouts.length = 0;
+          }
+        } catch {
+          if (attempt < 20) {
+            const timeout = attempt < 6 ? 120 : attempt < 12 ? 180 : 260;
+            const timeoutId = window.setTimeout(() => notifyAndroid(mode, attempt + 1), timeout);
+            pendingTimeouts.push(timeoutId);
+          }
+        }
+        return;
+      }
+      if (attempt < 20) {
+        const timeout = attempt < 6 ? 120 : attempt < 12 ? 180 : 260;
+        const timeoutId = window.setTimeout(() => notifyAndroid(mode, attempt + 1), timeout);
+        pendingTimeouts.push(timeoutId);
+      }
+    };
+
+    const computeResolvedTheme = () => {
+      if (theme === 'system') {
+        const prefersDark = prefersDarkQuery?.matches ?? false;
+        return prefersDark ? 'dark' : 'light';
+      }
+      return theme;
+    };
+
+    const applyTheme = (mode: 'light' | 'dark') => {
+      root.classList.remove('light', 'dark');
+      root.classList.add(mode);
+      root.dataset.colorsMode = mode;
+      notifyAndroid(mode);
+    };
+
+    const nextResolved = computeResolvedTheme();
+    setResolvedTheme(nextResolved);
+    applyTheme(nextResolved);
+
+    if (theme !== 'system' || !prefersDarkQuery) {
+      return () => {
+        pendingTimeouts.forEach(timeoutId => window.clearTimeout(timeoutId));
+      };
+    }
+
+    const handleChange = (event: MediaQueryListEvent) => {
+      const mode = event.matches ? 'dark' : 'light';
+      setResolvedTheme(mode);
+      applyTheme(mode);
+    };
+
+    prefersDarkQuery.addEventListener('change', handleChange);
+    return () => {
+      prefersDarkQuery.removeEventListener('change', handleChange);
+      pendingTimeouts.forEach(timeoutId => window.clearTimeout(timeoutId));
+    };
+  }, [theme, prefersDarkQuery]);
+
+  return { theme, setTheme, resolvedTheme };
+}

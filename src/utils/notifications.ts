@@ -1,0 +1,269 @@
+import { ClientRecord, RecordType, YearData } from '../types';
+
+export interface ExpiryNotification {
+  record: ClientRecord;
+  type: RecordType;
+  expiryDate: string;
+  daysUntilExpiry: number;
+  amount?: string;
+}
+
+const RECORD_TYPES: RecordType[] = ['insurance', 'puc', 'fitness', 'registration', 'pending'];
+
+const normalizeDate = (value: string) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  date.setHours(0, 0, 0, 0);
+  return date;
+};
+
+type RecordEntry = {
+  expiryDate: string;
+  notified?: boolean;
+  amount?: string;
+  [key: string]: unknown;
+};
+
+const resolveActiveEntry = (record: ClientRecord, type: RecordType): RecordEntry | null => {
+  const entry = record[type] as RecordEntry | undefined;
+  if (!entry || !entry.expiryDate) {
+    return null;
+  }
+
+  if (entry.notified) {
+    return null;
+  }
+
+  return entry;
+};
+
+export const collectExpiringNotifications = (
+  yearDataList: YearData[],
+  thresholdInDays = 30
+): ExpiryNotification[] => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const notifications: ExpiryNotification[] = [];
+
+  console.log('Collecting notifications from', yearDataList.length, 'years');
+
+  yearDataList.forEach(yearData => {
+    console.log(`Checking year ${yearData.year} with ${yearData.records.length} records`);
+    yearData.records.forEach(record => {
+      RECORD_TYPES.forEach(type => {
+        const entry = resolveActiveEntry(record, type);
+        if (!entry) {
+          return;
+        }
+
+        const vehicleNumber = record.vehicleNumber
+          ? record.vehicleNumber.trim().toUpperCase()
+          : record.vehicleNumber;
+        const rawExpiry = entry.expiryDate;
+        const expiryDate = normalizeDate(rawExpiry);
+        if (!expiryDate) {
+          console.warn(`Invalid date format for ${vehicleNumber} - ${type}: ${rawExpiry}`);
+          return;
+        }
+
+        const diffTime = expiryDate.getTime() - today.getTime();
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+        console.log(`${vehicleNumber} (${type}): expires in ${diffDays} days (${rawExpiry})`);
+
+        if (type === 'pending') {
+          if (diffDays >= 0) {
+            console.log(`${vehicleNumber} pending amount not yet overdue, skipping notification`);
+            return;
+          }
+
+          const overdueDays = Math.abs(diffDays);
+          if (overdueDays < 24) {
+            console.log(`${vehicleNumber} pending amount overdue ${overdueDays} days, waiting until it is within one week of 30 days`);
+            return;
+          }
+        } else if (diffDays > thresholdInDays) {
+          return;
+        }
+
+        notifications.push({
+          record,
+          type,
+          expiryDate: rawExpiry,
+          daysUntilExpiry: diffDays,
+          amount: type === 'pending' ? entry.amount : undefined
+        });
+      });
+    });
+  });
+
+  console.log(`Found ${notifications.length} expiring notifications`);
+  return notifications.sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry);
+};
+
+/**
+ * Schedule notifications for expiring documents
+ * This creates scheduled notifications for documents expiring at various intervals
+ */
+export interface ScheduledNotification {
+  id: string;
+  vehicleNumber: string;
+  recordType: RecordType;
+  expiryDate: Date;
+  scheduledDate: Date;
+  title: string;
+  body: string;
+  daysBeforeExpiry: number;
+}
+
+const NOTIFICATION_INTERVALS = [30, 15, 7, 3, 1, 0]; // Days before expiry to notify
+
+export const scheduleNotifications = (
+  yearDataList: YearData[]
+): ScheduledNotification[] => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const scheduledNotifications: ScheduledNotification[] = [];
+
+  yearDataList.forEach(yearData => {
+    yearData.records.forEach(record => {
+      RECORD_TYPES.forEach(type => {
+        const entry = resolveActiveEntry(record, type);
+        if (!entry) {
+          return;
+        }
+
+        const vehicleNumber = record.vehicleNumber
+          ? record.vehicleNumber.trim().toUpperCase()
+          : record.vehicleNumber;
+        const expiryDate = normalizeDate(entry.expiryDate);
+        if (!expiryDate) {
+          return;
+        }
+
+        // Skip pending type for scheduled notifications
+        if (type === 'pending') {
+          return;
+        }
+
+        // Schedule notifications at different intervals
+        NOTIFICATION_INTERVALS.forEach(daysBeforeExpiry => {
+          const scheduledDate = new Date(expiryDate);
+          scheduledDate.setDate(scheduledDate.getDate() - daysBeforeExpiry);
+
+          // Only schedule future notifications
+          if (scheduledDate >= today) {
+            const title = daysBeforeExpiry === 0
+              ? `${getRecordTypeLabel(type)} Expires Today!`
+              : daysBeforeExpiry === 1
+              ? `${getRecordTypeLabel(type)} Expires Tomorrow`
+              : `${getRecordTypeLabel(type)} Expiring Soon`;
+
+            const body = daysBeforeExpiry === 0
+              ? `${vehicleNumber}: ${getRecordTypeLabel(type)} expires today`
+              : daysBeforeExpiry === 1
+              ? `${vehicleNumber}: ${getRecordTypeLabel(type)} expires tomorrow`
+              : `${vehicleNumber}: ${getRecordTypeLabel(type)} expires in ${daysBeforeExpiry} days`;
+
+            scheduledNotifications.push({
+              id: `${yearData.year}-${vehicleNumber}-${type}-${daysBeforeExpiry}`,
+              vehicleNumber,
+              recordType: type,
+              expiryDate,
+              scheduledDate,
+              title,
+              body,
+              daysBeforeExpiry,
+            });
+          }
+        });
+      });
+    });
+  });
+
+  return scheduledNotifications.sort((a, b) => 
+    a.scheduledDate.getTime() - b.scheduledDate.getTime()
+  );
+};
+
+/**
+ * Get human-readable label for record type
+ */
+const getRecordTypeLabel = (type: RecordType): string => {
+  const labels: Record<RecordType, string> = {
+    insurance: 'Insurance',
+    puc: 'PUC',
+    fitness: 'Fitness',
+    registration: 'Registration',
+    pending: 'Pending Payment',
+  };
+  return labels[type] || type;
+};
+
+/**
+ * Request notification permissions (for web)
+ */
+export const requestNotificationPermission = async (): Promise<boolean> => {
+  if (!('Notification' in window)) {
+    console.warn('Notifications not supported in this browser');
+    return false;
+  }
+
+  if (Notification.permission === 'granted') {
+    return true;
+  }
+
+  if (Notification.permission === 'denied') {
+    return false;
+  }
+
+  const permission = await Notification.requestPermission();
+  return permission === 'granted';
+};
+
+/**
+ * Show a browser notification
+ */
+export const showNotification = async (
+  title: string,
+  body: string,
+  icon?: string
+): Promise<void> => {
+  const hasPermission = await requestNotificationPermission();
+  
+  if (!hasPermission) {
+    console.warn('Notification permission not granted');
+    return;
+  }
+
+  new Notification(title, {
+    body,
+    icon: icon || '/icon.png',
+    badge: '/badge.png',
+    tag: `shreenath-auto-${Date.now()}`,
+    requireInteraction: false,
+  });
+};
+
+/**
+ * Get notifications that should be shown today
+ */
+export const getTodaysNotifications = (
+  scheduledNotifications: ScheduledNotification[]
+): ScheduledNotification[] => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  return scheduledNotifications.filter(notification => {
+    const schedDate = new Date(notification.scheduledDate);
+    schedDate.setHours(0, 0, 0, 0);
+    return schedDate >= today && schedDate < tomorrow;
+  });
+};

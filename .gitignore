@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+OpenWA/node_modules/
+
+# Production builds & installers
+dist/
+release/
+build/OpenWA.zip
+
+# Environment variables & secrets
+.env
+.env.local
+.config
+
+# Logs
+*.log
+logs/
+
+# IDE / OS junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
