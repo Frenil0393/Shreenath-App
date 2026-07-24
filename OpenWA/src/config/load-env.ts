@@ -4,6 +4,16 @@ import * as path from 'path';
 import { writeSecretFile } from '../common/utils/secret-file';
 import { clearBlankEnv, BLANK_SHADOWED_ENV_KEYS } from './env-precedence';
 
+// Polyfill ReadableStream for compatibility with older Node/Electron environments (like Electron 22 on Win7)
+try {
+  if (typeof global.ReadableStream === 'undefined') {
+    const { ReadableStream } = require('stream/web');
+    (global as any).ReadableStream = ReadableStream;
+  }
+} catch (e) {
+  // Best-effort fallback
+}
+
 /**
  * Load configuration into process.env BEFORE any application module is imported.
  *
