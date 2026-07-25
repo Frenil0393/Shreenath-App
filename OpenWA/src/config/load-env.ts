@@ -14,6 +14,15 @@ try {
   // Best-effort fallback
 }
 
+// Polyfill global crypto for older Node/Electron environments (like Electron 22 on Win7)
+try {
+  if (typeof global.crypto === 'undefined') {
+    (global as any).crypto = require('crypto');
+  }
+} catch (e) {
+  // Best-effort fallback
+}
+
 /**
  * Load configuration into process.env BEFORE any application module is imported.
  *

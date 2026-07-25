@@ -17,7 +17,7 @@ export class CreateStatusUpdates1784822470680 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
     if (await queryRunner.hasTable('status_updates')) return;
 
-    const isPostgres = queryRunner.dataSource.options.type === 'postgres';
+    const isPostgres = queryRunner.connection.options.type === 'postgres';
     const boolFalse = isPostgres ? 'false' : '0';
     const idColumn = isPostgres
       ? `"id" varchar PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::varchar`
