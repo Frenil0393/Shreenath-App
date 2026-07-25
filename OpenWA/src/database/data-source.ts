@@ -10,7 +10,7 @@ const dbType = process.env.DATABASE_TYPE || 'sqlite';
 
 const sourceGlob = (...segments: string[]): string => path.join(__dirname, ...segments).replace(/\\/g, '/');
 
-// Scoped to the DATA-owned modules only (session/webhook/message/template/engine/integration), mirroring
+// Scoped to the DATA-owned modules only (session/webhook/message/template/engine/integration/status-store), mirroring
 // the runtime data connection (app.module.ts). A broad '**' glob would also sweep in the main-owned
 // auth/audit entities and pollute `migration:generate` against the data DB with their DDL.
 const dataEntities = [
@@ -20,12 +20,13 @@ const dataEntities = [
   sourceGlob('..', 'modules', 'template', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'engine', '**', '*.entity{.ts,.js}'),
   sourceGlob('..', 'modules', 'integration', '**', '*.entity{.ts,.js}'),
+  sourceGlob('..', 'modules', 'status-store', '**', '*.entity{.ts,.js}'),
 ];
 const dataMigrations = [sourceGlob('migrations', '*{.ts,.js}')];
 
 // SQLite configuration
 const sqliteDataSourceOptions: DataSourceOptions = {
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: process.env.DATABASE_NAME || './data/openwa.sqlite',
   entities: dataEntities,
   migrations: dataMigrations,

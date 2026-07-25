@@ -41,15 +41,34 @@ interface MessageReactionEvent {
   timestamp: string;
 }
 
+interface MessageEditedEvent {
+  sessionId: string;
+  messageId: string;
+  chatId: string;
+  body: string;
+  timestamp: number;
+}
+
 interface MessageRevokedEvent {
   sessionId: string;
   id: string;
+  /**
+   * Id of the ORIGINAL deleted message. Optional: whatsapp-web.js can only resolve it when the
+   * original is still in its local store, and Baileys sets it identical to `id`.
+   */
+  revokedId?: string;
   chatId: string;
   from: string;
   to: string;
   body: string;
   type: string;
   timestamp: number;
+}
+
+/** A freshly ingested contact status (story) — the dashboard uses it purely as a refetch signal. */
+interface StatusReceivedEvent {
+  sessionId: string;
+  timestamp: string;
 }
 
 interface WebSocketEvents {
@@ -59,6 +78,8 @@ interface WebSocketEvents {
   onMessageAck?: (event: MessageAckEvent) => void;
   onMessageReaction?: (event: MessageReactionEvent) => void;
   onMessageRevoked?: (event: MessageRevokedEvent) => void;
+  onMessageEdited?: (event: MessageEditedEvent) => void;
+  onStatusReceived?: (event: StatusReceivedEvent) => void;
 }
 
 // Shape of the server -> client event envelope produced by the NestJS gateway.
@@ -193,6 +214,9 @@ export function useWebSocket(events: WebSocketEvents = {}) {
         case 'message.sent':
           events.onMessage?.({ sessionId, message: data, timestamp: msg.timestamp });
           break;
+        case 'status.received':
+          events.onStatusReceived?.({ sessionId, timestamp: msg.timestamp });
+          break;
         case 'message.ack':
           events.onMessageAck?.({
             sessionId,
@@ -218,11 +242,33 @@ export function useWebSocket(events: WebSocketEvents = {}) {
           events.onMessageRevoked?.({
             sessionId,
             id: String(data.id),
+            // Not String()-coerced like its neighbours: the field is optional on the wire, and
+            // String(undefined) would yield the truthy literal "undefined" and defeat the fallback.
+            revokedId: typeof data.revokedId === 'string' ? data.revokedId : undefined,
             chatId: String(data.chatId),
             from: String(data.from),
             to: String(data.to),
             body: String(data.body ?? ''),
             type: String(data.type),
+            timestamp: Number(data.timestamp),
+          });
+          break;
+        case 'message.edited':
+          // Keep optional/malformed wire fields from becoming the truthy strings "undefined"/"null"
+          // and accidentally matching an unrelated cached row.
+          if (
+            typeof data.messageId !== 'string' ||
+            !data.messageId ||
+            typeof data.chatId !== 'string' ||
+            typeof data.body !== 'string'
+          ) {
+            break;
+          }
+          events.onMessageEdited?.({
+            sessionId,
+            messageId: data.messageId,
+            chatId: data.chatId,
+            body: data.body,
             timestamp: Number(data.timestamp),
           });
           break;

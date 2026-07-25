@@ -11,6 +11,7 @@ import {
   ListObjectsV2Command,
   GetObjectCommand,
   PutObjectCommand,
+  DeleteObjectCommand,
   HeadBucketCommand,
   CreateBucketCommand,
 } from '@aws-sdk/client-s3';
@@ -63,15 +64,19 @@ export class StorageService {
       const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY || process.env.S3_SECRET_KEY || s3Config.secretAccessKey;
       const region = process.env.S3_REGION || s3Config.region || 'us-east-1';
 
-      if (endpoint && accessKeyId && secretAccessKey) {
+      // Standard AWS S3 needs only credentials + region — the SDK derives the regional endpoint, and
+      // an `endpoint` is only required for S3-compatible stores (MinIO, R2, …). Requiring it dropped
+      // valid AWS configs to a silent local fallback (#735). forcePathStyle is likewise a path-style
+      // concern (MinIO/etc.); AWS S3 uses virtual-hosted addressing — so tie both to the endpoint.
+      if (accessKeyId && secretAccessKey) {
         this.s3Client = new S3Client({
-          endpoint,
+          ...(endpoint ? { endpoint } : {}),
           region,
           credentials: {
             accessKeyId,
             secretAccessKey,
           },
-          forcePathStyle: true, // Required for MinIO
+          ...(endpoint ? { forcePathStyle: true } : {}), // Required for path-style stores (MinIO)
         });
         this.s3Bucket = process.env.S3_BUCKET || s3Config.bucket || 'openwa';
         void this.initializeS3Bucket();
@@ -182,6 +187,22 @@ export class StorageService {
       return this.putS3File(filePath, data);
     }
     return this.putLocalFile(filePath, data);
+  }
+
+  /**
+   * Delete a file previously written via `putFile`. Same unsafe-key guard as `getFile`/`putFile` (both
+   * backends key off it, S3's has no host filesystem to check `isPathWithin` against). Missing-file is
+   * treated as success on both backends (local: ENOENT is swallowed; S3 DeleteObject is idempotent by
+   * design) so a caller doesn't have to special-case "already gone".
+   */
+  async deleteFile(filePath: string): Promise<void> {
+    if (!isSafeStorageKey(filePath)) {
+      throw new Error(`Refusing to delete an unsafe storage key: ${filePath}`);
+    }
+    if (this.storageType === 's3' && this.s3Client && this.s3Available) {
+      return this.deleteS3File(filePath);
+    }
+    return this.deleteLocalFile(filePath);
   }
 
   async getFileCount(): Promise<{ count: number; sizeBytes: number }> {
@@ -421,6 +442,18 @@ export class StorageService {
     await fs.promises.writeFile(fullPath, data);
   }
 
+  private async deleteLocalFile(filePath: string): Promise<void> {
+    if (!isPathWithin(this.localPath, filePath)) {
+      throw new Error(`Refusing to delete outside storage root: ${filePath}`);
+    }
+    const fullPath = path.join(this.localPath, filePath);
+    try {
+      await fs.promises.unlink(fullPath);
+    } catch (error: unknown) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+
   // ============================================================================
   // S3 Storage Operations
   // ============================================================================
@@ -486,6 +519,17 @@ export class StorageService {
         Bucket: this.s3Bucket,
         Key: `media/${filePath}`,
         Body: data,
+      }),
+    );
+  }
+
+  private async deleteS3File(filePath: string): Promise<void> {
+    if (!this.s3Client) throw new Error('S3 client not initialized');
+
+    await this.s3Client.send(
+      new DeleteObjectCommand({
+        Bucket: this.s3Bucket,
+        Key: `media/${filePath}`,
       }),
     );
   }
