@@ -24,7 +24,7 @@
 [![WhatsApp](https://img.shields.io/badge/Automation-Embedded%20OpenWA-25D366?style=flat-square)](#3-zero-config-embedded-openwa--automated-messaging)
 [![Support](https://img.shields.io/badge/Support-%2B91%2098245%2066262-FF9500?style=flat-square)](#support--contact)
 
-[Overview](#overview) • [Visual Showcase](#visual-showcase) • [iOS Blur & Gestures](#ios-6px-backdrop-blur--gesture-physics) • [Core Features](#core-features) • [Architecture](#system-architecture) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
+[Overview](#overview) • [Visual Showcase](#visual-showcase) • [Fluid Blur & Gestures](#custom-6px-frosted-blur--gesture-physics) • [Core Features](#core-features) • [Architecture](#system-architecture) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
 
 > 📊 **Launch Presentation Included:** Open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx) for the animated Gujarati-English launch showcase.
 
@@ -39,7 +39,7 @@
 It tracks five compliance categories (**Insurance**, **PUC**, **Fitness**, **Registration**, and **Pending Fees**), extracts details directly from policy PDFs, synchronizes branch data in real time across PC and Android via Firebase Firestore, backs up daily at **5:00 PM**, and dispatches personalized Gujarati WhatsApp and SMS renewal alerts through a **zero-config embedded OpenWA engine** — including full native support on legacy **Windows 7 32-bit** branch machines.
 
 ### Highlights in v4.5.0
-- **Unified iOS `6px` Frosted Backdrop Blur & Spring Gestures**: Consistent `0px ↔ 6px` synchronized blur across desktop modals, mobile action sheets, drag-to-dismiss popups, and swipe-right mobile sidebar navigation ([`src/utils/motion.ts`](./src/utils/motion.ts), [`src/hooks/useSyncedOverlay.ts`](./src/hooks/useSyncedOverlay.ts)).
+- **Unified `6px` Frosted Backdrop Blur & Spring Gestures**: Consistent `0px ↔ 6px` synchronized blur across desktop modals, mobile action sheets, drag-to-dismiss popups, and swipe-right mobile sidebar navigation ([`src/utils/motion.ts`](./src/utils/motion.ts), [`src/hooks/useSyncedOverlay.ts`](./src/hooks/useSyncedOverlay.ts)).
 - **First-Class Windows 7 (32-bit / `ia32`) Native OpenWA**: Custom Electron 22.3.27 entry ([`electron/main-win7.cjs`](./electron/main-win7.cjs)) + Node Web-API polyfill runner ([`electron/win7-openwa-runner.cjs`](./electron/win7-openwa-runner.cjs)) + Chromium browser host ([`electron/win7-browser-host.cjs`](./electron/win7-browser-host.cjs)) so OpenWA Dashboard and QR code generation work locally on Windows 7 without an external server.
 - **Zero-Config OpenWA Setup & Persistent Sessions**: Auto-generates local API credentials ([`electron/device-api-manager.cjs`](./electron/device-api-manager.cjs)), detects system Chrome/Edge/Brave automatically, and preserves WhatsApp sessions across updates.
 - **Platform-Native App Icons**: Dedicated [PC Icon](./App%20Icon/PC%20Icon.png) and [Mobile Icon](./App%20Icon/Mobile%20Icon.png) integrated across Desktop installers, app header, Settings, and Android adaptive launcher icons.
@@ -66,8 +66,8 @@ Track total client records, upcoming 7-day renewals, overdue documents, today's 
 
 ---
 
-### 2. iOS `6px` Backdrop Blur, Spring Curves & Drag-to-Dismiss
-Every popup, dialog, peek sheet, and mobile drawer uses unified Apple-style motion (`--apple-backdrop-blur: 6px`, easing `[0.32, 0.72, 0, 1]`) with **1:1 real-time blur scaling** as you drag sheets down or swipe the sidebar right.
+### 2. Custom `6px` Frosted Blur, Spring Curves & Drag-to-Dismiss
+Every popup, dialog, peek sheet, and mobile drawer uses our custom fluid motion system (`6px` backdrop blur, synchronized spring easing `[0.32, 0.72, 0, 1]`) with **1:1 real-time blur scaling** as you drag sheets down or swipe the sidebar right.
 
 <table>
   <tr>
@@ -198,14 +198,14 @@ Records are organized per working year (`YearData`) with category-specific field
 
 ---
 
-## iOS `6px` Backdrop Blur & Gesture Physics
+## Custom `6px` Frosted Blur & Gesture Physics
 
 | Surface / File | Interaction & Motion Behavior |
 | --- | --- |
-| [`src/styles/apple-tokens.css`](./src/styles/apple-tokens.css) | Defines `--apple-backdrop-blur: 6px`, neutral scrim (`rgba(0,0,0,0.10)` light / `0.42` dark), and Apple curve `cubic-bezier(0.32, 0.72, 0, 1)`. |
-| [`src/utils/motion.ts`](./src/utils/motion.ts) | Exports `APPLE_BACKDROP_MAX_BLUR = 6`, `APPLE_IOS_EASE`, `appleUnitSpring`, `appleMotionSpring`, `appleDragSnapSpring`, quantized `formatBackdropBlur`, and drag momentum projection helpers (`projectMomentum`, `shouldDismissDrag`). |
+| [`src/styles/`](./src/styles/) | Defines custom `6px` backdrop blur variables, neutral scrims (`rgba(0,0,0,0.10)` light / `0.42` dark), and fluid `[0.32, 0.72, 0, 1]` transition curves across desktop & mobile stylesheets. |
+| [`src/utils/motion.ts`](./src/utils/motion.ts) | Custom spring physics (`formatBackdropBlur` quantized `0.2px` blur steps) and drag momentum projection helpers (`projectMomentum`, `shouldDismissDrag`). |
 | [`src/hooks/useSyncedOverlay.ts`](./src/hooks/useSyncedOverlay.ts) | `useSyncedScrim` and `useDraggableSheetPresence` keep modal/sheet elevation and backdrop `backdrop-filter: blur(...)` synchronized in a single `MotionValue` across open, close, interrupt, velocity handoff, and guarded snap-back. |
-| [`src/components/ModalBackdrop.tsx`](./src/components/ModalBackdrop.tsx) & [`AppleModalSurface.tsx`](./src/components/AppleModalSurface.tsx) | Shared desktop & cross-platform modal scrim with synced `6px` blur, mobile swipe-down handle, `Esc` support, and clear `transform: none` settle for sharp text on Windows DPI scaling. |
+| [`src/components/ModalBackdrop.tsx`](./src/components/ModalBackdrop.tsx) | Shared desktop & cross-platform modal overlay with synced `6px` blur, mobile swipe-down handle, `Esc` support, and clear `transform: none` settle for sharp text on Windows DPI scaling. |
 | [`src/components/mobile/MobileDialog.tsx`](./src/components/mobile/MobileDialog.tsx), [`MobileReminderDetail.tsx`](./src/components/mobile/MobileReminderDetail.tsx), [`MobileRecordPeek.tsx`](./src/components/mobile/MobileRecordPeek.tsx) | 1:1 finger-tracked swipe-down dismissal smoothly ramping scrim blur from `6px` down to `0px`. |
 | [`src/components/mobile/MobileNavigation.tsx`](./src/components/mobile/MobileNavigation.tsx) | Right-edge drawer (`Sort` & main navigation drawer) with staggered spring items and swipe-right dismissal synced to the `6px` backdrop blur. |
 | [`src/components/LiveTourOverlay.tsx`](./src/components/LiveTourOverlay.tsx) | Rounded `clip-path: path(evenodd, ...)` spotlight cutout leaving the focused target crisp while blurring surrounding UI at `6px`. |
@@ -276,12 +276,12 @@ V2/
 ├── scripts/                            # Build scripts, icon generators, OpenWA dev/zip tools & checks
 ├── shared/                             # Shared TypeScript utilities
 ├── src/
-│   ├── components/                     # Desktop views, AppleModalSurface, LiveTourOverlay, TutorialModal, Settings
+│   ├── components/                     # Desktop views, shared modal surfaces, LiveTourOverlay, TutorialModal, Settings
 │   ├── components/mobile/              # Mobile navigation drawer, sheets, peek, guide & pending views
 │   ├── data/                           # desktopTour.ts, mobileTour.ts, shortcuts.ts, notificationFixtures.ts
 │   ├── hooks/                          # useSyncedOverlay, useAutoReminders, useYearDataSync, useSentRemindersSync
 │   ├── services/                       # openwaConnection, reminderQueue, pdfFolderWatcher, desktopAutoBackup, appUpdateService
-│   ├── styles/                         # apple-tokens.css, interactions.css, mobile.css, desktop.css, settings-tour.css
+│   ├── styles/                         # Custom theme tokens, interaction curves, mobile, desktop & tour stylesheets
 │   └── utils/                          # motion.ts, pdfInsuranceParser.ts, notifications.ts, reminderDispatch.ts, exportRecords.ts
 ├── capacitor.config.ts                 # Capacitor 6 configuration
 ├── electron-builder-win7.json          # Windows 7 32-bit NSIS installer config
@@ -363,14 +363,14 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
 
 | Shortcut | Function |
 | --- | --- |
-| `Ctrl / ⌘ + N` | Open **New record** form |
-| `Ctrl / ⌘ + S` / `Ctrl / ⌘ + Enter` | Save active form |
-| `Ctrl / ⌘ + F` or `Ctrl / ⌘ + K` | Focus Client Records search |
+| `Ctrl + N` | Open **New record** form |
+| `Ctrl + S` / `Ctrl + Enter` | Save active form |
+| `Ctrl + F` or `Ctrl + K` | Focus Client Records search |
 | `Alt + 1–5` | Switch view (**Dashboard**, **Client records**, **Messages**, **Pending policies**, **OpenWA**) |
 | `Alt + Shift + 1–5` | Switch category (**Insurance**, **PUC**, **Fitness**, **Registration**, **Pending**) |
 | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Next / Previous category |
-| `Ctrl / ⌘ + B` | Toggle Desktop sidebar collapse |
-| `Ctrl / ⌘ + ,` | Open **Settings** |
+| `Ctrl + B` | Toggle Desktop sidebar collapse |
+| `Ctrl + ,` | Open **Settings** |
 | `F1` | Open Gujarati Help Guide |
 | `Esc` | Close active modal (prompts if unsaved edits exist) |
 | `←` / `→` | Step backward / forward in Live Tour |
