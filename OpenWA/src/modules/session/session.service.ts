@@ -290,7 +290,7 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     if (!resolveFeatureFlags(this.configService).autoStartSessions) return;
 
     const sessions = await this.sessionRepository.find({
-      where: { phone: Not(IsNull()), status: SessionStatus.DISCONNECTED },
+      where: { phone: Not(IsNull()), status: In([SessionStatus.DISCONNECTED, SessionStatus.FAILED]) },
     });
 
     if (sessions.length === 0) return;

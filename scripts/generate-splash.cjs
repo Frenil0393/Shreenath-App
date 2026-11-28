@@ -2,29 +2,47 @@ const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
 
-(async function main(){
+(async function main() {
   try {
     const repoRoot = path.resolve(__dirname, '..');
-    const src = path.join(repoRoot, 'icon-mobile.png');
+    const appIconMobile = path.join(repoRoot, 'App Icon', 'Mobile Icon.png');
+    const rootMobile = path.join(repoRoot, 'icon-mobile.png');
+    const src = fs.existsSync(appIconMobile) ? appIconMobile : rootMobile;
     if (!fs.existsSync(src)) {
-      console.error('Source icon-mobile.png not found at', src);
+      console.error('Source mobile icon not found at', src);
       process.exit(2);
     }
 
+    const iconSize = 320;
+    const cornerRadius = 72;
+    const roundedMask = Buffer.from(
+      `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 ${iconSize} ${iconSize}"><rect x="0" y="0" width="${iconSize}" height="${iconSize}" rx="${cornerRadius}" ry="${cornerRadius}" fill="#fff"/></svg>`,
+    );
+    const centeredIcon = await sharp(src)
+      .resize(iconSize, iconSize, { fit: 'cover' })
+      .composite([{ input: roundedMask, blend: 'dest-in' }])
+      .png()
+      .toBuffer();
+
     const androidRes = path.join(repoRoot, 'android', 'app', 'src', 'main', 'res');
     const targets = [
-      'drawable',
-      'drawable-land',
-      'drawable-port',
-      'drawable-night'
+      { dir: 'drawable', bg: { r: 255, g: 255, b: 255, alpha: 1 } },
+      { dir: 'drawable-land', bg: { r: 255, g: 255, b: 255, alpha: 1 } },
+      { dir: 'drawable-port', bg: { r: 255, g: 255, b: 255, alpha: 1 } },
+      { dir: 'drawable-night', bg: { r: 5, g: 5, b: 10, alpha: 1 } },
     ];
 
-    for (const t of targets) {
-      const outDir = path.join(androidRes, t);
-      if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+    const pad = Math.floor((1024 - iconSize) / 2);
+    for (const { dir, bg } of targets) {
+      const outDir = path.join(androidRes, dir);
+      fs.mkdirSync(outDir, { recursive: true });
       const out = path.join(outDir, 'splash.png');
-      // create a 1024x1024 PNG for splash (will be scaled by Android)
-      const buf = await sharp(src).resize(1024, 1024, { fit: 'cover' }).png().toBuffer();
+      const buf = await sharp({
+        create: { width: 1024, height: 1024, channels: 4, background: bg },
+      })
+        .composite([{ input: centeredIcon, top: pad, left: pad }])
+        .png()
+        .toBuffer();
       fs.writeFileSync(out, buf);
       console.log('Wrote', out);
     }

@@ -1,347 +1,290 @@
-import React, {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import '../styles/tutorial-font.css';
+import IosSelect from './IosSelect';
+import Check from './icons/Checkmark';
+import ProgressBar from './ProgressBar';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ArrowLeft, ArrowRight, Compass, X } from 'lucide-react';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
+import { useDialogFocus } from '../hooks/useDialogFocus';
+import { useReducedTransparency } from '../hooks/useSyncedOverlay';
+import { APPLE_IOS_EASE, formatBackdropBlur, interfaceTransition } from '../utils/motion';
 
 export interface LiveTourStep {
   id: string;
   title: string;
   description: string;
+  chapter?: string;
+  page?: 'dashboard' | 'record' | 'instant' | 'notifications' | 'openwa' | 'settings' | 'pending';
   placement?: 'top' | 'bottom' | 'left' | 'right';
 }
-
-interface LiveTourOverlayProps {
+interface Props {
   isOpen: boolean;
   steps: LiveTourStep[];
   onClose: () => void;
-  onStepChange?: (stepId: string | null, index: number) => void;
+  onStepChange?: (id: string | null, index: number) => void;
   refreshKey?: number;
 }
+type Bounds = { x: number; y: number; width: number; height: number };
 
-const FONT_STACK = '"Hind Vadodara", -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
-const VIEWPORT_MARGIN = 20;
-
-const clampCoordinate = (value: number, size: number, viewport: number) => {
-  if (viewport <= size + VIEWPORT_MARGIN * 2) {
-    return Math.max(VIEWPORT_MARGIN, (viewport - size) / 2);
-  }
-  const max = viewport - size - VIEWPORT_MARGIN;
-  return Math.min(Math.max(value, VIEWPORT_MARGIN), max);
-};
-
-const LiveTourOverlay: React.FC<LiveTourOverlayProps> = ({ isOpen, steps, onClose, onStepChange, refreshKey }) => {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
-  const [highlightBorderRadius, setHighlightBorderRadius] = useState('22px');
-  const [highlightReady, setHighlightReady] = useState(false);
-  const calloutRef = useRef<HTMLDivElement | null>(null);
-  const [calloutSize, setCalloutSize] = useState({ width: 0, height: 0 });
-
-  const activeStep = steps[currentIndex] ?? null;
+function TourSession({ steps, onClose, onStepChange, refreshKey }: Omit<Props, 'isOpen'>) {
+  const [index, setIndex] = useState(0);
+  const [target, setTarget] = useState<Bounds | null>(null);
+  const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
+  const [panelHeight, setPanelHeight] = useState(() => Math.min(390, window.innerHeight - 32));
+  const panel = useRef<HTMLDivElement>(null);
+  const callback = useRef(onStepChange);
+  callback.current = onStepChange;
+  const reduced = useReducedMotion();
+  const reducedTransparency = useReducedTransparency();
+  const maskId = 'tour-' + useId().replace(/:/g, '');
+  const step = steps[Math.min(index, steps.length - 1)];
+  const chapters = steps.filter((item, i) => i === 0 || item.chapter !== steps[i - 1].chapter);
+  useModalScrollLock(true);
+  useDialogFocus(true, panel);
 
   useEffect(() => {
-    if (isOpen) {
-      setCurrentIndex(0);
-    } else {
-      setTargetRect(null);
-      setHighlightReady(false);
-    }
-  }, [isOpen, steps]);
+    setIndex((current) => Math.min(current, steps.length - 1));
+  }, [steps.length]);
 
   useEffect(() => {
-    if (!isOpen || steps.length > 0) {
-      return;
-    }
-    onStepChange?.(null, -1);
-    onClose();
-  }, [isOpen, steps.length, onClose, onStepChange]);
+    callback.current?.(step.id, index);
+  }, [step.id, index]);
 
   useEffect(() => {
-    if (!isOpen || typeof document === 'undefined') {
-      return;
-    }
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousOverflow;
+    let frame = 0;
+    let disposed = false;
+    let scrolled: HTMLElement | null = null;
+    const start = performance.now();
+    const root = document.getElementById('root');
+    setTarget(null);
+    const measure = () => {
+      frame = 0;
+      if (disposed) return;
+      const width = window.innerWidth,
+        height = window.innerHeight;
+      setViewport((old) => (old.width === width && old.height === height ? old : { width, height }));
+      const node = document.querySelector<HTMLElement>(`[data-tour-id="${step.id}"]`);
+      const bounds = node?.getBoundingClientRect();
+      if (!node || !bounds || !bounds.width || !bounds.height) {
+        setTarget(null);
+      } else {
+        if (scrolled !== node) {
+          scrolled = node;
+          if (bounds.height < height - 100 && (bounds.top < 70 || bounds.bottom > height - 16)) {
+            node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+          }
+        }
+        const x = Math.max(8, bounds.left - 5),
+          y = Math.max(8, bounds.top - 5);
+        const next = {
+          x,
+          y,
+          width: Math.max(0, Math.min(width - 8, bounds.right + 5) - x),
+          height: Math.max(0, Math.min(height - 8, bounds.bottom + 5) - y),
+        };
+        setTarget((old) =>
+          old &&
+          Math.abs(old.x - next.x) < 0.5 &&
+          Math.abs(old.y - next.y) < 0.5 &&
+          Math.abs(old.width - next.width) < 0.5 &&
+          Math.abs(old.height - next.height) < 0.5
+            ? old
+            : next,
+        );
+      }
+      // Follow the short page entrance, then only respond to actual layout changes.
+      if (performance.now() - start < 450) frame = requestAnimationFrame(measure);
     };
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      onStepChange?.(null, -1);
-      return;
-    }
-    if (activeStep) {
-      onStepChange?.(activeStep.id, currentIndex);
-    }
-  }, [isOpen, activeStep?.id, currentIndex, onStepChange]);
-
-  const updateTargetRect = useCallback(() => {
-    if (!isOpen || !activeStep || typeof document === 'undefined') {
-      setTargetRect(null);
-      return;
-    }
-    const node = document.querySelector(`[data-tour-id="${activeStep.id}"]`) as HTMLElement | null;
-    if (!node) {
-      setTargetRect(null);
-      setHighlightBorderRadius('22px');
-      return;
-    }
-    setTargetRect(node.getBoundingClientRect());
-    const computedStyle = window.getComputedStyle(node);
-    setHighlightBorderRadius(computedStyle.borderRadius || '22px');
-  }, [activeStep, isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    setHighlightReady(false);
-    updateTargetRect();
-  }, [isOpen, currentIndex, refreshKey, updateTargetRect, activeStep?.id]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    const handleDomChange = () => updateTargetRect();
-    window.addEventListener('resize', handleDomChange);
-    window.addEventListener('scroll', handleDomChange, true);
-    return () => {
-      window.removeEventListener('resize', handleDomChange);
-      window.removeEventListener('scroll', handleDomChange, true);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
     };
-  }, [isOpen, updateTargetRect]);
-
-  const measureCallout = useCallback(() => {
-    const node = calloutRef.current;
-    if (!node) {
-      setCalloutSize({ width: 0, height: 0 });
-      return;
-    }
-    const rect = node.getBoundingClientRect();
-    setCalloutSize({ width: rect.width, height: rect.height });
-  }, []);
+    const observer = new MutationObserver(schedule);
+    if (root) observer.observe(root, { childList: true, subtree: true });
+    const resize = new ResizeObserver(schedule);
+    if (root) resize.observe(root);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, true);
+    schedule();
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      resize.disconnect();
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true);
+    };
+  }, [step.id, refreshKey, reduced]);
 
   useLayoutEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    measureCallout();
-    const node = calloutRef.current;
-    if (!node || typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const observer = new ResizeObserver(() => measureCallout());
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-    };
-  }, [isOpen, currentIndex, measureCallout]);
-
-  const handlePrev = useCallback(() => {
-    setCurrentIndex((index) => Math.max(index - 1, 0));
+    if (!panel.current) return;
+    const measure = () => setPanelHeight(panel.current?.offsetHeight ?? 350);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel.current);
+    return () => observer.disconnect();
   }, []);
 
-  const handleNext = useCallback(() => {
-    setCurrentIndex((index) => {
-      if (index >= steps.length - 1) {
-        onClose();
-        return index;
-      }
-      return index + 1;
-    });
-  }, [steps.length, onClose]);
-  useEffect(() => {
-    if (targetRect) {
-      setHighlightReady(true);
-    }
-  }, [targetRect]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-      if (event.key === 'ArrowRight' || event.key === 'Enter') {
-        event.preventDefault();
-        handleNext();
-      }
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        handlePrev();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose, handleNext, handlePrev]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    setCurrentIndex((index) => {
-      if (index > steps.length - 1) {
-        return Math.max(steps.length - 1, 0);
-      }
-      return index;
-    });
-  }, [isOpen, steps.length]);
-
-  const calloutPosition = useMemo(() => {
-    const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
-    const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
-    const width = calloutSize.width || Math.min(360, Math.max(280, viewportWidth - VIEWPORT_MARGIN * 2));
-    const height = calloutSize.height || 220;
-
-    if (!targetRect || !viewportWidth || !viewportHeight) {
-      return {
-        top: clampCoordinate((viewportHeight - height) / 2 || VIEWPORT_MARGIN, height, viewportHeight || height + VIEWPORT_MARGIN * 2),
-        left: clampCoordinate((viewportWidth - width) / 2 || VIEWPORT_MARGIN, width, viewportWidth || width + VIEWPORT_MARGIN * 2),
-      };
-    }
-
-    let top = targetRect.bottom + VIEWPORT_MARGIN;
-    let left = targetRect.left + targetRect.width / 2 - width / 2;
-    switch (activeStep?.placement) {
-      case 'top':
-        top = targetRect.top - height - VIEWPORT_MARGIN;
-        break;
-      case 'left':
-        left = targetRect.left - width - VIEWPORT_MARGIN;
-        top = targetRect.top + targetRect.height / 2 - height / 2;
-        break;
-      case 'right':
-        left = targetRect.right + VIEWPORT_MARGIN;
-        top = targetRect.top + targetRect.height / 2 - height / 2;
-        break;
-      default:
-        break;
-    }
-
-    const clampedTop = clampCoordinate(top, height, viewportHeight);
-    const clampedLeft = clampCoordinate(left, width, viewportWidth);
-    return { top: clampedTop, left: clampedLeft };
-  }, [activeStep?.placement, calloutSize.height, calloutSize.width, targetRect]);
-
-  if (!steps.length) {
-    return null;
-  }
+  const next = () => (index === steps.length - 1 ? onClose() : setIndex((i) => Math.min(i + 1, steps.length - 1)));
+  const previous = () => setIndex((i) => Math.max(0, i - 1));
+  const width = Math.min(380, viewport.width - 32);
+  const bottom = Math.max(16, viewport.height - panelHeight - 24);
+  const mobile = viewport.width < 1024;
+  const above = target ? target.y - panelHeight - 14 : bottom;
+  const below = target ? target.y + target.height + 14 : bottom;
+  const y = mobile && target
+    ? above >= 16 ? above : below + panelHeight <= viewport.height - 16 ? below : bottom
+    : bottom;
+  const coversRightTarget = target && target.x > viewport.width * 0.45 && target.y + target.height > y;
+  const x = mobile ? (viewport.width - width) / 2 : coversRightTarget ? 24 : Math.max(16, viewport.width - width - 24);
+  const transition = reduced ? { duration: 0 } : interfaceTransition;
+  const spotlightCutoutClip = target
+    ? (() => {
+        const r = Math.min(18, target.width / 2, target.height / 2);
+        const { x: tx, y: ty, width: tw, height: th } = target;
+        return `path(evenodd, "M 0 0 H ${viewport.width} V ${viewport.height} H 0 Z M ${tx + r} ${ty} H ${tx + tw - r} A ${r} ${r} 0 0 1 ${tx + tw} ${ty + r} V ${ty + th - r} A ${r} ${r} 0 0 1 ${tx + tw - r} ${ty + th} H ${tx + r} A ${r} ${r} 0 0 1 ${tx} ${ty + th - r} V ${ty + r} A ${r} ${r} 0 0 1 ${tx + r} ${ty} Z")`;
+      })()
+    : undefined;
 
   return (
-    <AnimatePresence>
-      {isOpen && activeStep && (
-        <motion.div
-          key="live-tour-overlay"
-          className="fixed inset-0 z-[60] pointer-events-none"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: 'easeInOut' }}
-        >
-          <AnimatePresence>
-            {targetRect && highlightReady && (
-              <motion.div
-                key="live-tour-highlight"
-                className="pointer-events-none fixed z-[61] border-2 border-[#FFD600] shadow-[0_18px_40px_rgba(0,0,0,0.2)]"
-                initial={false}
-                animate={{
-                  top: targetRect.top,
-                  left: targetRect.left,
-                  width: targetRect.width,
-                  height: targetRect.height,
-                }}
-                transition={{ type: 'spring', stiffness: 260, damping: 36, mass: 0.75 }}
-                style={{ boxShadow: '0 12px 32px rgba(0,0,0,0.35)', borderRadius: highlightBorderRadius }}
-              />
-            )}
-          </AnimatePresence>
-
+    <motion.div
+      className="tour-overlay"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.2, ease: APPLE_IOS_EASE } }}
+      transition={reduced ? { duration: 0 } : { duration: 0.26, ease: APPLE_IOS_EASE }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onClose();
+        }
+        if ((event.target as HTMLElement).closest('select')) return;
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          next();
+        }
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          previous();
+        }
+      }}
+    >
+      <motion.div
+        className="tour-blur-backdrop"
+        aria-hidden="true"
+        style={{ clipPath: spotlightCutoutClip }}
+        initial={{ opacity: 0, backdropFilter: 'blur(0px)' }}
+        animate={{
+          opacity: 1,
+          backdropFilter: reducedTransparency ? 'none' : formatBackdropBlur(1),
+        }}
+        exit={{
+          opacity: 0,
+          backdropFilter: 'blur(0px)',
+          transition: { duration: reduced ? 0 : 0.2, ease: APPLE_IOS_EASE },
+        }}
+        transition={reduced ? { duration: 0 } : { duration: 0.28, ease: APPLE_IOS_EASE }}
+      />
+      <svg className="tour-spotlight" width="100%" height="100%" aria-hidden="true">
+        <defs>
+          <mask id={maskId}>
+            <rect width="100%" height="100%" fill="white" />
+            {target && <rect {...target} rx="18" fill="black" />}
+          </mask>
+        </defs>
+        <rect width="100%" height="100%" fill="var(--tour-scrim)" mask={`url(#${maskId})`} />
+        {target && <rect {...target} rx="18" fill="none" stroke="var(--apple-blue)" strokeWidth="2" />}
+      </svg>
+      <motion.div
+        ref={panel}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={maskId + '-title'}
+        aria-describedby={maskId + '-body'}
+        className="tour-panel"
+        lang="gu"
+        style={{ width }}
+        initial={false}
+        animate={{ x, y }}
+        transition={transition}
+      >
+        <header className="tour-panel-header">
+          <span>
+            <Compass size={18} /> એપની મુલાકાત
+          </span>
+          {!step.chapter && (
+            <small>
+              {index + 1} / {steps.length}
+            </small>
+          )}
+          <button type="button" className="tour-close" aria-label="ટૂર બંધ કરો" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </header>
+        {step.chapter && (
+          <label className="tour-chapter-picker">
+            <span className="sr-only">વિભાગ પસંદ કરો</span>
+            <IosSelect
+              title="વિભાગ પસંદ કરો"
+              aria-label="વિભાગ પસંદ કરો"
+              value={step.chapter}
+              onChange={(value) => setIndex(steps.findIndex((item) => item.chapter === value))}
+              options={chapters.map((chapter) => ({ value: chapter.chapter!, label: chapter.chapter! }))}
+              className="tour-chapter-select font-gu-rounded"
+            />{' '}
+            <span>
+              {index + 1} / {steps.length}
+            </span>
+          </label>
+        )}
+        <div className="tour-step-content" aria-live="polite" aria-atomic="true">
           <motion.div
-            ref={calloutRef}
-            className="fixed z-[62] w-[min(360px,calc(100vw-32px))] pointer-events-auto rounded-[24px] border border-black/10 bg-white p-5 text-[#1c1c1e] shadow-[0_28px_60px_rgba(15,15,38,0.35)] dark:border-white/10 dark:bg-[#1c1c1e]/95 dark:text-white"
-            style={{ top: calloutPosition.top, left: calloutPosition.left, fontFamily: FONT_STACK }}
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 26, mass: 0.7 }}
-            onClick={(event) => event.stopPropagation()}
+            key={step.id}
+            initial={{ opacity: 0, y: reduced ? 0 : 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={transition}
           >
-            <div className="flex items-center justify-between text-[12px] uppercase text-ios-gray-500 dark:text-white/70">
-              <span>સ્ટેપ {currentIndex + 1} / {steps.length}</span>
-              <span className="text-[11px] font-semibold text-ios-blue">લાઇવ ટૂર</span>
-            </div>
-            <h3 className="mt-2 text-[19px] font-semibold tracking-tight text-ios-gray-900 dark:text-white">
-              {activeStep.title}
-            </h3>
-            <p className="mt-2 text-[15px] leading-relaxed text-ios-gray-600 dark:text-white/80">
-              {activeStep.description}
-            </p>
-            {!targetRect && (
-              <p className="mt-3 rounded-[14px] bg-ios-gray-100/80 px-3 py-2 text-[13px] text-ios-gray-700 dark:bg-white/10 dark:text-white/80">
-                આ વિભાગ હાલ સ્ક્રીન પર નથી દેખાતો, પરંતુ સૂચનો યાદ રાખો અને તૈયાર થયા પછી આગળ વધો.
-              </p>
-            )}
-
-            <div className="mt-4 flex items-center gap-2 text-[13px]">
-              <button
-                type="button"
-                onClick={handlePrev}
-                disabled={currentIndex === 0}
-                className={`flex-1 rounded-[14px] border px-3 py-2 font-semibold transition-colors ${
-                  currentIndex === 0
-                    ? 'cursor-not-allowed border-ios-gray-200 text-ios-gray-400 dark:border-white/10 dark:text-white/40'
-                    : 'border-ios-gray-300 text-ios-gray-700 hover:bg-ios-gray-50 dark:border-white/15 dark:text-white/85 dark:hover:bg-white/10'
-                }`}
-              >
-                પાછળ
-              </button>
-              <button
-                type="button"
-                onClick={handleNext}
-                className="flex-1 rounded-[14px] bg-[#0A84FF] px-3 py-2 font-semibold text-white shadow-ios-md transition hover:bg-[#0b7ae6]"
-              >
-                {currentIndex === steps.length - 1 ? 'સમાપ્ત' : 'આગળ'}
-              </button>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between">
-              <div className="flex items-center gap-1">
-                {steps.map((_, idx) => (
-                  <span
-                    key={`tour-dot-${idx}`}
-                    className={`h-1.5 rounded-full transition-all ${
-                      idx === currentIndex ? 'w-6 bg-[#0A84FF]' : 'w-2 bg-ios-gray-300 dark:bg-white/30'
-                    }`}
-                  />
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="text-[13px] font-semibold text-[#0A84FF] underline-offset-4 hover:underline"
-              >
-                ટૂર બંધ કરો
-              </button>
-            </div>
+            <h3 id={maskId + '-title'}>{step.title}</h3>
+            <p id={maskId + '-body'}>{step.description}</p>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        </div>
+        <p
+          className="tour-unavailable"
+          aria-hidden={Boolean(target)}
+          style={{ visibility: target ? 'hidden' : 'visible' }}
+        >
+          વિભાગ તૈયાર થાય ત્યારે દેખાશે. આગળનું પગલું પણ જોઈ શકો છો.
+        </p>
+        <ProgressBar className="tour-progress" label="ટૂરની પ્રગતિ" value={index + 1} max={steps.length} />
+        <footer className="tour-panel-footer">
+          <button type="button" className="tour-button" disabled={index === 0} onClick={previous}>
+            <ArrowLeft size={16} />
+            પાછળ
+          </button>
+          <button type="button" className="tour-button primary" onClick={next}>
+            {index === steps.length - 1 ? (
+              <>
+                <Check size={16} />
+                સમાપ્ત
+              </>
+            ) : (
+              <>
+                આગળ
+                <ArrowRight size={16} />
+              </>
+            )}
+          </button>
+        </footer>
+      </motion.div>
+    </motion.div>
   );
-};
+}
 
-export default LiveTourOverlay;
+export default function LiveTourOverlay({ isOpen, ...props }: Props) {
+  return createPortal(
+    <AnimatePresence>{isOpen && props.steps.length > 0 && <TourSession key="tour" {...props} />}</AnimatePresence>,
+    document.body,
+  );
+}

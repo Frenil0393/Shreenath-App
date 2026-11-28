@@ -1,0 +1,202 @@
+.records-workspace {
+  gap: 12px;
+}
+.records-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 0 2px;
+}
+.records-toolbar .glass-search {
+  flex: 1;
+}
+.records-toolbar > button {
+  flex: none;
+  min-height: 38px;
+}
+.records-table-surface {
+  border-radius: 22px;
+}
+.records-table-scroll {
+  height: 100%;
+  overflow: hidden;
+}
+.records-table {
+  width: 100%;
+  min-width: 710px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--apple-ink);
+  text-align: left;
+}
+.desktop-app .records-table th {
+  position: static;
+  top: 0;
+  z-index: 1;
+  padding: 11px 16px;
+  background: var(--apple-parchment);
+  box-shadow: 0 1px 0 var(--apple-hairline);
+  font-size: 11px;
+  letter-spacing: 0;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--apple-muted);
+}
+.desktop-app .records-table td {
+  height: 60px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--apple-soft);
+  font-size: 12px;
+  vertical-align: middle;
+}
+.desktop-app .records-table th:last-child {
+  text-align: right;
+}
+.records-table tr:last-child td {
+  border-bottom: 0;
+}
+.records-table tbody tr {
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.records-table tbody tr:hover {
+  background: var(--apple-soft);
+}
+.record-client-open {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.4;
+}
+.record-client-open strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.record-client-open small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--apple-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.record-vehicle {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.record-phone {
+  color: var(--apple-muted);
+  font-variant-numeric: tabular-nums;
+}
+.record-expiry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.record-expiry time {
+  font-size: 11px;
+  color: var(--apple-muted);
+}
+.record-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.5;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.record-status.active {
+  color: var(--apple-success);
+  background: #34c75914;
+  border-color: #34c75930;
+}
+.record-status.expiring {
+  color: var(--apple-warning);
+  background: #ff950014;
+  border-color: #ff950030;
+}
+.record-status.expired {
+  color: var(--apple-error);
+  background: #ff3b3010;
+  border-color: #ff3b3028;
+}
+.record-table-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.record-table-actions .glass-icon-action {
+  width: 30px;
+  height: 30px;
+}
+.desktop-app button.record-client-open:not([data-motion-press]):not(:disabled):active {
+  scale: 1;
+  transform: none;
+}
+.record-client-open:focus-visible {
+  outline: 2px solid var(--apple-blue);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .records-table tbody tr {
+    transition: none;
+  }
+}
+
+/* Only the record body scrolls; the header spans the full card width. */
+.records-table {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+.records-table thead {
+  display: block;
+  flex: none;
+}
+.records-table tbody {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.records-table tr {
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+  user-select: none;
+}
+.desktop-app .records-table :is(th, td):nth-child(2) {
+  width: 18%;
+}
+.desktop-app .records-table :is(th, td):nth-child(3) {
+  width: 16%;
+}
+.desktop-app .records-table :is(th, td):nth-child(4) {
+  width: 190px;
+}
+.desktop-app .records-table :is(th, td):last-child {
+  width: 152px;
+  padding-right: 8px;
+  padding-left: 6px;
+}
+.desktop-app .records-table th:last-child {
+  padding-right: 14px;
+}
+@media (min-width: 1500px) {
+  .desktop-app .records-table :is(th, td):nth-child(4) {
+    width: 22%;
+  }
+}

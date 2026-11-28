@@ -1,0 +1,86 @@
+/* Native scrolling preserves trackpad inertia; programmatic navigation eases into place. */
+html,
+.desktop-app *,
+.anchored-popover,
+.desktop-form-panel * {
+  scroll-behavior: smooth;
+}
+@media (min-width: 1024px) {
+  .desktop-workspace.desktop-workspace-edge {
+    max-width: none !important;
+  }
+  .glass-dashboard-page,
+  .settings-page {
+    width: 100%;
+    max-width: none;
+    padding-inline: max(18px, calc((100% - 1320px) / 2));
+    overscroll-behavior: contain;
+  }
+  .settings-page {
+    padding-inline: max(18px, calc((100% - 1100px) / 2));
+  }
+  :is(
+    .glass-scroll-page,
+    .records-table tbody,
+    .notification-list,
+    .settings-list,
+    .anchored-popover,
+    .glass-editor-body
+  ) {
+    scrollbar-width: thin;
+    scrollbar-color: #92929866 transparent;
+  }
+  :is(
+    .glass-scroll-page,
+    .records-table tbody,
+    .notification-list,
+    .settings-list,
+    .anchored-popover,
+    .glass-editor-body
+  )::-webkit-scrollbar {
+    display: block;
+    width: 6px;
+    height: 6px;
+  }
+  :is(
+    .glass-scroll-page,
+    .records-table tbody,
+    .notification-list,
+    .settings-list,
+    .anchored-popover,
+    .glass-editor-body
+  )::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  :is(
+    .glass-scroll-page,
+    .records-table tbody,
+    .notification-list,
+    .settings-list,
+    .anchored-popover,
+    .glass-editor-body
+  )::-webkit-scrollbar-thumb {
+    background: #92929866;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background-clip: padding-box;
+  }
+  :is(
+      .glass-scroll-page,
+      .records-table tbody,
+      .notification-list,
+      .settings-list,
+      .anchored-popover,
+      .glass-editor-body
+    )::-webkit-scrollbar-thumb:hover {
+    background-color: #929298aa;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html,
+  .desktop-app *,
+  .anchored-popover,
+  .desktop-form-panel * {
+    scroll-behavior: auto;
+  }
+}

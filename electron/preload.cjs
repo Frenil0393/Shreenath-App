@@ -1,14 +1,51 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-// API key is read from environment (set by main process) or falls back to the compiled default
-const OPENWA_API_KEY = process.env.OPENWA_API_KEY || (process.env.OPENWA_API_KEY || '');
+let runtime = null;
+try {
+  runtime = ipcRenderer.sendSync('app:get-runtime-config');
+} catch {
+  runtime = null;
+}
+
+const OPENWA_API_KEY =
+  runtime?.openwaConfig?.apiKey ||
+  process.env.OPENWA_API_KEY ||
+  (process.env.OPENWA_API_KEY || '');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
-  saveShreenathFiles: payload => ipcRenderer.invoke('shreenath-save-files', payload),
+  systemInfo: runtime?.systemInfo || {
+    platform: process.platform,
+    arch: 'x64',
+    osRelease: '',
+    electronVersion: '',
+    isWin7: false,
+    supportsLocalOpenWA: true,
+  },
+  saveShreenathFiles: (payload) => ipcRenderer.invoke('shreenath-save-files', payload),
+  promptSavePdf: (fileName, data) => ipcRenderer.invoke('pdf:prompt-save', { fileName, data }),
+  pdfIntake: {
+    selectFolder: () => ipcRenderer.invoke('pdf-intake:select-folder'),
+    scanFolder: (folderPath) => ipcRenderer.invoke('pdf-intake:scan-folder', folderPath),
+    startWatcher: (folderPath) => ipcRenderer.invoke('pdf-intake:start-watcher', folderPath),
+    stopWatcher: () => ipcRenderer.invoke('pdf-intake:stop-watcher'),
+    onNewFile: (callback) => {
+      const handler = (_event, data) => callback(data);
+      ipcRenderer.on('pdf-intake:new-file', handler);
+      return () => ipcRenderer.removeListener('pdf-intake:new-file', handler);
+    },
+  },
+  backup: {
+    saveDaily: (json) => ipcRenderer.invoke('backup:save-daily', { json }),
+    getAutoFolder: () => ipcRenderer.invoke('backup:get-auto-folder'),
+    promptSaveManual: (json) => ipcRenderer.invoke('backup:prompt-save-manual', { json }),
+    promptRestore: () => ipcRenderer.invoke('backup:prompt-restore'),
+  },
   openwaConfig: {
     apiKey: OPENWA_API_KEY,
-    serverUrl: 'http://localhost:2785',
-    sessionId: 'default',
+    serverUrl: runtime?.openwaConfig?.serverUrl || 'http://localhost:2785',
+    sessionId: runtime?.openwaConfig?.sessionId || 'default',
   },
+  saveAndLaunchInstaller: (payload) => ipcRenderer.invoke('app:install-update', payload),
+  quitApp: () => ipcRenderer.invoke('app:quit'),
 });

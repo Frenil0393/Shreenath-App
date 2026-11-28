@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.shreenath.sap',
+  appId: 'com.shreenath.auto',
   appName: 'Shreenath Auto',
   webDir: 'dist',
   bundledWebRuntime: false,
@@ -17,13 +17,13 @@ const config: CapacitorConfig = {
       splashImmersive: true,
     },
     StatusBar: {
-      style: 'light',
-      backgroundColor: '#007AFF',
+      style: 'DEFAULT',
+      backgroundColor: '#F5F5F7',
+      overlaysWebView: true,
     },
     Keyboard: {
-      resize: 'native',
-      style: 'dark',
-      resizeOnFullScreen: true
+      resize: 'none',
+      resizeOnFullScreen: false
     }
   }
 };

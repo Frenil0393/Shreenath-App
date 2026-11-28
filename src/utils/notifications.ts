@@ -1,4 +1,5 @@
-import { ClientRecord, RecordType, YearData } from '../types';
+import { ClientRecord, RecordType, YearData, NotificationStatus } from '../types';
+import { reminderKey } from './reminderState';
 
 export interface ExpiryNotification {
   record: ClientRecord;
@@ -9,6 +10,19 @@ export interface ExpiryNotification {
 }
 
 const RECORD_TYPES: RecordType[] = ['insurance', 'puc', 'fitness', 'registration', 'pending'];
+
+/** Pending fees retain the existing 30-day grace period and day-24 reminder start. */
+export function notificationStatus(type: RecordType, days: number): NotificationStatus | null {
+  if (type === 'pending') {
+    if (days > -24) return null;
+    days += 30;
+  }
+  if (days < 0) return 'expired';
+  if (days === 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  if (days === 2) return 'in2days';
+  return days <= 7 ? 'inweek' : null;
+}
 
 const normalizeDate = (value: string) => {
   const date = new Date(value);
@@ -39,29 +53,22 @@ const resolveActiveEntry = (record: ClientRecord, type: RecordType): RecordEntry
   return entry;
 };
 
-export const collectExpiringNotifications = (
-  yearDataList: YearData[],
-  thresholdInDays = 30
-): ExpiryNotification[] => {
+export const collectExpiringNotifications = (yearDataList: YearData[], thresholdInDays = 30): ExpiryNotification[] => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
   const notifications: ExpiryNotification[] = [];
+  const seen = new Set<string>();
 
-  console.log('Collecting notifications from', yearDataList.length, 'years');
-
-  yearDataList.forEach(yearData => {
-    console.log(`Checking year ${yearData.year} with ${yearData.records.length} records`);
-    yearData.records.forEach(record => {
-      RECORD_TYPES.forEach(type => {
+  yearDataList.forEach((yearData) => {
+    yearData.records.forEach((record) => {
+      RECORD_TYPES.forEach((type) => {
         const entry = resolveActiveEntry(record, type);
         if (!entry) {
           return;
         }
 
-        const vehicleNumber = record.vehicleNumber
-          ? record.vehicleNumber.trim().toUpperCase()
-          : record.vehicleNumber;
+        const vehicleNumber = record.vehicleNumber ? record.vehicleNumber.trim().toUpperCase() : record.vehicleNumber;
         const rawExpiry = entry.expiryDate;
         const expiryDate = normalizeDate(rawExpiry);
         if (!expiryDate) {
@@ -72,35 +79,33 @@ export const collectExpiringNotifications = (
         const diffTime = expiryDate.getTime() - today.getTime();
         const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-        console.log(`${vehicleNumber} (${type}): expires in ${diffDays} days (${rawExpiry})`);
-
         if (type === 'pending') {
           if (diffDays >= 0) {
-            console.log(`${vehicleNumber} pending amount not yet overdue, skipping notification`);
             return;
           }
 
           const overdueDays = Math.abs(diffDays);
           if (overdueDays < 24) {
-            console.log(`${vehicleNumber} pending amount overdue ${overdueDays} days, waiting until it is within one week of 30 days`);
             return;
           }
         } else if (diffDays > thresholdInDays) {
           return;
         }
 
+        const key = reminderKey(vehicleNumber, type, rawExpiry);
+        if (seen.has(key)) return;
+        seen.add(key);
         notifications.push({
           record,
           type,
           expiryDate: rawExpiry,
           daysUntilExpiry: diffDays,
-          amount: type === 'pending' ? entry.amount : undefined
+          amount: type === 'pending' ? entry.amount : undefined,
         });
       });
     });
   });
 
-  console.log(`Found ${notifications.length} expiring notifications`);
   return notifications.sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry);
 };
 
@@ -121,25 +126,21 @@ export interface ScheduledNotification {
 
 const NOTIFICATION_INTERVALS = [30, 15, 7, 3, 1, 0]; // Days before expiry to notify
 
-export const scheduleNotifications = (
-  yearDataList: YearData[]
-): ScheduledNotification[] => {
+export const scheduleNotifications = (yearDataList: YearData[]): ScheduledNotification[] => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
   const scheduledNotifications: ScheduledNotification[] = [];
 
-  yearDataList.forEach(yearData => {
-    yearData.records.forEach(record => {
-      RECORD_TYPES.forEach(type => {
+  yearDataList.forEach((yearData) => {
+    yearData.records.forEach((record) => {
+      RECORD_TYPES.forEach((type) => {
         const entry = resolveActiveEntry(record, type);
         if (!entry) {
           return;
         }
 
-        const vehicleNumber = record.vehicleNumber
-          ? record.vehicleNumber.trim().toUpperCase()
-          : record.vehicleNumber;
+        const vehicleNumber = record.vehicleNumber ? record.vehicleNumber.trim().toUpperCase() : record.vehicleNumber;
         const expiryDate = normalizeDate(entry.expiryDate);
         if (!expiryDate) {
           return;
@@ -151,23 +152,25 @@ export const scheduleNotifications = (
         }
 
         // Schedule notifications at different intervals
-        NOTIFICATION_INTERVALS.forEach(daysBeforeExpiry => {
+        NOTIFICATION_INTERVALS.forEach((daysBeforeExpiry) => {
           const scheduledDate = new Date(expiryDate);
           scheduledDate.setDate(scheduledDate.getDate() - daysBeforeExpiry);
 
           // Only schedule future notifications
           if (scheduledDate >= today) {
-            const title = daysBeforeExpiry === 0
-              ? `${getRecordTypeLabel(type)} Expires Today!`
-              : daysBeforeExpiry === 1
-              ? `${getRecordTypeLabel(type)} Expires Tomorrow`
-              : `${getRecordTypeLabel(type)} Expiring Soon`;
+            const title =
+              daysBeforeExpiry === 0
+                ? `${getRecordTypeLabel(type)} Expires Today!`
+                : daysBeforeExpiry === 1
+                  ? `${getRecordTypeLabel(type)} Expires Tomorrow`
+                  : `${getRecordTypeLabel(type)} Expiring Soon`;
 
-            const body = daysBeforeExpiry === 0
-              ? `${vehicleNumber}: ${getRecordTypeLabel(type)} expires today`
-              : daysBeforeExpiry === 1
-              ? `${vehicleNumber}: ${getRecordTypeLabel(type)} expires tomorrow`
-              : `${vehicleNumber}: ${getRecordTypeLabel(type)} expires in ${daysBeforeExpiry} days`;
+            const body =
+              daysBeforeExpiry === 0
+                ? `${vehicleNumber}: ${getRecordTypeLabel(type)} expires today`
+                : daysBeforeExpiry === 1
+                  ? `${vehicleNumber}: ${getRecordTypeLabel(type)} expires tomorrow`
+                  : `${vehicleNumber}: ${getRecordTypeLabel(type)} expires in ${daysBeforeExpiry} days`;
 
             scheduledNotifications.push({
               id: `${yearData.year}-${vehicleNumber}-${type}-${daysBeforeExpiry}`,
@@ -185,9 +188,7 @@ export const scheduleNotifications = (
     });
   });
 
-  return scheduledNotifications.sort((a, b) => 
-    a.scheduledDate.getTime() - b.scheduledDate.getTime()
-  );
+  return scheduledNotifications.sort((a, b) => a.scheduledDate.getTime() - b.scheduledDate.getTime());
 };
 
 /**
@@ -228,13 +229,9 @@ export const requestNotificationPermission = async (): Promise<boolean> => {
 /**
  * Show a browser notification
  */
-export const showNotification = async (
-  title: string,
-  body: string,
-  icon?: string
-): Promise<void> => {
+export const showNotification = async (title: string, body: string, icon?: string): Promise<void> => {
   const hasPermission = await requestNotificationPermission();
-  
+
   if (!hasPermission) {
     console.warn('Notification permission not granted');
     return;
@@ -252,16 +249,14 @@ export const showNotification = async (
 /**
  * Get notifications that should be shown today
  */
-export const getTodaysNotifications = (
-  scheduledNotifications: ScheduledNotification[]
-): ScheduledNotification[] => {
+export const getTodaysNotifications = (scheduledNotifications: ScheduledNotification[]): ScheduledNotification[] => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
 
-  return scheduledNotifications.filter(notification => {
+  return scheduledNotifications.filter((notification) => {
     const schedDate = new Date(notification.scheduledDate);
     schedDate.setHours(0, 0, 0, 0);
     return schedDate >= today && schedDate < tomorrow;

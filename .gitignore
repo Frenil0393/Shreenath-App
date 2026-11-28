@@ -5,7 +5,12 @@ OpenWA/node_modules/
 # Production builds & installers
 dist/
 release/
+Installers/
+*.apk
 build/OpenWA.zip
+build/OpenWA-win7.zip
+build/cache/
+_IGNORE_SHREENATH_AUTO_PROD/
 
 # Environment variables & secrets
 .env
@@ -15,6 +20,8 @@ build/OpenWA.zip
 # Logs
 *.log
 logs/
+artifacts/openwa-before-restore/
+.openwa-upstream-restore/
 
 # IDE / OS junk
 .DS_Store

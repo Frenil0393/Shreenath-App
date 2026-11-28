@@ -97,9 +97,10 @@ class SecureConfig {
    */
   verifyAppIntegrity(appPath) {
     const checks = {
+      distExists: fs.existsSync(appPath),
       indexHtmlExists: fs.existsSync(path.join(appPath, 'index.html')),
       iconExists: fs.existsSync(path.join(appPath, 'icon.ico')),
-      distExists: fs.existsSync(path.join(appPath, 'dist')),
+      assetsExists: fs.existsSync(path.join(appPath, 'assets')),
     };
 
     const allValid = Object.values(checks).every(v => v === true);
@@ -152,22 +153,31 @@ class SecureConfig {
    * Verify OpenWA server is responding
    */
   async verifyOpenWAServer(port = 2785, retries = 3) {
+    const http = require('http');
+    const checkOnce = () =>
+      new Promise((resolve) => {
+        const req = http.get(`http://127.0.0.1:${port}/api/health`, (res) => {
+          res.resume();
+          resolve(res.statusCode >= 200 && res.statusCode < 300);
+        });
+        req.setTimeout(5000, () => {
+          req.destroy();
+          resolve(false);
+        });
+        req.on('error', () => resolve(false));
+      });
+
     for (let i = 0; i < retries; i++) {
       try {
-        const response = await Promise.race([
-          fetch(`http://localhost:${port}/health`, { timeout: 5000 }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 6000))
-        ]);
-
-        if (response.ok) {
+        if (await checkOnce()) {
           console.log('[Verify] OpenWA server is healthy');
           return true;
         }
       } catch (err) {
         console.log(`[Verify] OpenWA server check attempt ${i + 1}/${retries} failed:`, err.message);
-        if (i < retries - 1) {
-          await new Promise(resolve => setTimeout(resolve, 2000));
-        }
+      }
+      if (i < retries - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
       }
     }
 

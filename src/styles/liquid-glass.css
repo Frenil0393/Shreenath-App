@@ -1,0 +1,335 @@
+/* ==========================================================================
+   LIQUID GLASS (iOS 26 / QWEA0 Liquid-Glass-Android & Kyant0 Backdrop)
+   Physical SDF lens refraction, chromatic dispersion edge fringes,
+   sensor-style specular glints, and liquid surface tension stretch.
+   ========================================================================== */
+
+/* Core Liquid Glass View */
+.liquid-glass-view {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.76) 0%, rgba(240, 245, 255, 0.62) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    0 16px 40px rgba(15, 23, 42, 0.1),
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.06);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.dark .liquid-glass-view {
+  background: linear-gradient(135deg, rgba(28, 30, 38, 0.78) 0%, rgba(18, 20, 26, 0.82) 100%);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.5),
+    0 4px 12px rgba(0, 0, 0, 0.3),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+}
+
+/* Chromatic Dispersion Simulation (RGB Spectral Fringes at the Bevel Edge) */
+.liquid-glass-dispersion {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  border: 1px solid transparent;
+  background: linear-gradient(135deg, rgba(255, 60, 90, 0.22) 0%, rgba(60, 210, 255, 0.22) 48%, rgba(140, 80, 255, 0.18) 100%) border-box;
+  -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.9;
+  z-index: 1;
+}
+
+.dark .liquid-glass-dispersion {
+  background: linear-gradient(135deg, rgba(255, 80, 110, 0.28) 0%, rgba(70, 230, 255, 0.28) 50%, rgba(160, 100, 255, 0.24) 100%) border-box;
+  opacity: 0.75;
+}
+
+/* Specular Directional Reflection Highlight */
+.liquid-glass-specular {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 65% 35% at 30% 0%, rgba(255, 255, 255, 0.5) 0%, transparent 100%);
+  opacity: 0.95;
+  z-index: 1;
+}
+
+.dark .liquid-glass-specular {
+  background: radial-gradient(ellipse 65% 35% at 30% 0%, rgba(255, 255, 255, 0.18) 0%, transparent 100%);
+  opacity: 0.85;
+}
+
+/* Content Container */
+.liquid-glass-content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+}
+
+/* ==========================================================================
+   Bottom Navigation Tab Bar (Clean Solid Floating Pill Bar with Proper Shadow)
+   ========================================================================== */
+.liquid-glass-tab-bar,
+.mobile-tab-bar {
+  position: fixed;
+  z-index: 50;
+  bottom: calc(12px + var(--m-safe-bottom));
+  left: max(16px, env(safe-area-inset-left));
+  right: max(16px, env(safe-area-inset-right));
+  max-width: 390px;
+  margin-inline: auto;
+  height: 56px;
+  padding: 4px;
+  border-radius: 9999px;
+  overflow: hidden;
+  isolation: isolate;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+  background: rgba(255, 255, 255, 0.42) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.6) !important;
+  box-shadow:
+    0 8px 30px rgba(0, 0, 0, 0.07),
+    0 2px 8px rgba(0, 0, 0, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.02),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.9) !important;
+  --tab-bubble-bg: #e8edf3;
+}
+
+.dark .liquid-glass-tab-bar,
+.dark .mobile-tab-bar {
+  background: rgba(28, 30, 38, 0.45) !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+  box-shadow:
+    0 8px 30px rgba(0, 0, 0, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    0 1px 2px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.16) !important;
+  --tab-bubble-bg: #2d3139;
+}
+
+/* Tabs Row */
+.liquid-glass-tabs-row {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  height: 100%;
+  width: 100%;
+}
+
+.liquid-glass-tab-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.18s ease;
+}
+
+.dark .liquid-glass-tab-item {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.liquid-glass-tab-item.active {
+  color: #0f172a;
+}
+
+.dark .liquid-glass-tab-item.active {
+  color: #ffffff;
+}
+
+.liquid-glass-tab-icon-wrap {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  transform-origin: center center;
+}
+
+/* Active Indicator - Restored Clean Frosted Gray Pill Shape */
+.mobile-tab-bubble,
+.liquid-glass-droplet {
+  position: absolute;
+  inset: 2px 3px;
+  z-index: 1;
+  border-radius: 9999px;
+  pointer-events: none;
+  overflow: hidden;
+  background: #e8edf3 !important;
+  border: 1px solid rgba(0, 0, 0, 0.03) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+}
+
+.dark .mobile-tab-bubble,
+.dark .liquid-glass-droplet {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2) !important;
+}
+
+/* Hide bottom navigation tab bar ONLY when keyboard is open on mobile */
+.desktop-app[data-keyboard="true"] .liquid-glass-tab-bar,
+.desktop-app[data-keyboard="true"] .mobile-tab-bar,
+body[data-keyboard="true"] .liquid-glass-tab-bar,
+body[data-keyboard="true"] .mobile-tab-bar {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: translateY(150%) !important;
+  transition: none !important;
+}
+
+/* ==========================================================================
+   Create Plus Button (Frosted Glass Matching Search Bar with Blue Plus Icon)
+   ========================================================================== */
+.liquid-glass-fab,
+.m-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  position: relative;
+  isolation: isolate;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  background: rgba(255, 255, 255, 0.42) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.6) !important;
+  box-shadow:
+    0 8px 30px rgba(0, 0, 0, 0.07),
+    0 2px 8px rgba(0, 0, 0, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.02),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.9) !important;
+  color: #007aff !important;
+  will-change: transform;
+  transform: translateZ(0);
+}
+
+.dark .liquid-glass-fab,
+.dark .m-add {
+  background: rgba(28, 30, 38, 0.45) !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+  color: #0a84ff !important;
+  box-shadow:
+    0 8px 30px rgba(0, 0, 0, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    0 1px 2px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.16) !important;
+}
+
+.liquid-glass-fab:active,
+.m-add:active {
+  background: rgba(255, 255, 255, 0.65) !important;
+}
+
+.dark .liquid-glass-fab:active,
+.dark .m-add:active {
+  background: rgba(40, 44, 52, 0.65) !important;
+}
+
+.liquid-glass-fab-icon {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: #007aff !important;
+}
+
+.dark .liquid-glass-fab-icon {
+  color: #0a84ff !important;
+}
+
+/* ==========================================================================
+   Liquid Glass Button
+   ========================================================================== */
+.liquid-glass-button {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 20px;
+  border-radius: 9999px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.08),
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.08);
+}
+
+.liquid-glass-button.primary {
+  background: linear-gradient(135deg, rgba(0, 122, 255, 0.88) 0%, rgba(0, 95, 220, 0.92) 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow:
+    0 8px 24px rgba(0, 122, 255, 0.28),
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.2);
+}
+
+.liquid-glass-button.secondary {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.75) 0%, rgba(240, 245, 255, 0.65) 100%);
+  color: #1e293b;
+}
+
+.dark .liquid-glass-button.secondary {
+  background: linear-gradient(135deg, rgba(30, 32, 40, 0.78) 0%, rgba(18, 20, 26, 0.82) 100%);
+  color: #f1f5f9;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.liquid-glass-button-label {
+  position: relative;
+  z-index: 2;
+}
+
+/* Reduced motion accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .liquid-glass-droplet {
+    transition: none !important;
+  }
+  .liquid-glass-tab-bar,
+  .liquid-glass-fab,
+  .liquid-glass-button {
+    transition: none !important;
+  }
+}

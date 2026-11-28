@@ -1,39 +1,248 @@
-const { app, BrowserWindow, ipcMain, utilityProcess } = require('electron');
+const { app, BrowserWindow, ipcMain, utilityProcess, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const { SecureConfig } = require('./secure-config.cjs');
 const { DeviceAPIManager } = require('./device-api-manager.cjs');
+const {
+  registerRuntimeIpc,
+  configureWindowLinks,
+  installDownloadedUpdate,
+  resolveOpenWAKey,
+  buildOpenWAEnv,
+  isOpenWAHealthy,
+  stopOpenWAServerGracefully,
+  extractOpenWAArchiveAsync,
+} = require('./openwa-lifecycle.cjs');
 
 const config = new SecureConfig();
 const deviceApiManager = new DeviceAPIManager();
-
-// Try to get API key from environment or device manager
-let OPENWA_API_KEY = null;
-try {
-  // Priority 1: Environment variable
-  if (process.env.OPENWA_API_KEY) {
-    OPENWA_API_KEY = process.env.OPENWA_API_KEY;
-  } else {
-    // Priority 2: Device registered API key
-    const deviceInfo = deviceApiManager.getAPIKeyStatus();
-    if (deviceInfo.hasAPIKey) {
-      OPENWA_API_KEY = deviceApiManager.getDeviceInfo().apiKey;
-    }
-  }
-} catch (err) {
-  console.error('[Electron] Config Error:', err.message);
-}
+let OPENWA_API_KEY = resolveOpenWAKey(deviceApiManager);
+process.env.OPENWA_API_KEY = OPENWA_API_KEY;
+registerRuntimeIpc(ipcMain, { getApiKey: () => OPENWA_API_KEY });
 
 const DESKTOP_EXPORT_ROOT = path.join('D:\\', 'Shreenath Files');
 const DESKTOP_PDF_FOLDER = path.join(DESKTOP_EXPORT_ROOT, 'Pdf');
 const DESKTOP_BACKUP_FOLDER = path.join(DESKTOP_EXPORT_ROOT, 'Backup');
+
+// Automatic Documents/Shreenath Auto Backup Folder
+function getDocumentsShreenathFolder() {
+  try {
+    const docPath = app.getPath('documents');
+    return path.join(docPath, 'Shreenath Auto');
+  } catch (err) {
+    return path.join(process.env.USERPROFILE || 'C:\\', 'Documents', 'Shreenath Auto');
+  }
+}
 
 let waServerProcess = null;
 
 async function ensureDirectory(directoryPath) {
   await fs.mkdir(directoryPath, { recursive: true });
 }
+
+/**
+ * Retains only the most recent 7 days of backups in the folder, deleting older backups automatically.
+ */
+async function pruneOldBackups(folderPath, maxDays = 7) {
+  try {
+    if (!fsSync.existsSync(folderPath)) return 0;
+    const entries = await fs.readdir(folderPath, { withFileTypes: true });
+    const backupFiles = [];
+    const now = Date.now();
+    const maxAgeMs = maxDays * 24 * 60 * 60 * 1000;
+
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue;
+      const fullPath = path.join(folderPath, entry.name);
+      try {
+        const stat = await fs.stat(fullPath);
+        const dateMatch = entry.name.match(/(\d{4}-\d{2}-\d{2})/);
+        let fileTime = stat.mtimeMs;
+        if (dateMatch) {
+          const parsed = new Date(dateMatch[1]).getTime();
+          if (!isNaN(parsed)) fileTime = parsed;
+        }
+        backupFiles.push({
+          name: entry.name,
+          fullPath,
+          time: fileTime,
+        });
+      } catch (e) {}
+    }
+
+    // Sort descending by time (newest first)
+    backupFiles.sort((a, b) => b.time - a.time);
+
+    let deletedCount = 0;
+    for (let i = 0; i < backupFiles.length; i++) {
+      const file = backupFiles[i];
+      const age = now - file.time;
+      if (i >= maxDays || age > maxAgeMs) {
+        try {
+          await fs.unlink(file.fullPath);
+          deletedCount++;
+        } catch (delErr) {
+          console.warn('[Electron Backup] Could not delete old backup file:', file.name, delErr);
+        }
+      }
+    }
+    return deletedCount;
+  } catch (err) {
+    console.error('[Electron Backup] Error pruning old backups:', err);
+    return 0;
+  }
+}
+
+// ========== Daily Automatic & Manual Backup IPC Handlers ==========
+ipcMain.handle('app:install-update', async (_event, { fileName, buffer }) =>
+  installDownloadedUpdate({
+    fileName,
+    buffer,
+    app,
+    stopServer: async () => {
+      if (!waServerProcess || waShuttingDown) return;
+      waShuttingDown = true;
+      const proc = waServerProcess;
+      waServerProcess = null;
+      await stopOpenWAServerGracefully(proc, { port: 2785, apiKey: OPENWA_API_KEY });
+    },
+  }),
+);
+
+ipcMain.handle('app:quit', () => {
+  app.quit();
+});
+
+ipcMain.handle('backup:save-daily', async (_event, { json }) => {
+  const folder = getDocumentsShreenathFolder();
+  await ensureDirectory(folder);
+
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const todayStr = `${yyyy}-${mm}-${dd}`;
+  const fileName = `shreenath-auto-backup-${todayStr}.json`;
+  const filePath = path.join(folder, fileName);
+
+  await fs.writeFile(filePath, json, 'utf8');
+  const deletedCount = await pruneOldBackups(folder, 7);
+
+  return {
+    success: true,
+    folder,
+    filePath,
+    fileName,
+    deletedCount,
+  };
+});
+
+ipcMain.handle('backup:get-auto-folder', async () => {
+  const folder = getDocumentsShreenathFolder();
+  await ensureDirectory(folder);
+  return folder;
+});
+
+ipcMain.handle('backup:prompt-save-manual', async (event, { json }) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+  const folder = getDocumentsShreenathFolder();
+  await ensureDirectory(folder);
+
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const defaultFileName = `shreenath-auto-backup-${yyyy}-${mm}-${dd}.json`;
+  const defaultPath = path.join(folder, defaultFileName);
+
+  const options = {
+    title: 'Save Shreenath Auto Backup',
+    defaultPath,
+    filters: [
+      { name: 'JSON Backup', extensions: ['json'] },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+  };
+
+  const result = win && !win.isDestroyed()
+    ? await dialog.showSaveDialog(win, options)
+    : await dialog.showSaveDialog(options);
+
+  if (result.canceled || !result.filePath) {
+    return { canceled: true };
+  }
+
+  await fs.writeFile(result.filePath, json, 'utf8');
+  return {
+    success: true,
+    filePath: result.filePath,
+    fileName: path.basename(result.filePath),
+  };
+});
+
+ipcMain.handle('backup:prompt-restore', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+  const folder = getDocumentsShreenathFolder();
+  await ensureDirectory(folder);
+
+  const options = {
+    title: 'Select Shreenath Auto Backup to Restore',
+    defaultPath: folder,
+    filters: [
+      { name: 'JSON Backup', extensions: ['json'] },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+    properties: ['openFile'],
+  };
+
+  const result = win && !win.isDestroyed()
+    ? await dialog.showOpenDialog(win, options)
+    : await dialog.showOpenDialog(options);
+
+  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+    return { canceled: true };
+  }
+
+  const filePath = result.filePaths[0];
+  const json = await fs.readFile(filePath, 'utf8');
+  return {
+    success: true,
+    json,
+    filePath,
+    fileName: path.basename(filePath),
+  };
+});
+
+ipcMain.handle('pdf:prompt-save', async (event, { fileName, data }) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+  const defaultPath = path.join(app.getPath('downloads'), fileName);
+  const options = {
+    title: 'Save Client Records PDF',
+    defaultPath,
+    filters: [
+      { name: 'PDF Document (*.pdf)', extensions: ['pdf'] },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+  };
+
+  const result = win && !win.isDestroyed()
+    ? await dialog.showSaveDialog(win, options)
+    : await dialog.showSaveDialog(options);
+
+  if (result.canceled || !result.filePath) {
+    return { canceled: true };
+  }
+
+  const buffer = Buffer.from(data);
+  await fs.writeFile(result.filePath, buffer);
+  return {
+    success: true,
+    filePath: result.filePath,
+    fileName: path.basename(result.filePath),
+    targetFolder: path.dirname(result.filePath),
+  };
+});
 
 ipcMain.handle('shreenath-save-files', async (_event, payload) => {
   await ensureDirectory(DESKTOP_PDF_FOLDER);
@@ -58,6 +267,101 @@ ipcMain.handle('shreenath-save-files', async (_event, payload) => {
   }
 
   return result;
+});
+
+// ========== Automated PDF Intake & Folder Watcher IPC Handlers ==========
+let pdfFolderWatcher = null;
+let currentWatchedFolder = null;
+
+ipcMain.handle('pdf-intake:select-folder', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+  const options = {
+    title: 'Select Insurance Policy Folder',
+    properties: ['openDirectory', 'createDirectory'],
+  };
+  const result = win && !win.isDestroyed()
+    ? await dialog.showOpenDialog(win, options)
+    : await dialog.showOpenDialog(options);
+  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+    return null;
+  }
+  return result.filePaths[0];
+});
+
+ipcMain.handle('pdf-intake:scan-folder', async (_event, folderPath) => {
+  if (!folderPath || !fsSync.existsSync(folderPath)) return [];
+  try {
+    const files = await fs.readdir(folderPath, { withFileTypes: true });
+    const pdfFiles = files.filter(f => f.isFile() && f.name.toLowerCase().endsWith('.pdf'));
+    const results = [];
+    for (const f of pdfFiles) {
+      const fullPath = path.join(folderPath, f.name);
+      try {
+        const buffer = await fs.readFile(fullPath);
+        results.push({
+          name: f.name,
+          fullPath,
+          buffer: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength),
+        });
+      } catch (err) {
+        console.error('[Electron] Failed to read PDF file:', f.name, err);
+      }
+    }
+    return results;
+  } catch (err) {
+    console.error('[Electron] Failed to scan folder:', folderPath, err);
+    return [];
+  }
+});
+
+ipcMain.handle('pdf-intake:start-watcher', async (event, folderPath) => {
+  if (pdfFolderWatcher) {
+    try {
+      pdfFolderWatcher.close();
+    } catch (e) {}
+    pdfFolderWatcher = null;
+  }
+  if (!folderPath || !fsSync.existsSync(folderPath)) return false;
+  currentWatchedFolder = folderPath;
+  const win = BrowserWindow.fromWebContents(event.sender);
+
+  try {
+    pdfFolderWatcher = fsSync.watch(folderPath, async (_eventType, filename) => {
+      if (filename && filename.toLowerCase().endsWith('.pdf')) {
+        const fullPath = path.join(folderPath, filename);
+        setTimeout(async () => {
+          if (!fsSync.existsSync(fullPath)) return;
+          try {
+            const buffer = await fs.readFile(fullPath);
+            if (win && !win.isDestroyed()) {
+              win.webContents.send('pdf-intake:new-file', {
+                name: filename,
+                fullPath,
+                buffer: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength),
+              });
+            }
+          } catch (readErr) {
+            console.error('[Electron Watcher] Error reading new PDF:', filename, readErr);
+          }
+        }, 800);
+      }
+    });
+    return true;
+  } catch (err) {
+    console.error('[Electron] Failed to start folder watcher:', err);
+    return false;
+  }
+});
+
+ipcMain.handle('pdf-intake:stop-watcher', async () => {
+  if (pdfFolderWatcher) {
+    try {
+      pdfFolderWatcher.close();
+    } catch (e) {}
+    pdfFolderWatcher = null;
+    currentWatchedFolder = null;
+  }
+  return true;
 });
 
 // ========== Device API & Session Management IPC Handlers ==========
@@ -115,6 +419,8 @@ function createWindow() {
     },
   });
 
+  configureWindowLinks(win, shell);
+
   // Load the Vite-built index.html from the dist folder
   const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
   win.loadFile(indexPath).catch((err) => {
@@ -122,209 +428,13 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
+let waShuttingDown = false;
+
+app.whenReady().then(async () => {
   // Verify app integrity before starting
   const distPath = path.join(__dirname, '..', 'dist');
   if (!config.verifyAppIntegrity(distPath)) {
     console.error('[Electron] App integrity verification failed - corrupted installation');
-  }
-
-  // Start local OpenWA server
-  try {
-    let waServerPath;
-    const destOpenWAFolder = path.join(app.getPath('userData'), 'OpenWA');
-    const fsLib = require('fs');
-    const { execSync } = require('child_process');
-
-    if (app.isPackaged) {
-      const zipPath = path.join(process.resourcesPath, 'OpenWA.zip');
-      const hashFile = path.join(destOpenWAFolder, 'OpenWA.zip.hash');
-      const serverScript = path.join(destOpenWAFolder, 'dist', 'main.js');
-      const crypto = require('crypto');
-
-      // Verify OpenWA.zip integrity
-      if (!config.verifyOpenWAZip(zipPath)) {
-        console.error('[Electron] OpenWA.zip integrity check failed');
-      }
-
-      let zipHash = '';
-      if (fsLib.existsSync(zipPath)) {
-        const zipData = fsLib.readFileSync(zipPath);
-        zipHash = crypto.createHash('md5').update(zipData).digest('hex');
-      }
-
-      const needsExtraction = !fsLib.existsSync(serverScript) || 
-                              !fsLib.existsSync(hashFile) || 
-                              fsLib.readFileSync(hashFile, 'utf8') !== zipHash;
-
-      if (needsExtraction) {
-        console.log('[Electron] Extracting OpenWA.zip to AppData (this will take ~10-15 seconds)...');
-        try {
-          if (fsLib.existsSync(destOpenWAFolder)) {
-            fsLib.rmSync(destOpenWAFolder, { recursive: true, force: true });
-          }
-          fsLib.mkdirSync(destOpenWAFolder, { recursive: true });
-
-          // Extract using adm-zip (cross-platform, no tar.exe dependency)
-          const AdmZip = require('adm-zip');
-          const zip = new AdmZip(zipPath);
-          zip.extractAllTo(destOpenWAFolder, true);
-          console.log('[Electron] OpenWA.zip extracted (pass 1).');
-
-          // CRITICAL: Verify dist/main.js was actually extracted.
-          // adm-zip can silently skip entries on large zips (OOM during node_modules).
-          // If dist/ is missing, do a targeted extraction of only dist/ and dashboard/.
-          if (!fsLib.existsSync(serverScript)) {
-            console.warn('[Electron] dist/main.js missing after extraction — running targeted dist/ extraction...');
-            const zlib = require('zlib');
-            const { Transform } = require('stream');
-            // Use adm-zip entry-by-entry extraction for dist/ and dashboard/ only
-            const entries = zip.getEntries();
-            for (const entry of entries) {
-              const entryName = entry.entryName;
-              if (!entryName.startsWith('dist/') && !entryName.startsWith('dashboard/')) continue;
-              const destPath = path.join(destOpenWAFolder, entryName);
-              if (entry.isDirectory) {
-                fsLib.mkdirSync(destPath, { recursive: true });
-              } else {
-                const parentDir = path.dirname(destPath);
-                if (!fsLib.existsSync(parentDir)) fsLib.mkdirSync(parentDir, { recursive: true });
-                const content = zip.readFile(entry);
-                if (content) fsLib.writeFileSync(destPath, content);
-              }
-            }
-            console.log('[Electron] Targeted dist/ extraction complete.');
-          }
-
-          // Only write the hash file if dist/main.js is confirmed present
-          if (fsLib.existsSync(serverScript)) {
-            fsLib.writeFileSync(hashFile, zipHash, 'utf8');
-            console.log('[Electron] OpenWA.zip extraction verified successfully.');
-          } else {
-            console.error('[Electron] dist/main.js still missing after targeted extraction — will retry on next launch.');
-          }
-        } catch (extractErr) {
-          console.error('[Electron] Failed to extract OpenWA.zip:', extractErr);
-        }
-      }
-      waServerPath = serverScript;
-    } else {
-      waServerPath = path.join(__dirname, '..', 'OpenWA', 'dist', 'main.js');
-    }
-    const dataFolder = path.join(app.getPath('userData'), 'OpenWA_Data');
-    if (!fsLib.existsSync(dataFolder)) {
-      fsLib.mkdirSync(dataFolder, { recursive: true });
-    }
-    console.log('[Electron] Starting local WhatsApp OpenWA server at:', waServerPath);
-    console.log('[Electron] OpenWA Data Folder:', dataFolder);
-    
-    // Set environment variables for the forked child process
-    const childEnv = {
-      ...process.env,
-      PORT: '2785',
-      NODE_ENV: 'development',
-      AUTO_START_SESSIONS: 'true',
-      DATABASE_TYPE: 'sqlite',
-      DATABASE_NAME: path.join(dataFolder, 'openwa.sqlite'),
-      DATABASE_SYNCHRONIZE: 'true',
-      ENGINE_TYPE: 'whatsapp-web.js',
-      SESSION_DATA_PATH: path.join(dataFolder, 'sessions'),
-      PUPPETEER_HEADLESS: 'true',
-      STORAGE_TYPE: 'local',
-      STORAGE_LOCAL_PATH: path.join(dataFolder, 'media'),
-      REDIS_ENABLED: 'false',
-      QUEUE_ENABLED: 'false',
-      CACHE_ENABLED: 'false',
-      API_MASTER_KEY: OPENWA_API_KEY || '',
-      ALLOW_DEV_API_KEY: 'true',
-      SERVE_DASHBOARD: 'true',
-      CORS_ORIGINS: '*',
-      VERIFY_STARTUP: 'true',
-      OPENWA_DATA_DIR: dataFolder,
-    };
-
-    if (!OPENWA_API_KEY) {
-      OPENWA_API_KEY = `owa_k1_${require('crypto').randomBytes(32).toString('hex')}`;
-      childEnv.API_MASTER_KEY = OPENWA_API_KEY;
-      console.log('[Electron] Using default development OpenWA API Key');
-    }
-    
-    const targetCwd = path.join(__dirname, '..', 'OpenWA');
-
-    const logFileDir = path.join(app.getPath('userData'), 'logs');
-    if (!fsLib.existsSync(logFileDir)) {
-      fsLib.mkdirSync(logFileDir, { recursive: true });
-    }
-    const logFilePath = path.join(logFileDir, 'openwa.log');
-    try {
-      fsLib.writeFileSync(logFilePath, ''); // Clear log file on startup
-    } catch (e) {}
-
-
-
-    // In production, we run the compiled main.js file with node in a utility process (supports asar)
-    waServerProcess = utilityProcess.fork(waServerPath, [], { 
-      stdio: 'pipe',
-      env: childEnv,
-      cwd: destOpenWAFolder
-    });
-
-    if (waServerProcess.stdout) {
-      waServerProcess.stdout.on('data', (data) => {
-        try {
-          fsLib.appendFileSync(logFilePath, `[INFO] ${data.toString()}`);
-        } catch (e) {}
-        console.log(`[OpenWA Out] ${data.toString().trim()}`);
-      });
-    }
- 
-    if (waServerProcess.stderr) {
-      waServerProcess.stderr.on('data', (data) => {
-        try {
-          fsLib.appendFileSync(logFilePath, `[ERROR] ${data.toString()}`);
-        } catch (e) {}
-        console.error(`[OpenWA Err] ${data.toString().trim()}`);
-      });
-    }
- 
-    waServerProcess.on('error', (err) => {
-      try {
-        fsLib.appendFileSync(logFilePath, `[FATAL PROCESS ERROR] ${err.message}\n`);
-      } catch (e) {}
-      console.error('[OpenWA Process Error]', err);
-    });
- 
-    waServerProcess.on('exit', (code, signal) => {
-      try {
-        fsLib.appendFileSync(logFilePath, `[PROCESS EXIT] Code: ${code}, Signal: ${signal}\n`);
-      } catch (e) {}
-      console.log(`[OpenWA Exit] Code: ${code}, Signal: ${signal}`);
-    });
-
-    // Verify server is running after startup (give it 15s to fully boot)
-    setTimeout(async () => {
-      try {
-        fsLib.appendFileSync(logFilePath, '[HEALTH CHECK] Verifying OpenWA server on port 2785...\n');
-        const isHealthy = await config.verifyOpenWAServer(2785, 5);
-        if (!isHealthy) {
-          console.error('[Electron] OpenWA server failed startup verification');
-          fsLib.appendFileSync(logFilePath, '[VERIFICATION FAILED] OpenWA server did not respond to health check\n');
-        } else {
-          fsLib.appendFileSync(logFilePath, '[VERIFICATION OK] OpenWA server is healthy\n');
-        }
-      } catch (err) {
-        console.error('[Electron] Error verifying OpenWA server:', err.message);
-      }
-    }, 15000);
-
-  } catch (e) {
-    console.error('[Electron] Failed to start OpenWA server:', e);
-    const fsLib = require('fs');
-    const logFileDir = path.join(app.getPath('userData'), 'logs');
-    const logFilePath = path.join(logFileDir, 'openwa.log');
-    if (fsLib.existsSync(logFileDir)) {
-        fsLib.appendFileSync(logFilePath, `[FATAL STARTUP ERROR] ${e.message}\n${e.stack}\n`);
-    }
   }
 
   createWindow();
@@ -332,12 +442,123 @@ app.whenReady().then(() => {
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+
+  // Start local OpenWA server asynchronously unless one is already healthy on port 2785
+  try {
+    const destOpenWAFolder = path.join(app.getPath('userData'), 'OpenWA');
+    const fsLib = require('fs');
+    const alreadyRunning = await isOpenWAHealthy(2785, 1000);
+
+    if (alreadyRunning) {
+      console.log('[Electron] Reusing existing healthy OpenWA server on port 2785.');
+    } else {
+      const targetCwd = path.join(__dirname, '..', 'OpenWA');
+      const waServerPath = app.isPackaged
+        ? await extractOpenWAArchiveAsync({
+            zipPath: path.join(process.resourcesPath, 'OpenWA.zip'),
+            destOpenWAFolder,
+            config,
+          })
+        : path.join(targetCwd, 'dist', 'main.js');
+
+      const dataFolder = path.join(app.getPath('userData'), 'OpenWA_Data');
+      if (!fsLib.existsSync(dataFolder)) {
+        fsLib.mkdirSync(dataFolder, { recursive: true });
+      }
+      console.log('[Electron] Starting local WhatsApp OpenWA server at:', waServerPath);
+      console.log('[Electron] OpenWA Data Folder:', dataFolder);
+
+      const childEnv = buildOpenWAEnv({ dataFolder, apiKey: OPENWA_API_KEY, port: '2785' });
+
+      const logFileDir = path.join(app.getPath('userData'), 'logs');
+      if (!fsLib.existsSync(logFileDir)) {
+        fsLib.mkdirSync(logFileDir, { recursive: true });
+      }
+      const logFilePath = path.join(logFileDir, 'openwa.log');
+      try {
+        fsLib.writeFileSync(logFilePath, '');
+      } catch (e) {}
+
+      waServerProcess = utilityProcess.fork(waServerPath, [], {
+        stdio: 'pipe',
+        env: childEnv,
+        cwd: app.isPackaged ? destOpenWAFolder : targetCwd,
+      });
+
+      if (waServerProcess.stdout) {
+        waServerProcess.stdout.on('data', (data) => {
+          try {
+            fsLib.appendFileSync(logFilePath, `[INFO] ${data.toString()}`);
+          } catch (e) {}
+          console.log(`[OpenWA Out] ${data.toString().trim()}`);
+        });
+      }
+
+      if (waServerProcess.stderr) {
+        waServerProcess.stderr.on('data', (data) => {
+          try {
+            fsLib.appendFileSync(logFilePath, `[ERROR] ${data.toString()}`);
+          } catch (e) {}
+          console.error(`[OpenWA Err] ${data.toString().trim()}`);
+        });
+      }
+
+      waServerProcess.on('error', (err) => {
+        try {
+          fsLib.appendFileSync(logFilePath, `[FATAL PROCESS ERROR] ${err.message}\n`);
+        } catch (e) {}
+        console.error('[OpenWA Process Error]', err);
+      });
+
+      waServerProcess.on('exit', (code, signal) => {
+        try {
+          fsLib.appendFileSync(logFilePath, `[PROCESS EXIT] Code: ${code}, Signal: ${signal}\n`);
+        } catch (e) {}
+        console.log(`[OpenWA Exit] Code: ${code}, Signal: ${signal}`);
+        if (waServerProcess && code !== null) {
+          waServerProcess = null;
+        }
+      });
+
+      const verifyTimer = setTimeout(async () => {
+        try {
+          fsLib.appendFileSync(logFilePath, '[HEALTH CHECK] Verifying OpenWA server on port 2785...\n');
+          const isHealthy = await config.verifyOpenWAServer(2785, 5);
+          if (!isHealthy) {
+            console.error('[Electron] OpenWA server failed startup verification');
+            fsLib.appendFileSync(logFilePath, '[VERIFICATION FAILED] OpenWA server did not respond to health check\n');
+          } else {
+            fsLib.appendFileSync(logFilePath, '[VERIFICATION OK] OpenWA server is healthy\n');
+          }
+        } catch (err) {
+          console.error('[Electron] Error verifying OpenWA server:', err.message);
+        }
+      }, 15000);
+      verifyTimer.unref?.();
+    }
+  } catch (e) {
+    console.error('[Electron] Failed to start OpenWA server:', e);
+    const fsLib = require('fs');
+    const logFileDir = path.join(app.getPath('userData'), 'logs');
+    const logFilePath = path.join(logFileDir, 'openwa.log');
+    if (fsLib.existsSync(logFileDir)) {
+      fsLib.appendFileSync(logFilePath, `[FATAL STARTUP ERROR] ${e.message}\n${e.stack}\n`);
+    }
+  }
+});
+
+app.on('before-quit', function (event) {
+  if (!waServerProcess || waShuttingDown) return;
+  event.preventDefault();
+  waShuttingDown = true;
+  const proc = waServerProcess;
+  waServerProcess = null;
+  console.log('[Electron] Gracefully shutting down local WhatsApp server...');
+  stopOpenWAServerGracefully(proc, { port: 2785, apiKey: OPENWA_API_KEY }).finally(() => {
+    app.quit();
+  });
 });
 
 app.on('window-all-closed', function () {
-  if (waServerProcess) {
-    console.log('[Electron] Terminating local WhatsApp server...');
-    waServerProcess.kill();
-  }
   if (process.platform !== 'darwin') app.quit();
 });

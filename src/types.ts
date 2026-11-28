@@ -27,7 +27,8 @@ export interface SentReminderEntry {
   amount?: string;
   notes?: string;
   phoneNumber?: string;
-  deliveryStatus?: 'success' | 'failed_no_whatsapp' | 'failed_error';
+  deliveryStatus?: 'success' | 'opened' | 'failed_no_whatsapp' | 'failed_error';
+  deliveryUncertain?: boolean;
   deliveryError?: string;
 }
 
@@ -95,6 +96,7 @@ export interface Settings {
   activeYear?: string;
   insuranceCompanies: string[];
   autoReminderEnabled?: boolean;
+  autoApproveRenewals?: boolean;
   whatsappAutomateUrl?: string;
   whatsappAutomateApiKey?: string;
   whatsappAutomateSessionId?: string;
@@ -107,7 +109,52 @@ export const DEFAULT_TEMPLATES: MessageTemplate = {
   fitness: `પ્રતિ શ્રી [Client Name],\n        આપના વાહન નંબર *[Vehicle Number]* નું ફિટનેસ પ્રમાણપત્ર તારીખ - *[Expiry Date]* ના રોજ પૂર્ણ થાય છે તો તેને નવિનીકરણ કરવા માટે આજે જ સંપર્ક કરો.\n\n[Company Signature]`,
   registration: `પ્રતિ શ્રી [Client Name],\n        આપના વાહન નંબર *[Vehicle Number]* નું રજીસ્ટ્રેશન તારીખ - *[Expiry Date]* ના રોજ પૂર્ણ થાય છે તો તેને સમયસર નવિનીકરણ કરવા માટે આજે જ સંપર્ક કરો.\n\n[Company Signature]`,
   pending: `પ્રતિ શ્રી [Client Name],\n        આપના વાહન નંબર *[Vehicle Number]* ની બાકી રકમ *[Amount]* ચુકવવાની બાકી છે. કૃપા કરીને તારીખ - *[Expiry Date]* પહેલા ચુકવણી માટે આજે જ સંપર્ક કરો.\n\n[Company Signature]`,
-  signature: `શ્રીનાથ ઑટો એડવાઇઝર\nMo. 9825866262\nMo. 9925466261`
+  signature: `શ્રીનાથ ઑટો એડવાઇઝર\nMo. 9825866262\nMo. 9925466261`,
 };
 
-export type DesktopView = 'record' | 'instant' | 'dashboard' | 'openwa';
+export type DesktopView = 'record' | 'instant' | 'dashboard' | 'openwa' | 'pending';
+
+export interface PendingInsuranceRecord {
+  id: string;
+  branchId: BranchId;
+  year: string;
+  vehicleNumber: string;
+  clientName: string;
+  phoneNumber: string;
+  expiryDate: string; // YYYY-MM-DD
+  insuranceCompany: string;
+  policyNumber?: string;
+  vehicleDetails?: string;
+  notes?: string;
+  scannedAt: number;
+  sourceFileName?: string;
+  autoMatchedFromYear?: string;
+  previousOwnerWarning?: string;
+}
+
+export type BranchId = 'jamkandorna' | 'dhoraji';
+
+export interface BranchInfo {
+  id: BranchId;
+  name: string;
+  gujName: string;
+}
+
+export const BRANCHES: BranchInfo[] = [
+  { id: 'jamkandorna', name: 'Jamkandorna', gujName: 'જામકંડોરણા' },
+  { id: 'dhoraji', name: 'Dhoraji', gujName: 'ધોરાજી' },
+];
+
+export const DEFAULT_BRANCH_ID: BranchId = 'jamkandorna';
+
+export const BRANCH_SIGNATURES: { [key in BranchId]: string } = {
+  jamkandorna: `શ્રીનાથ ઑટો એડવાઇઝર\nMo. 9825866262\nMo. 9925466261`,
+  dhoraji: `શ્રીનાથ ઑટો એડવાઇઝર\nMo. 9099561439`,
+};
+
+export const getBranchSignature = (branchId?: BranchId | null): string => {
+  if (branchId === 'dhoraji') {
+    return BRANCH_SIGNATURES.dhoraji;
+  }
+  return BRANCH_SIGNATURES.jamkandorna;
+};

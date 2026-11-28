@@ -1536,12 +1536,8 @@ export function Chats() {
                   </div>
                 </header>
 
-<<<<<<< HEAD
-                {/* Messages body */}
-                <div className="room-messages" ref={messagesContainerRef as unknown as React.RefObject<HTMLDivElement>}>
-=======
                 {/* Messages body. position:relative so the scroll-to-bottom button can float inside. */}
-                <div className="room-messages" ref={messagesContainerRef}>
+                <div className="room-messages" ref={messagesContainerRef as unknown as React.RefObject<HTMLDivElement>}>
                   {/* Floating scroll-to-bottom button. Hidden while loading (no height to measure yet)
                       and when the user is already at/near the bottom. */}
                   {showJumpToBottom && !loadingMessages && (
@@ -1555,7 +1551,6 @@ export function Chats() {
                       <ChevronDown size={22} />
                     </button>
                   )}
->>>>>>> 1109ea7a44008fbf784e2b1e185e5c7986351f94
                   {loadingMessages ? (
                     <div className="messages-loading">
                       <Loader2 className="animate-spin" size={32} />

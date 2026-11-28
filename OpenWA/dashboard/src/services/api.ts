@@ -14,6 +14,33 @@ import { warnIfInsecureHttpUrl } from '../utils/urlSecurity';
 // too — otherwise split-origin deployments break. Empty VITE_API_URL → '/api'.
 const API_ORIGIN = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 export const API_BASE_URL = `${API_ORIGIN}/api`;
+const API_KEY_STORAGE_KEY = 'openwa_api_key';
+
+export function getStoredApiKey(): string | null {
+  try {
+    return sessionStorage.getItem(API_KEY_STORAGE_KEY) || localStorage.getItem(API_KEY_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredApiKey(key: string): void {
+  try {
+    sessionStorage.setItem(API_KEY_STORAGE_KEY, key);
+    localStorage.setItem(API_KEY_STORAGE_KEY, key);
+  } catch {
+    // Ignore storage quota / restricted context errors.
+  }
+}
+
+export function clearStoredApiKey(): void {
+  try {
+    sessionStorage.removeItem(API_KEY_STORAGE_KEY);
+    localStorage.removeItem(API_KEY_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors on teardown.
+  }
+}
 // Warn (not refuse — would break dev + TLS-terminating-proxy) when the API origin is an
 // insecure http:// URL pointing at a non-localhost host (API keys sent in cleartext).
 if (API_ORIGIN) warnIfInsecureHttpUrl(API_ORIGIN, 'VITE_API_URL');
@@ -533,8 +560,7 @@ export interface SearchResults {
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
 
-  // Get API key from sessionStorage for authentication
-  const apiKey = sessionStorage.getItem('openwa_api_key');
+  const apiKey = getStoredApiKey();
 
   // For FormData (file uploads) let the browser set multipart/form-data + boundary itself.
   const isFormData = options.body instanceof FormData;
@@ -549,7 +575,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   if (response.status === 401) {
     // The stored API key is invalid/expired/revoked — clear it and return to login
     // so the user isn't stuck on a dashboard that 401s every request.
-    sessionStorage.removeItem('openwa_api_key');
+    clearStoredApiKey();
     if (typeof window !== 'undefined') {
       window.location.assign('/');
       // The page is navigating away — halt this request's promise chain so callers neither
@@ -579,13 +605,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
 /** Like {@link request} but returns the raw response text — e.g. a plugin's HTML config-UI bundle. */
 async function requestText(endpoint: string): Promise<string> {
-  const apiKey = sessionStorage.getItem('openwa_api_key');
+  const apiKey = getStoredApiKey();
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     headers: { ...(apiKey ? { 'X-API-Key': apiKey } : {}) },
   });
 
   if (response.status === 401) {
-    sessionStorage.removeItem('openwa_api_key');
+    clearStoredApiKey();
     if (typeof window !== 'undefined') {
       window.location.assign('/');
       return new Promise<string>(() => {});
@@ -604,8 +630,7 @@ async function requestText(endpoint: string): Promise<string> {
 async function requestBlob(endpoint: string): Promise<Blob> {
   const url = `${API_BASE_URL}${endpoint}`;
 
-  // Get API key from sessionStorage for authentication
-  const apiKey = sessionStorage.getItem('openwa_api_key');
+  const apiKey = getStoredApiKey();
 
   const headers: HeadersInit = {
     ...(apiKey ? { 'X-API-Key': apiKey } : {}),
@@ -615,7 +640,7 @@ async function requestBlob(endpoint: string): Promise<Blob> {
 
   if (response.status === 401) {
     // The stored API key is invalid/expired/revoked — clear it and return to login
-    sessionStorage.removeItem('openwa_api_key');
+    clearStoredApiKey();
     if (typeof window !== 'undefined') {
       window.location.assign('/');
       // Halt this request's promise chain so callers neither throw nor receive an undefined payload.

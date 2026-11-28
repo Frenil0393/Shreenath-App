@@ -1,0 +1,15 @@
+export const appShortcuts = [
+  { keys: 'Ctrl / ⌘ + N', description: 'નવો રેકોર્ડ ખોલો' },
+  { keys: 'Ctrl / ⌘ + S', description: 'ખુલ્લા રેકોર્ડ ફોર્મની વિગતો સાચવો' },
+  { keys: 'Ctrl / ⌘ + Enter', description: 'રેકોર્ડ ફોર્મ સાચવવાનો બીજો વિકલ્પ' },
+  { keys: 'Ctrl / ⌘ + F or K', description: 'ગ્રાહક રેકોર્ડમાં શોધો' },
+  { keys: 'Ctrl + Tab / Ctrl + Shift + Tab', description: 'આગળની / પાછળની શ્રેણી (ડેસ્કટોપ એપમાં)' },
+  { keys: 'Alt + Shift + 1–5', description: 'વીમો, PUC, ફિટનેસ, રજિસ્ટ્રેશન અથવા બાકી રકમ' },
+  { keys: 'Alt + 1–5', description: 'ડેશબોર્ડ, ગ્રાહક રેકોર્ડ, સંદેશા, પેન્ડિંગ પોલિસી અથવા OpenWA' },
+  { keys: 'Ctrl / ⌘ + ,', description: 'સેટિંગ્સ ખોલો' },
+  { keys: 'Ctrl / ⌘ + B', description: 'સાઇડબાર નાની / મોટી કરો (લખાણ ભરતી વખતે નહીં)' },
+  { keys: 'F1', description: 'આ માર્ગદર્શિકા ખોલો' },
+  { keys: 'Esc', description: 'ખુલ્લું પોપઅપ બંધ કરો; અધૂરા ફેરફારો માટે પહેલાં પુષ્ટિ' },
+  { keys: 'Tab / Shift + Tab', description: 'આગળના / પાછળના બટન અથવા ફીલ્ડ પર જાઓ' },
+  { keys: '← / →', description: 'લાઇવ ટૂરમાં પાછળ / આગળ જાઓ' },
+] as const;

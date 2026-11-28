@@ -1,0 +1,144 @@
+.anchored-popover {
+  position: fixed;
+  z-index: 700;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--apple-hairline);
+  border-radius: 18px;
+  background: var(--apple-white, #fff);
+  color: var(--apple-ink);
+  box-shadow:
+    0 8px 32px #00000020,
+    0 1px 3px #0000000a;
+  outline: none;
+  font-family: var(--apple-font), var(--apple-gu-font) !important;
+  scrollbar-width: thin;
+}
+.dark .anchored-popover {
+  background: #242426;
+}
+.anchored-select-content {
+  padding: 6px;
+  font-family: var(--apple-font), var(--apple-gu-font) !important;
+}
+.anchored-select-content .picker-search {
+  width: 100%;
+  margin: 0 0 6px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 999px;
+  font-family: var(--apple-font), var(--apple-gu-font) !important;
+}
+.anchored-select-content .picker-search:focus-visible {
+  outline: none;
+}
+.anchored-select-content .picker-options,
+.anchored-select-content .picker-search + .picker-options {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  font-family: var(--apple-gu-font), var(--apple-font) !important;
+}
+@media (max-width: 1023px) {
+  .anchored-select-content .picker-search {
+    font-size: 16px;
+  }
+}
+.anchored-select-content .picker-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--apple-ink);
+  text-align: left;
+  font-size: 13px;
+  font-family: var(--apple-gu-font), var(--apple-font) !important;
+  transition: background-color 120ms ease;
+  transform: none;
+}
+.anchored-select-content .picker-option:is(:hover, :focus-visible) {
+  background: var(--apple-soft);
+  outline: none;
+}
+.anchored-select-content .picker-option[aria-selected='true'] {
+  color: var(--apple-blue);
+}
+.anchored-select-content .picker-option small {
+  display: block;
+  color: var(--apple-muted);
+  font-size: 11px;
+}
+.anchored-select-content .picker-option-title {
+  font-size: 13px;
+  font-family: var(--apple-gu-font), var(--apple-font) !important;
+}
+.anchored-select-content .picker-empty {
+  padding: 12px;
+  font-size: 13px;
+  color: var(--apple-muted);
+}
+.anchored-calendar {
+  border-radius: 24px;
+}
+.anchored-calendar .apple-calendar {
+  width: 100%;
+  max-height: none;
+  border: 0;
+  padding: 14px;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+}
+.anchored-calendar .calendar-heading {
+  display: none;
+}
+.anchored-calendar .calendar-navigation {
+  margin-top: 0;
+}
+.desktop-app .date-picker-trigger:active,
+.desktop-form-panel .date-picker-trigger:active {
+  scale: 1 !important;
+  transform: none !important;
+  background: var(--apple-soft);
+}
+.date-picker-trigger {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease !important;
+}
+.calendar-content {
+  position: relative;
+}
+.calendar-view {
+  position: absolute;
+  inset: 0;
+  transition:
+    opacity 150ms ease,
+    visibility 150ms;
+}
+.calendar-view[aria-hidden='true'] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.calendar-view[aria-hidden='false'] {
+  opacity: 1;
+  visibility: visible;
+}
+.calendar-month-label {
+  min-width: 170px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-view,
+  .date-picker-trigger,
+  .anchored-select-content .picker-option {
+    transition: none !important;
+  }
+}

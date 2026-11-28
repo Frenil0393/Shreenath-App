@@ -568,6 +568,8 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
     } catch (error) {
       this.setStatus(EngineStatus.FAILED);
       const reason = error instanceof Error ? error.message : String(error);
+      // Preserve saved LocalAuth credentials across transient launch/network errors;
+      // corrupted auth recovery is handled separately by recoverFromStuckAuth().
       if (isExecutionContextDestroyedError(reason)) {
         // #708: Puppeteer's "Execution context was destroyed" during inject reads like a Puppeteer bug.
         // During initialize() its dominant cause is a browser profile left stale by an upgrade that
@@ -1152,6 +1154,56 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
    * logs at debug, so the sweep can never block an engine start.
    */
   private async killOrphanedChromiumProcesses(): Promise<void> {
+    const marker = `--openwa-session=${this.config.sessionId}`;
+    if (process.platform === 'win32') {
+      try {
+        const psScript =
+          "$ErrorActionPreference = 'SilentlyContinue'; " +
+          "Get-CimInstance Win32_Process | " +
+          "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:OPENWA_TARGET_MARKER) -and ($_.Name -match 'chrome|chromium|msedge') } | " +
+          "Select-Object -ExpandProperty ProcessId";
+        const psOutput = await new Promise<string>((resolve, reject) => {
+          execFile(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', psScript],
+            {
+              timeout: 5000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, OPENWA_TARGET_MARKER: marker },
+            },
+            (error, stdout) => {
+              if (error) reject(error instanceof Error ? error : new Error(error.message));
+              else resolve(stdout);
+            },
+          );
+        });
+        const killedPids: number[] = [];
+        for (const line of psOutput.split(/\r?\n/)) {
+          const pid = Number(line.trim());
+          if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+          try {
+            process.kill(pid, 'SIGKILL');
+            killedPids.push(pid);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+              this.logger.debug(`Could not terminate orphaned Chromium pid ${pid}`, { error: String(error) });
+            }
+          }
+        }
+        if (killedPids.length > 0) {
+          this.logger.log(
+            `Killed ${killedPids.length} orphaned Chromium process(es) left over from a previous process lifetime`,
+            { sessionId: this.config.sessionId, pids: killedPids },
+          );
+        }
+      } catch (error) {
+        this.logger.debug('Could not enumerate Windows processes for the orphaned Chromium sweep', {
+          error: String(error),
+        });
+      }
+      return;
+    }
+
     if (process.platform !== 'darwin' && process.platform !== 'linux') {
       this.logger.debug(`Skipping orphaned Chromium sweep: unsupported platform ${process.platform}`);
       return;
@@ -1168,7 +1220,6 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
           else resolve(stdout);
         });
       });
-      const marker = `--openwa-session=${this.config.sessionId}`;
       const killedPids: number[] = [];
       for (const line of psOutput.split('\n')) {
         const match = /^\s*(\d+)\s+(.*)$/.exec(line);

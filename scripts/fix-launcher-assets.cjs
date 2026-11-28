@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 
-function copyIfExists(src, dest) {
-  if (fs.existsSync(src)) {
+function copyIfMissing(src, dest) {
+  if (fs.existsSync(src) && !fs.existsSync(dest)) {
     fs.copyFileSync(src, dest);
     console.log('Copied', src, '->', dest);
     return true;
@@ -24,11 +24,8 @@ function copyIfExists(src, dest) {
       const src = path.join(base, 'ic_launcher.png');
       const bg = path.join(base, 'ic_launcher_background.png');
       const fg = path.join(base, 'ic_launcher_foreground.png');
-      const didBg = copyIfExists(src, bg);
-      const didFg = copyIfExists(src, fg);
-      if (!didBg && !didFg) {
-        console.log('No ic_launcher.png in', base, '- skipping');
-      }
+      copyIfMissing(src, bg);
+      copyIfMissing(src, fg);
     }
 
     // Also handle mipmap-anydpi-v26 references: write a small placeholder if needed

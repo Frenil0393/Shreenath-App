@@ -1,0 +1,160 @@
+/* Shared control geometry. Record/list hit areas keep their rectangular tint. */
+:root {
+  --control-border: var(--apple-hairline);
+  --control-fill: var(--apple-pearl);
+  --control-filled: var(--apple-selected);
+  --control-focus: 0 0 0 3px var(--apple-selected);
+  --symbol-purple: #af52de;
+  --symbol-orange: #e68000;
+  --symbol-teal: #00a6a6;
+}
+.dark {
+  --symbol-purple: #bf5af2;
+  --symbol-orange: #ff9f0a;
+  --symbol-teal: #40c8e0;
+}
+:is(.desktop-app, .modal-layer, .ios-dialog-portal, .desktop-form-panel, .guide-panel, .tour-panel)
+  button:not([role='switch']):not([role='option']):not(.glass-record-open):not(.record-client-open):not(
+    .glass-notification-open
+  ):not(.notification-record):not(.notification-section-toggle):not(.settings-year):not(.settings-static-row):not(
+    .settings-action-list button
+  ):not(.m-settings-row-btn):not(.m-settings-year-hit):not(.m-settings-segment-btn):not(.m-dash-group-row):not(.m-caller-btn):not(.m-caller-item):not(.m-record-hit):not(.mobile-grouped-list button):not([class*='m-settings-']):not([class*='m-dash-']):not([class*='m-drawer']):not([class*='m-caller-']) {
+  border-radius: 999px !important;
+}
+:is(.desktop-records, .desktop-instant, .desktop-settings, .desktop-form-panel)
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']) {
+  border-radius: 999px;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background-color 160ms ease;
+}
+:is(.desktop-app, .desktop-form-panel, .modal-layer) :is(.ios-input, button[aria-haspopup='dialog']) {
+  border-radius: 999px;
+}
+.glass-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--control-fill);
+  color: var(--apple-muted);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.glass-search[data-filled='true'] {
+  border-color: var(--apple-blue);
+  background: var(--control-filled);
+}
+.glass-search:focus-within {
+  border-color: var(--apple-blue);
+  box-shadow: var(--control-focus);
+}
+.glass-search input {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--apple-ink);
+  font: inherit;
+  font-size: 13px;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.glass-search input::placeholder {
+  color: var(--apple-muted);
+}
+.glass-search > svg {
+  flex: none;
+}
+.glass-search .search-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--apple-soft);
+  transition: opacity 120ms ease;
+}
+.glass-search .search-clear[data-visible='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.glass-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+:is(.desktop-app, .modal-layer) .whatsapp-round,
+.notification-actions button.whatsapp-round {
+  color: var(--message-green) !important;
+  background: var(--message-green-fill) !important;
+}
+:is(.desktop-app, .modal-layer) .whatsapp-round:hover,
+.notification-actions button.whatsapp-round:hover {
+  background: var(--message-green-hover) !important;
+}
+.whatsapp-round svg {
+  color: inherit;
+}
+.desktop-category[data-category='insurance'] .desktop-category-icon svg {
+  color: var(--apple-blue);
+}
+.desktop-category[data-category='puc'] .desktop-category-icon svg {
+  color: var(--symbol-teal);
+}
+.desktop-category[data-category='fitness'] .desktop-category-icon svg {
+  color: var(--apple-error);
+}
+.desktop-category[data-category='registration'] .desktop-category-icon svg {
+  color: var(--symbol-purple);
+}
+.desktop-category[data-category='pending'] .desktop-category-icon svg {
+  color: var(--symbol-orange);
+}
+.desktop-category[aria-current] .desktop-category-icon {
+  background: transparent;
+}
+.desktop-category[aria-current] .desktop-category-icon svg {
+  color: inherit;
+}
+.glass-tile-icon {
+  color: var(--apple-blue);
+}
+.settings-action-list button:nth-child(2) > svg:first-child {
+  color: var(--symbol-purple);
+}
+.settings-action-list button:first-child > svg:first-child {
+  color: var(--apple-blue);
+}
+.settings-section:nth-child(3) h2 > svg {
+  color: var(--symbol-orange);
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-search,
+  .glass-search .search-clear {
+    transition: none;
+  }
+}
+@media (prefers-contrast: more) {
+  .glass-search {
+    border-color: var(--apple-muted);
+  }
+  .record-status {
+    border-color: currentColor;
+  }
+}
+:is(.desktop-app, .desktop-form-panel, .modal-layer) textarea {
+  border-radius: 18px;
+}

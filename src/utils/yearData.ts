@@ -135,6 +135,10 @@ const sanitizeInsuranceEntry = (value: any): ClientRecord['insurance'] | null =>
   if (insuranceCompany) {
     payload.insuranceCompany = insuranceCompany;
   }
+  const policyNumber = maybeString(value?.policyNumber);
+  if (policyNumber) {
+    payload.policyNumber = policyNumber;
+  }
   return payload;
 };
 

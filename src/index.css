@@ -1,3 +1,4 @@
+@import url('https://cdn.jsdelivr.net/npm/sf-font@1.0.0/stylesheet.min.css');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -11,7 +12,7 @@
   }
 
   html {
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
     height: 100%;
   }
 
@@ -59,10 +60,19 @@
     --colors-miscellaneous-segmented-control-selected-fill: rgba(108, 108, 113, 1);
   }
 
+  html,
+  body,
+  #root,
+  button,
+  input,
+  textarea,
+  select {
+    font-family: 'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'SF Pro', 'Hind Vadodara', 'Gujarati Sangam MN', 'Shruti', 'Nirmala UI', 'Helvetica Neue', sans-serif;
+  }
+
   body {
     -ms-overflow-style: none;
     scrollbar-width: none;
-    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', 'Helvetica', 'Arial', sans-serif;
     font-feature-settings: 'liga' on, 'kern' on;
     -webkit-font-smoothing: antialiased;
   }
@@ -346,7 +356,7 @@ select.ios-input::-ms-expand {
   position: relative;
   z-index: 1;
   width: 100%;
-  font-family: 'SF_Pro-Medium', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  font-family: 'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'SF Pro', sans-serif;
   font-size: 0.875rem;
   line-height: 1.125rem;
   letter-spacing: -0.005em;
@@ -362,7 +372,7 @@ select.ios-input::-ms-expand {
 .segmented-control-label-active {
   /* Use the same family and weight as the normal label to avoid bolding
      the active tab — preserve color change only. */
-  font-family: 'SF_Pro-Medium', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  font-family: 'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'SF Pro', sans-serif;
   font-weight: 500;
   color: var(--colors-labels-primary);
 }
@@ -562,28 +572,21 @@ select.ios-input::-ms-expand {
     background: linear-gradient(180deg, rgba(117, 205, 255, 0.95) 0%, rgba(86, 161, 246, 0.95) 100%);
   }
 
-  .ios-progress-track {
-    position: relative;
-    width: 100%;
-    height: 4px;
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.08);
-    overflow: hidden;
+  .ios-activity-indicator {
+    animation: ios-spinner-spin 0.8s steps(8, end) infinite;
+    transform-origin: center center;
+    vertical-align: middle;
   }
 
-  .dark .ios-progress-track {
-    background: rgba(255, 255, 255, 0.14);
+  @keyframes ios-spinner-spin {
+    0% {
+      transform: rotate(0deg);
+    }
+    100% {
+      transform: rotate(360deg);
+    }
   }
 
-  .ios-progress-fill {
-    position: absolute;
-    inset: 0;
-    width: 35%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, #3684f6 0%, #5ac8fa 100%);
-    transform-origin: left center;
-    animation: ios-progress-slide 1.6s ease-in-out infinite;
-  }
 }
 
 /* Custom Smooth Scrolling & Unified Scrollbar styling to fix scrolling jitters */
@@ -618,13 +621,10 @@ select.ios-input::-ms-expand {
   background: rgba(255, 255, 255, 0.3);
 }
 
-/* Force hardware accelerated scrolling on layout containers to prevent jitters */
+/* Let scroll panes stay in normal layout; transforms change fixed positioning. */
 .overflow-y-auto, .overflow-x-auto {
-  scroll-behavior: smooth !important;
-  -webkit-overflow-scrolling: touch !important;
-  backface-visibility: hidden;
-  transform: translate3d(0, 0, 0);
-  will-change: scroll-position, transform;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 @keyframes ios-spinner-fade {
@@ -636,14 +636,3 @@ select.ios-input::-ms-expand {
   }
 }
 
-@keyframes ios-progress-slide {
-  0% {
-    transform: translateX(-120%);
-  }
-  50% {
-    transform: translateX(10%);
-  }
-  100% {
-    transform: translateX(220%);
-  }
-}

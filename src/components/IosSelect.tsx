@@ -1,15 +1,9 @@
-import { Check, ChevronDown } from 'lucide-react';
+import AnchoredPopover from './AnchoredPopover';
+import { useDesktopLayout } from '../hooks/useDesktopLayout';
+import Check from './icons/Checkmark';
+import { ChevronDown } from 'lucide-react';
 import type { MutableRefObject } from 'react';
-import {
-  forwardRef,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import type { PluginListenerHandle } from '@capacitor/core';
@@ -31,37 +25,21 @@ interface IosSelectProps extends ButtonProps {
 }
 
 const IosSelect = forwardRef<HTMLButtonElement, IosSelectProps>(function IosSelect(
-  { value, onChange, options, placeholder = 'Select', title = 'Select Option', className, disabled, ...buttonProps },
+  { value, onChange, options, placeholder = 'Select', title = 'Select option', className, disabled, ...buttonProps },
   forwardedRef,
 ) {
+  const desktop = useDesktopLayout();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const visibleOptions = useMemo(
+    () => options.filter((option) => option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+    [options, query],
+  );
 
   const closeSelect = useCallback(() => {
     setIsOpen(false);
-    requestAnimationFrame(() => buttonRef.current?.focus());
   }, []);
-
-  useEffect(() => {
-    if (!isOpen || typeof document === 'undefined') {
-      return;
-    }
-
-    const { body, documentElement } = document;
-    const previousBodyOverflow = body.style.overflow;
-    const previousHtmlOverflow = documentElement.style.overflow;
-    const previousBodyTouchAction = body.style.touchAction;
-
-    body.style.overflow = 'hidden';
-    documentElement.style.overflow = 'hidden';
-    body.style.touchAction = 'none';
-
-    return () => {
-      body.style.overflow = previousBodyOverflow;
-      documentElement.style.overflow = previousHtmlOverflow;
-      body.style.touchAction = previousBodyTouchAction;
-    };
-  }, [isOpen]);
 
   const assignButtonRef = useCallback(
     (node: HTMLButtonElement | null) => {
@@ -75,7 +53,7 @@ const IosSelect = forwardRef<HTMLButtonElement, IosSelectProps>(function IosSele
     [forwardedRef],
   );
 
-  const currentOption = useMemo(() => options.find(option => option.value === value), [options, value]);
+  const currentOption = useMemo(() => options.find((option) => option.value === value), [options, value]);
   const isPlaceholderSelected = useMemo(() => {
     if (value === '' || value == null) {
       return true;
@@ -92,7 +70,7 @@ const IosSelect = forwardRef<HTMLButtonElement, IosSelectProps>(function IosSele
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (!desktop && event.key === 'Escape') {
         closeSelect();
       }
     };
@@ -102,7 +80,7 @@ const IosSelect = forwardRef<HTMLButtonElement, IosSelectProps>(function IosSele
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, closeSelect]);
+  }, [isOpen, closeSelect, desktop]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -119,7 +97,7 @@ const IosSelect = forwardRef<HTMLButtonElement, IosSelectProps>(function IosSele
     let nativeListener: PluginListenerHandle | undefined;
     if (Capacitor?.isNativePlatform?.()) {
       CapacitorApp.addListener('backButton', () => handleBackButton())
-        .then(listener => {
+        .then((listener) => {
           nativeListener = listener;
         })
         .catch(() => {
@@ -144,9 +122,10 @@ const IosSelect = forwardRef<HTMLButtonElement, IosSelectProps>(function IosSele
       if (event.defaultPrevented) {
         return;
       }
-      setIsOpen(prev => !prev);
+      if (!isOpen) setQuery('');
+      setIsOpen((prev) => !prev);
     },
-    [disabled, buttonProps],
+    [disabled, buttonProps, isOpen],
   );
 
   const handleSelect = useCallback(
@@ -158,124 +137,29 @@ const IosSelect = forwardRef<HTMLButtonElement, IosSelectProps>(function IosSele
   );
 
   const selectInputBase =
-    'h-10 rounded-[12px] border border-ios-gray-300 bg-white/80 px-3 py-2 text-[15px] font-medium text-ios-gray-900 shadow-ios-sm backdrop-blur-xl placeholder:text-ios-gray-500 dark:border-[#38383d] dark:bg-[#1c1c1e]/80 dark:text-white dark:placeholder:text-ios-gray-400 ios-focus-ring';
+    'h-10 rounded-[12px] border border-ios-gray-300 bg-white/80 px-3 py-2 text-[15px] font-medium text-ios-gray-900 shadow-ios-sm placeholder:text-ios-gray-500 dark:border-[#38383d] dark:bg-[#1c1c1e]/80 dark:text-white dark:placeholder:text-ios-gray-400 ios-focus-ring font-gu-rounded';
 
-  const buttonClasses = `${selectInputBase} group flex w-full items-center justify-between gap-3 text-left leading-[1.2] transition-all duration-200 ${
-    disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer active:scale-[0.98]'
+  const buttonClasses = `${selectInputBase} group flex w-full items-center justify-between gap-3 text-left leading-[1.2] transition-colors duration-200 ${
+    disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
   } ${className ?? ''}`;
 
-  const valueLabel = isPlaceholderSelected ? placeholder : currentOption?.label ?? placeholder;
+  const valueLabel = isPlaceholderSelected ? placeholder : (currentOption?.label ?? placeholder);
   const valueClasses = isPlaceholderSelected
-    ? 'text-ios-gray-500 dark:text-ios-gray-400'
-    : 'text-ios-gray-900 dark:text-white';
+    ? 'text-ios-gray-500 dark:text-ios-gray-400 font-gu-rounded'
+    : 'text-ios-gray-900 dark:text-white font-gu-rounded';
 
-  const overlay = useMemo(() => {
-    if (typeof document === 'undefined') {
-      return null;
-    }
-
-    return createPortal(
-      <AnimatePresence initial={false} mode="wait">
-        {isOpen && (
-          <motion.div
-            key="ios-select-overlay"
-            className="fixed inset-0 z-[140] flex items-center justify-center px-4 py-10 bg-black/25 backdrop-blur-[2px] dark:bg-black/55"
-            role="presentation"
-            onPointerDown={event => {
-              event.stopPropagation();
-              if (event.target === event.currentTarget) {
-                event.preventDefault();
-                closeSelect();
-              }
-            }}
-            onTouchMove={event => {
-              if (event.target === event.currentTarget) {
-                event.preventDefault();
-              }
-            }}
-            onWheel={event => {
-              if (event.target === event.currentTarget) {
-                event.preventDefault();
-              }
-            }}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.17, 0.55, 0.35, 1] }}
-          >
-            <motion.div
-              className="w-full max-w-[320px] rounded-[22px] border border-black/5 bg-white p-3.5 shadow-[0_28px_64px_-24px_rgba(0,0,0,0.45)] backdrop-blur-2xl dark:border-white/12 dark:bg-[#1b1b20] dark:shadow-[0_36px_88px_-30px_rgba(0,0,0,0.9)]"
-              role="dialog"
-              aria-modal="true"
-              onPointerDown={event => event.stopPropagation()}
-              onTouchMove={event => event.stopPropagation()}
-              onWheel={event => event.stopPropagation()}
-              initial={{ opacity: 0, scale: 0.96, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 12 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <div
-                className="mb-2 flex items-center justify-between text-[14px] font-semibold text-gray-500 dark:text-white/60"
-                style={{ fontFamily: 'SF Pro Text, -apple-system, BlinkMacSystemFont, "Inter", sans-serif', letterSpacing: '0.04em' }}
-              >
-                <span>{title}</span>
-                <button
-                  type="button"
-                  className="rounded-full px-3 py-1 text-[12px] font-semibold text-ios-blue transition hover:bg-ios-blue/10 dark:hover:bg-ios-blue/15"
-                  onClick={closeSelect}
-                >
-                  Cancel
-                </button>
-              </div>
-              <div className="max-h-[320px] space-y-1 overflow-y-auto pr-1">
-                {options.map(option => {
-                  const isSelected = option.value === value;
-                  return (
-                    <motion.button
-                      key={option.value}
-                      type="button"
-                      className={`flex w-full items-center justify-between gap-3 rounded-[16px] px-4 py-3 text-left transition-all duration-150 ${
-                        isSelected
-                          ? 'bg-[#0A84FF]/10 text-ios-blue shadow-[0_8px_24px_-18px_rgba(10,132,255,0.8)]'
-                          : 'text-gray-900 hover:bg-black/5 active:scale-[0.97] dark:text-white dark:hover:bg-white/10'
-                      }`}
-                      onClick={() => handleSelect(option.value)}
-                      whileTap={{ scale: 0.96 }}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[15px] font-semibold">
-                          {option.label}
-                        </div>
-                        {option.description && (
-                          <div className="mt-0.5 truncate text-[12px] font-medium text-gray-400 dark:text-white/55">
-                            {option.description}
-                          </div>
-                        )}
-                      </div>
-                      {isSelected && <Check className="h-4 w-4 text-ios-blue" strokeWidth={2.5} />}
-                    </motion.button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>,
-      document.body,
-    );
-  }, [isOpen, closeSelect, options, value, handleSelect, title]);
 
   return (
-    <div className="relative">
+    <div className="relative font-gu-rounded" style={{ fontFamily: 'var(--apple-gu-font), var(--apple-font)' }}>
       <button
         {...buttonProps}
         ref={assignButtonRef}
         type="button"
         className={buttonClasses}
+        style={{ fontFamily: 'var(--apple-gu-font), var(--apple-font)' }}
         onClick={handleToggle}
         disabled={disabled}
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         aria-expanded={isOpen}
       >
         <div className="flex-1 text-left">
@@ -291,7 +175,70 @@ const IosSelect = forwardRef<HTMLButtonElement, IosSelectProps>(function IosSele
         </span>
       </button>
 
-      {overlay}
+      {(
+        <AnchoredPopover open={isOpen} anchor={buttonRef} onClose={closeSelect} label={title}>
+          <div
+            className="anchored-select-content"
+            onKeyDown={(event) => {
+              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+              if (event.target instanceof HTMLInputElement && ['Home', 'End'].includes(event.key)) return;
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+              if (!items.length) return;
+              event.preventDefault();
+              const index = items.indexOf(document.activeElement as HTMLButtonElement);
+              const next =
+                event.key === 'Home'
+                  ? 0
+                  : event.key === 'End'
+                    ? items.length - 1
+                    : event.key === 'ArrowDown'
+                      ? (index + 1) % items.length
+                      : (index - 1 + items.length) % items.length;
+              items[next].focus({ preventScroll: true });
+              items[next].scrollIntoView({ block: 'nearest' });
+            }}
+          >
+            {options.length > 6 && (
+              <input
+                className="picker-search"
+                type="search"
+                data-initial-focus
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Find an option…"
+                aria-label={'Search ' + title.toLowerCase()}
+              />
+            )}
+            <div className="picker-options" role="listbox" aria-label={title}>
+              {visibleOptions.map((option) => (
+                <button
+                  type="button"
+                  role="option"
+                  key={option.value}
+                  aria-selected={option.value === value}
+                  className="picker-option font-gu-rounded"
+                  style={{ fontFamily: 'var(--apple-gu-font), var(--apple-font)' }}
+                  onClick={() => {
+                    handleSelect(option.value);
+                    buttonRef.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <span className="min-w-0 flex-1 font-gu-rounded" style={{ fontFamily: 'var(--apple-gu-font), var(--apple-font)' }}>
+                    <span className="picker-option-title font-gu-rounded" style={{ fontFamily: 'var(--apple-gu-font), var(--apple-font)' }}>{option.label}</span>
+                    {option.description && <small>{option.description}</small>}
+                  </span>
+                  <Check size={16} aria-hidden="true" style={{ opacity: option.value === value ? 1 : 0 }} />
+                </button>
+              ))}
+            </div>
+            {!visibleOptions.length && (
+              <p className="picker-empty" role="status">
+                No matching options
+              </p>
+            )}
+          </div>
+        </AnchoredPopover>
+      )}
     </div>
   );
 });

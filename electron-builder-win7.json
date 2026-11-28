@@ -3,6 +3,9 @@
   "productName": "Shreenath Auto",
   "npmRebuild": false,
   "asar": true,
+  "asarUnpack": [
+    "electron/win7-openwa-runner.cjs"
+  ],
   "electronVersion": "22.3.27",
   "files": [
     "dist/**/*",
@@ -11,7 +14,7 @@
   ],
   "extraResources": [
     {
-      "from": "build/OpenWA.zip",
+      "from": "build/OpenWA-win7.zip",
       "to": "OpenWA.zip"
     }
   ],
@@ -46,7 +49,7 @@
     "uninstallDisplayName": "Shreenath Auto Uninstaller",
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "deleteAppDataOnUninstall": true,
+    "deleteAppDataOnUninstall": false,
     "artifactName": "${productName} Setup ${version}-${arch}-win7.${ext}",
     "installerIcon": "build/icon.ico",
     "uninstallerIcon": "build/icon.ico",

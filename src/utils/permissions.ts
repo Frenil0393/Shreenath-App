@@ -76,7 +76,7 @@ const ensureNotificationChannel = async () => {
 
   try {
     await LocalNotifications.createChannel({
-      id: 'sap-expiry-reminders',
+      id: 'auto-expiry-reminders',
       name: 'Expiry Reminders',
       description: 'Reminders for expiring insurance, PUC, fitness and pending payments',
       importance: 4,
@@ -95,7 +95,7 @@ const cancelExistingExpiryNotifications = async () => {
   }
 
   const toCancel = pending.notifications
-    .filter(notification => notification.extra?.sapCategory === 'expiry-reminder')
+    .filter(notification => notification.extra?.autoCategory === 'expiry-reminder')
     .map(notification => ({ id: notification.id }));
 
   if (toCancel.length) {
@@ -235,9 +235,9 @@ export const syncExpiryNotifications = async (
           at: new Date(now + (index + 1) * 1500),
           allowWhileIdle: true,
         },
-        channelId: 'sap-expiry-reminders',
+        channelId: 'auto-expiry-reminders',
         extra: {
-          sapCategory: 'expiry-reminder',
+          autoCategory: 'expiry-reminder',
           recordId: item.record.id,
           type: item.type,
           expiryDate: item.expiryDate,

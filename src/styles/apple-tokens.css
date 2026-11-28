@@ -1,0 +1,96 @@
+/* Adapted from the supplied apple.design.md. Status colours remain semantic. */
+:root {
+  --desktop-header-height: 52px;
+  --sidebar-motion: 300ms cubic-bezier(0.32, 0.72, 0, 1);
+  --apple-backdrop-blur: 6px;
+  --alert-secondary: #e5e5ea;
+  --apple-blue: #0066cc;
+  --apple-button: #0066cc;
+  --apple-focus: #0071e3;
+  --apple-ink: #1d1d1f;
+  --apple-muted: #6e6e73;
+  --apple-white: #fff;
+  --apple-parchment: #f5f5f7;
+  --apple-pearl: #fafafc;
+  --apple-hairline: #e0e0e0;
+  --apple-soft: #f0f0f0;
+  --apple-selected: #eaf3fc;
+  --apple-frosted: rgba(245, 245, 247, 0.88);
+  --apple-overlay: rgba(0, 0, 0, 0.10);
+  --apple-error: #b42318;
+  --apple-success: #287449;
+  --apple-warning: #916000;
+  --apple-radius-control: 999px;
+  --apple-radius-card: 18px;
+  --apple-radius-pill: 9999px;
+  --apple-font:
+    'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'SF Pro', 'Hind Vadodara', 'Gujarati Sangam MN', 'Shruti', 'Nirmala UI', 'Helvetica Neue', sans-serif;
+  --apple-gu-font: 'Hind Vadodara', 'Gujarati Sangam MN', 'Shruti', 'Nirmala UI', sans-serif;
+  --message-green: #25d366;
+  --message-green-fill: #e8f9ee;
+  --message-green-hover: #d5f5e0;
+  --message-blue-fill: #e8f1fc;
+  --whatsapp-fill: #25d366;
+  --whatsapp-hover: #20c45d;
+  --whatsapp-label: #fff;
+  --alert-surface: rgba(250, 250, 252, 0.94);
+  --alert-rim: rgba(255, 255, 255, 0.8);
+  --delete-soft: #fff0ee;
+  --delete-hover: #ffe0dc;
+  --apple-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --apple-fast: 160ms;
+  --apple-enter: 260ms;
+}
+.dark {
+  --alert-secondary: #48484a;
+  --alert-surface: rgba(42, 42, 45, 0.96);
+  --alert-rim: rgba(255, 255, 255, 0.14);
+  --delete-soft: #412827;
+  --delete-hover: #57302e;
+  --message-green: #25d366;
+  --message-green-fill: #193c27;
+  --message-green-hover: #235235;
+  --message-blue-fill: #21364e;
+  --apple-blue: #2997ff;
+  --apple-ink: #f5f5f7;
+  --apple-muted: #a1a1a6;
+  --apple-white: #252527;
+  --apple-parchment: #1d1d1f;
+  --apple-pearl: #2a2a2c;
+  --apple-hairline: #424245;
+  --apple-soft: #333336;
+  --apple-selected: #18334f;
+  --apple-frosted: rgba(29, 29, 31, 0.9);
+  --apple-overlay: rgba(0, 0, 0, 0.42);
+  --apple-error: #ff6961;
+  --apple-success: #76c790;
+  --apple-warning: #dfb56c;
+}
+@media (min-width: 1024px) {
+  :root {
+    --desk-bg: var(--apple-parchment);
+    --desk-panel: var(--apple-white);
+    --desk-glass: var(--apple-white);
+    --desk-text: var(--apple-ink);
+    --desk-muted: var(--apple-muted);
+    --desk-border: var(--apple-hairline);
+    --desk-blue: var(--apple-blue);
+    --desk-soft: var(--apple-selected);
+    --glass-control: var(--apple-pearl);
+    --glass-green: var(--apple-success);
+    --glass-rose: var(--apple-error);
+    --glass-amber: var(--apple-warning);
+    --glass-line: var(--apple-soft);
+  }
+}
+
+.font-gu-rounded,
+[lang='gu'],
+.gujarati-text,
+.picker-option,
+.picker-options,
+.picker-option-title,
+.tour-chapter-picker,
+.tour-chapter-picker * {
+  font-family: var(--apple-gu-font), var(--apple-font) !important;
+}

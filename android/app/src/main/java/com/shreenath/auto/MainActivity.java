@@ -17,10 +17,13 @@ import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
 import androidx.annotation.NonNull;
-import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
+import androidx.core.graphics.Insets;
+import java.util.List;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -132,6 +135,7 @@ public class MainActivity extends BridgeActivity {
 		// Also expose a small storage helper to open app storage/settings when needed
 		try {
 			webView.addJavascriptInterface(storageBridge, STORAGE_BRIDGE_NAME);
+			webView.addJavascriptInterface(new UpdateBridge(), "AndroidUpdateBridge");
 		} catch (Exception ignored) {
 		}
 
@@ -215,9 +219,7 @@ public class MainActivity extends BridgeActivity {
 
 		lastKnownDarkMode = darkMode;
 
-		final int statusBarColor = ContextCompat.getColor(this,
-			darkMode ? R.color.status_bar_color_dark : R.color.status_bar_color_light);
-		window.setStatusBarColor(statusBarColor);
+		window.setStatusBarColor(Color.TRANSPARENT);
 
 		window.setNavigationBarColor(Color.TRANSPARENT);
 
@@ -225,12 +227,15 @@ public class MainActivity extends BridgeActivity {
 			window.setNavigationBarDividerColor(Color.TRANSPARENT);
 		}
 
+		final View decorView = window.getDecorView();
 		final boolean lightStatusIcons = !darkMode;
 		final boolean lightNavIcons = !darkMode;
 
-		WindowInsetsControllerCompat controller = new WindowInsetsControllerCompat(window, window.getDecorView());
-		controller.setAppearanceLightStatusBars(lightStatusIcons);
-		controller.setAppearanceLightNavigationBars(lightNavIcons);
+		WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+		if (controller != null) {
+			controller.setAppearanceLightStatusBars(lightStatusIcons);
+			controller.setAppearanceLightNavigationBars(lightNavIcons);
+		}
 
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
 			WindowInsetsController platformController = window.getInsetsController();
@@ -246,8 +251,9 @@ public class MainActivity extends BridgeActivity {
 					WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
 				platformController.setSystemBarsAppearance(appearance, mask);
 			}
-		} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-			View decorView = window.getDecorView();
+		}
+
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
 			int flags = decorView.getSystemUiVisibility();
 			if (lightStatusIcons) {
 				flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -269,11 +275,26 @@ public class MainActivity extends BridgeActivity {
 		WindowCompat.setDecorFitsSystemWindows(window, false);
 		final View decorView = window.getDecorView();
 		ViewCompat.setOnApplyWindowInsetsListener(decorView, (view, insets) -> {
-			view.setPadding(0, 0, 0, 0);
+			applyMobileInsets(view, insets);
 			return insets;
 		});
 		decorView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
 		ViewCompat.requestApplyInsets(decorView);
+	}
+
+	private void applyMobileInsets(View view, WindowInsetsCompat insets) {
+		final Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+		final int keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+		view.setPadding(0, 0, 0, 0);
+		if (getBridge() == null || getBridge().getWebView() == null) return;
+		final float density = getResources().getDisplayMetrics().density;
+		final int top = Math.round(bars.top / density);
+		final int bottom = keyboard > 0 ? 0 : Math.round(bars.bottom / density);
+		final int kbHeight = Math.round(keyboard / density);
+		final WebView webView = getBridge().getWebView();
+		webView.post(() -> webView.evaluateJavascript(
+			"(function(){var s=document.documentElement.style;s.setProperty('--native-safe-top','" + top +
+			"px');s.setProperty('--native-safe-bottom','" + bottom + "px');s.setProperty('--native-keyboard-height','" + kbHeight + "px');})()", null));
 	}
 
 	private boolean isDarkModeValue(String value) {
@@ -289,6 +310,17 @@ public class MainActivity extends BridgeActivity {
 
 	private class ThemeBridge {
 		@JavascriptInterface
+		public void openNotificationSettings() {
+			runOnUiThread(() -> {
+				try {
+					Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+					intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+					startActivity(intent);
+				} catch (Exception ignored) { }
+			});
+		}
+
+		@JavascriptInterface
 		public void setTheme(String mode) {
 			if (mode == null) {
 				return;
@@ -298,7 +330,23 @@ public class MainActivity extends BridgeActivity {
 				return;
 			}
 			final boolean isDarkMode = isDarkModeValue(cleaned);
-			runOnUiThread(() -> applyNavigationBarColors(getWindow(), isDarkMode, true));
+			runOnUiThread(() -> {
+				applyNavigationBarColors(getWindow(), isDarkMode, true);
+				ViewCompat.requestApplyInsets(getWindow().getDecorView());
+			});
+		}
+	}
+
+	private class UpdateBridge {
+		@JavascriptInterface
+		public void installApk(String url) {
+			runOnUiThread(() -> {
+				try {
+					Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+					browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+					startActivity(browserIntent);
+				} catch (Exception ignored) { }
+			});
 		}
 	}
 }

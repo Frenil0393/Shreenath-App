@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocalStorage } from './useLocalStorage';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import { Capacitor } from '@capacitor/core';
 
 export function useTheme() {
   const [theme, setTheme] = useLocalStorage<'light' | 'dark' | 'system'>('theme', 'system');
@@ -59,6 +61,19 @@ export function useTheme() {
       root.classList.add(mode);
       root.dataset.colorsMode = mode;
       notifyAndroid(mode);
+
+      // Directly update Capacitor StatusBar text/icon appearance:
+      // Style.Dark: light/white text on dark backgrounds
+      // Style.Light: dark/black text on light backgrounds
+      try {
+        if (Capacitor.isPluginAvailable('StatusBar')) {
+          StatusBar.setStyle({
+            style: mode === 'dark' ? Style.Dark : Style.Light,
+          }).catch(() => {});
+        }
+      } catch {
+        // Ignore if running on web without Capacitor
+      }
     };
 
     const nextResolved = computeResolvedTheme();

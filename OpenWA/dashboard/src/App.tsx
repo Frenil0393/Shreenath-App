@@ -7,7 +7,7 @@ import { Layout } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { RoleProvider, useRole, type UserRole } from './hooks/useRole';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { API_BASE_URL } from './services/api';
+import { API_BASE_URL, clearStoredApiKey, getStoredApiKey, setStoredApiKey } from './services/api';
 import './App.css';
 
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
@@ -33,15 +33,17 @@ const queryClient = new QueryClient({
 });
 
 function AppContent() {
-  // Initialize from sessionStorage to avoid setState in effect
-  const savedKey = sessionStorage.getItem('openwa_api_key');
+  const savedKey = getStoredApiKey();
   const [isAuthenticated, setIsAuthenticated] = useState(!!savedKey);
   const [, setApiKey] = useState(savedKey || '');
+  const [validatingQueryKey, setValidatingQueryKey] = useState(() =>
+    Boolean(new URLSearchParams(window.location.search).get('key')),
+  );
   const { setRole, role } = useRole();
 
   const handleLogin = async (key: string) => {
     setApiKey(key);
-    sessionStorage.setItem('openwa_api_key', key);
+    setStoredApiKey(key);
 
     // Fetch the role from API
     try {
@@ -65,7 +67,7 @@ function AppContent() {
     setApiKey('');
     setIsAuthenticated(false);
     setRole(null);
-    sessionStorage.removeItem('openwa_api_key');
+    clearStoredApiKey();
   };
 
   // Re-validate and get role on mount if already authenticated or key is in query params
@@ -75,7 +77,10 @@ function AppContent() {
     const queryKey = urlParams.get('key');
     const activeKey = queryKey || savedKey;
 
-    if (!activeKey) return;
+    if (!activeKey) {
+      setValidatingQueryKey(false);
+      return;
+    }
 
     // Clean up query param from URL bar
     if (queryKey) {
@@ -87,20 +92,26 @@ function AppContent() {
       method: 'POST',
       headers: { 'X-API-Key': activeKey },
     })
-      .then(res => res.json())
+      .then(async res => {
+        if (!res.ok) return { valid: false };
+        return res.json();
+      })
       .then(data => {
         if (data.valid && data.role) {
           setRole(data.role as UserRole);
-          // If it was a query key, save it to session storage and authenticate
-          if (queryKey) {
-            setApiKey(queryKey);
-            sessionStorage.setItem('openwa_api_key', queryKey);
-            setIsAuthenticated(true);
-          }
+          setStoredApiKey(activeKey);
+          setApiKey(activeKey);
+          setIsAuthenticated(true);
+        } else if (queryKey) {
+          clearStoredApiKey();
+          setIsAuthenticated(false);
         }
       })
       .catch(() => {
-        // Keep existing role from localStorage if validation fails
+        // Keep existing role from localStorage if validation fails transiently
+      })
+      .finally(() => {
+        setValidatingQueryKey(false);
       });
   }, [savedKey, setRole]);
 
@@ -111,10 +122,7 @@ function AppContent() {
   );
 
   if (!isAuthenticated) {
-    // Check url param immediately on render step to avoid login flashing
-    const urlParams = new URLSearchParams(window.location.search);
-    const queryKey = urlParams.get('key');
-    if (queryKey) {
+    if (validatingQueryKey) {
       return loadingFallback;
     }
     return <Suspense fallback={loadingFallback}><Login onLogin={handleLogin} /></Suspense>;

@@ -125,9 +125,29 @@ export function Sessions() {
         currentSessionName.current = '';
         return;
       }
-      // Poll only while a QR actually exists to refresh (qr_ready): before that the endpoint 400s
-      // by design (the engine hasn't produced one), and the WS session.qr push covers first display.
-      if (currentSession?.status !== 'qr_ready') return;
+      // If WS status updates were delayed/missed, refresh this single session's status via REST before
+      // deciding whether the QR is ready or the session already transitioned to failed/ready.
+      if (currentSession?.status !== 'qr_ready') {
+        const synced = await sessionApi.get(sessionId).catch(() => null);
+        if (!synced) return;
+        setSessions(prev => prev.map(s => (s.id === sessionId ? synced : s)));
+        if (synced.status === 'ready') {
+          setQrData(null);
+          currentSessionName.current = '';
+          void fetchSessions();
+          return;
+        }
+        if (!['initializing', 'connecting', 'qr_ready', 'authenticating'].includes(synced.status)) {
+          setQrData(null);
+          currentSessionName.current = '';
+          if (synced.status === 'failed') {
+            toast.error(t('sessions.toasts.failedTitle'), synced.lastError || t('sessions.toasts.failedDesc'));
+          }
+          void fetchSessions();
+          return;
+        }
+        if (synced.status !== 'qr_ready') return;
+      }
       try {
         const qr = await sessionApi.getQR(sessionId);
         setQrData({ sessionId, sessionName: currentSessionName.current, qrCode: qr.qrCode });
@@ -147,11 +167,14 @@ export function Sessions() {
         if (!stillInitializing) {
           setQrData(null);
           currentSessionName.current = '';
+          if (updated?.status === 'failed') {
+            toast.error(t('sessions.toasts.failedTitle'), updated.lastError || t('sessions.toasts.failedDesc'));
+          }
           fetchSessions();
         }
       }
     },
-    [fetchSessions],
+    [fetchSessions, toast, t],
   );
   useEffect(() => {
     if (qrData) {
@@ -232,28 +255,8 @@ export function Sessions() {
     }
   };
 
-  const handleStart = async (id: string) => {
-    const session = sessions.find(s => s.id === id);
-    if (session && ['initializing', 'connecting', 'qr_ready'].includes(session.status)) {
-      handleShowQR(id);
-      return;
-    }
-
-    try {
-      await sessionApi.start(id);
-      setSessions(sessions.map(s => (s.id === id ? { ...s, status: 'connecting' } : s)));
-      await fetchSessions();
-      handleShowQR(id);
-    } catch (err) {
-      console.error('Failed to start:', err);
-      const fresh = await fetchSessions();
-      const current = fresh.find(s => s.id === id);
-      if (current?.status !== 'ready') handleShowQR(id);
-    }
-  };
-
-  const handleShowQR = async (id: string) => {
-    const session = sessions.find(s => s.id === id);
+  const handleShowQR = async (id: string, sessionOverride?: Session) => {
+    const session = sessionOverride || sessions.find(s => s.id === id);
     // Nothing to show for an already-connected session.
     if (session?.status === 'ready') return;
     const sessionName = session?.name || '';
@@ -279,6 +282,38 @@ export function Sessions() {
         // Do not clear qrData here — keep the loading modal open so the
         // polling interval (every 5 s) retries until the QR becomes available.
       }
+    }
+  };
+
+  const handleStart = async (id: string) => {
+    const session = sessions.find(s => s.id === id);
+    if (session && ['initializing', 'connecting', 'qr_ready'].includes(session.status)) {
+      handleShowQR(id, session);
+      return;
+    }
+
+    try {
+      await sessionApi.start(id);
+      setSessions(sessions.map(s => (s.id === id ? { ...s, status: 'connecting' } : s)));
+      const fresh = await fetchSessions();
+      const current = fresh.find(s => s.id === id);
+      if (current?.status === 'failed') {
+        toast.error(t('sessions.toasts.failedTitle'), current.lastError || t('sessions.toasts.failedDesc'));
+        return;
+      }
+      if (current?.status !== 'ready') handleShowQR(id, current);
+    } catch (err) {
+      console.error('Failed to start:', err);
+      const fresh = await fetchSessions();
+      const current = fresh.find(s => s.id === id);
+      if (current?.status === 'failed' || !current) {
+        toast.error(
+          t('sessions.toasts.failedTitle'),
+          current?.lastError || (err instanceof Error ? err.message : t('sessions.toasts.failedDesc')),
+        );
+        return;
+      }
+      if (current.status !== 'ready') handleShowQR(id, current);
     }
   };
 

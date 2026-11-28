@@ -1,7 +1,10 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem, WriteFileOptions } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import type { ClientRecord, RecordType } from '../types';
 import { requestStoragePermission } from './permissions';
+
+export type ExportCategory = RecordType | 'all';
 
 const RECORD_SECTION_LABELS: Record<RecordType, string> = {
   insurance: 'Insurance',
@@ -21,8 +24,7 @@ export const SHARED_PDF_SUBFOLDER = `${SHARED_DOWNLOAD_FOLDER}/Pdf`;
 export const SHARED_BACKUP_SUBFOLDER = `${SHARED_DOWNLOAD_FOLDER}/Backup`;
 export const SHARED_DOWNLOAD_FOLDER_LABEL = `Downloads/${SHARED_EXPORT_FOLDER}`;
 
-const WEB_EXPORT_FOLDER = SHARED_EXPORT_FOLDER;
-const INTERNAL_EXPORT_FOLDER = 'ShreenathPlusAppData';
+const INTERNAL_EXPORT_FOLDER = 'ShreenathAutoAppData';
 
 type NativeWriteOptions = Omit<WriteFileOptions, 'data'> & { data: string | Uint8Array };
 
@@ -201,22 +203,30 @@ const getPdfHeaderImageMeta = async (): Promise<PdfHeaderImageMeta | null> => {
   return headerImageMetaPromise;
 };
 
-const addHeader = (doc: any, reportTitle: string, headerImage?: PdfHeaderImageMeta | null) => {
+interface HeaderMeta {
+  branchName?: string;
+  yearLabel?: string;
+  totalCount?: number;
+}
+
+const addHeader = (
+  doc: any,
+  reportTitle: string,
+  headerImage?: PdfHeaderImageMeta | null,
+  meta?: HeaderMeta
+) => {
   const pageWidth = doc.internal.pageSize.getWidth();
-  const marginX = 12;
-  const headerTop = 8;
-  // Reduce gap to a single-space visual (~1mm)
+  const marginX = 10;
+  const headerTop = 6;
   const gapBetweenImageAndText = 2.0;
   const hasImage = Boolean(headerImage);
 
-    doc.setFont('helvetica', 'bold');
-    let fontSizePt = 26; // points — increased default title size
+  doc.setFont('helvetica', 'bold');
+  let fontSizePt = 22;
   const minFontSizePt = 12;
   const maxTotalWidth = pageWidth - marginX * 2;
   const mmPerPt = 0.352777778;
-  // Approximate mm per CSS px at 96 DPI: 25.4mm / 96px
   const mmPerPx = 25.4 / 96;
-  // vertical shift in pixels (between 4 and 5 px as requested)
   const verticalShiftPx = 3;
   const verticalShiftMm = verticalShiftPx * mmPerPx;
 
@@ -225,15 +235,13 @@ const addHeader = (doc: any, reportTitle: string, headerImage?: PdfHeaderImageMe
   let targetWidth = 0;
   let targetHeight = 0;
   if (headerImage) {
-    targetWidth = pageWidth * 0.18;
+    targetWidth = pageWidth * 0.16;
     targetHeight = targetWidth / headerImage.aspectRatio;
   }
 
-  // Prefer a font-size that visually matches the image height.
   if (hasImage && targetHeight > 0) {
-      let desiredPt = Math.max(minFontSizePt, Math.min(56, (targetHeight - 2) / mmPerPt));
-      // bump title a bit to make it more prominent relative to the logo
-      desiredPt = Math.min(56, desiredPt + 4);
+    let desiredPt = Math.max(minFontSizePt, Math.min(48, (targetHeight - 2) / mmPerPt));
+    desiredPt = Math.min(48, desiredPt + 2);
     fontSizePt = desiredPt;
   }
 
@@ -242,7 +250,6 @@ const addHeader = (doc: any, reportTitle: string, headerImage?: PdfHeaderImageMe
   let textWidth = doc.getTextWidth(displayText);
   let totalWidth = hasImage ? targetWidth + gapBetweenImageAndText + textWidth : textWidth;
 
-  // Reduce font size if it doesn't fit horizontally
   while (totalWidth > maxTotalWidth && fontSizePt > minFontSizePt) {
     fontSizePt = Math.max(minFontSizePt, fontSizePt - 0.5);
     doc.setFontSize(fontSizePt);
@@ -255,7 +262,6 @@ const addHeader = (doc: any, reportTitle: string, headerImage?: PdfHeaderImageMe
   const baselineY = headerTop + contentHeight - 2 + verticalShiftMm;
 
   if (hasImage && headerImage) {
-    // Center the combined block (image + gap + title) as a single unit
     const combinedWidth = targetWidth + gapBetweenImageAndText + textWidth;
     const startX = (pageWidth - combinedWidth) / 2;
     const imageY = headerTop + (contentHeight - targetHeight) / 2;
@@ -266,8 +272,23 @@ const addHeader = (doc: any, reportTitle: string, headerImage?: PdfHeaderImageMe
     doc.text(displayText, pageWidth / 2, baselineY, { align: 'center' });
   }
 
-  const lineY = headerTop + contentHeight + 4 + verticalShiftMm;
-  doc.setDrawColor(170, 170, 170);
+  let lineY = headerTop + contentHeight + 2 + verticalShiftMm;
+
+  if (meta) {
+    const metaParts: string[] = [];
+    if (meta.branchName) metaParts.push(`Branch: ${meta.branchName}`);
+    if (meta.yearLabel) metaParts.push(`Working Year: ${meta.yearLabel}`);
+    if (typeof meta.totalCount === 'number') metaParts.push(`Records: ${meta.totalCount}`);
+    metaParts.push(`Generated: ${new Date().toLocaleDateString('en-GB')}`);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(110, 110, 115);
+    doc.text(metaParts.join('   •   '), marginX, lineY + 1.5);
+    lineY += 3.5;
+  }
+
+  doc.setDrawColor(180, 180, 180);
   doc.setLineWidth(0.35);
   doc.line(marginX, lineY, pageWidth - marginX, lineY);
 
@@ -302,21 +323,23 @@ const buildTableRows = (records: ClientRecord[], tabs?: RecordType[]) => {
       }
 
       const expiry = formatDate(section.expiryDate ?? '');
-      const amount = tab === 'pending' ? section.amount ?? '' : '';
-      const company = tab === 'insurance' ? section.insuranceCompany ?? '' : '';
-      const vehicleDetails = section.vehicleDetails ?? '';
+      const amount = tab === 'pending' ? (section.amount ? `Rs. ${Number(section.amount).toLocaleString('en-IN')}` : '') : '';
+      const companyOrDetail = [
+        tab === 'insurance' ? section.insuranceCompany : '',
+        section.vehicleDetails,
+      ].filter(Boolean).join(' | ');
       const notes = section.notes ?? '';
 
       rows.push([
-        record.clientName,
-        record.phoneNumber,
+        String(rows.length + 1),
+        record.clientName || 'Unknown',
+        record.phoneNumber || '-',
         formatVehicleNumber(record.vehicleNumber),
         RECORD_SECTION_LABELS[tab],
         expiry,
-        company,
-        vehicleDetails,
-        amount,
-        notes,
+        companyOrDetail || '-',
+        amount || '-',
+        notes || '-',
       ]);
     });
   });
@@ -324,7 +347,15 @@ const buildTableRows = (records: ClientRecord[], tabs?: RecordType[]) => {
   return rows;
 };
 
-const generatePdf = async (records: ClientRecord[], tabs?: RecordType[], yearLabel?: string) => {
+const generatePdf = async (options: {
+  records: ClientRecord[];
+  category?: ExportCategory;
+  tabs?: RecordType[];
+  yearLabel?: string;
+  branchName?: string;
+}) => {
+  const { records, category = 'all', tabs, yearLabel, branchName } = options;
+
   const jsPdfModule = (await import('jspdf')) as { jsPDF?: new () => any; default: new () => any };
   const JsPdfConstructor = jsPdfModule.jsPDF ?? jsPdfModule.default;
   const doc = new (JsPdfConstructor as unknown as new (options?: unknown) => any)({
@@ -333,29 +364,170 @@ const generatePdf = async (records: ClientRecord[], tabs?: RecordType[], yearLab
     format: 'a4',
   });
 
-  const headers = [
-    'Client',
-    'Phone',
-    'Vehicle',
-    'Type',
-    'Expiry/Due',
-    'Ins Co.',
-    'Vehicle Details',
-    'Amount',
-    'Notes',
-  ];
-
-  const rows = buildTableRows(records, tabs);
-  const reportTitle = yearLabel ? `${yearLabel} Client Records` : 'Client Records Overview';
-  const headerImage = await getPdfHeaderImageMeta();
-  const headerRuleY = addHeader(doc, reportTitle, headerImage);
-
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 10;
   const marginBottom = 12;
   const usableWidth = pageWidth - marginX * 2;
-  const columnWidthRatios = [0.21, 0.07, 0.08, 0.06, 0.07, 0.1, 0.15, 0.07, 0.19];
+
+  let reportTitle = '';
+  let headers: string[] = [];
+  let columnWidthRatios: number[] = [];
+  let rows: string[][] = [];
+  let pendingTotal: number | null = null;
+
+  const yearPrefix = yearLabel && yearLabel !== 'All Years' ? `${yearLabel} ` : '';
+
+  switch (category) {
+    case 'insurance': {
+      reportTitle = `${yearPrefix}Insurance Client Records`;
+      headers = [
+        '#',
+        'Vehicle No.',
+        'Client Name',
+        'Mobile Number',
+        'Insurance Company',
+        'Policy No.',
+        'Expiry Date',
+        'Vehicle Model / Notes',
+      ];
+      // Peak-to-peak: Mobile (0.076 = ~21mm), Expiry Date (0.076 = ~21mm), # (0.036 = ~10mm)
+      // Generous width for Client Name (0.224 = ~62mm) & Vehicle Notes (0.214 = ~59mm)
+      columnWidthRatios = [0.036, 0.094, 0.224, 0.076, 0.155, 0.125, 0.076, 0.214];
+      rows = records.map((r, i) => [
+        String(i + 1),
+        formatVehicleNumber(r.vehicleNumber),
+        r.clientName || 'Unknown',
+        r.phoneNumber || '-',
+        r.insurance?.insuranceCompany || '-',
+        r.insurance?.policyNumber || '-',
+        formatDate(r.insurance?.expiryDate),
+        [r.insurance?.vehicleDetails, r.insurance?.notes].filter(Boolean).join(' | ') || '-',
+      ]);
+      break;
+    }
+    case 'puc': {
+      reportTitle = `${yearPrefix}PUC Client Records`;
+      headers = [
+        '#',
+        'Vehicle No.',
+        'Client Name',
+        'Mobile Number',
+        'PUC Expiry Date',
+        'Vehicle Model / Notes',
+      ];
+      // Peak-to-peak: Mobile (0.076), Expiry Date (0.076). Massive room for Client Name & Notes!
+      columnWidthRatios = [0.036, 0.094, 0.350, 0.076, 0.076, 0.368];
+      rows = records.map((r, i) => [
+        String(i + 1),
+        formatVehicleNumber(r.vehicleNumber),
+        r.clientName || 'Unknown',
+        r.phoneNumber || '-',
+        formatDate(r.puc?.expiryDate),
+        [r.puc?.vehicleDetails, r.puc?.notes].filter(Boolean).join(' | ') || '-',
+      ]);
+      break;
+    }
+    case 'fitness': {
+      reportTitle = `${yearPrefix}Fitness Certificate Records`;
+      headers = [
+        '#',
+        'Vehicle No.',
+        'Client Name',
+        'Mobile Number',
+        'Fitness Expiry Date',
+        'Vehicle Model / Notes',
+      ];
+      columnWidthRatios = [0.036, 0.094, 0.350, 0.076, 0.076, 0.368];
+      rows = records.map((r, i) => [
+        String(i + 1),
+        formatVehicleNumber(r.vehicleNumber),
+        r.clientName || 'Unknown',
+        r.phoneNumber || '-',
+        formatDate(r.fitness?.expiryDate),
+        [r.fitness?.vehicleDetails, r.fitness?.notes].filter(Boolean).join(' | ') || '-',
+      ]);
+      break;
+    }
+    case 'registration': {
+      reportTitle = `${yearPrefix}Registration Records`;
+      headers = [
+        '#',
+        'Vehicle No.',
+        'Client Name',
+        'Mobile Number',
+        'Registration Expiry Date',
+        'Vehicle Model / Notes',
+      ];
+      columnWidthRatios = [0.036, 0.094, 0.350, 0.076, 0.076, 0.368];
+      rows = records.map((r, i) => [
+        String(i + 1),
+        formatVehicleNumber(r.vehicleNumber),
+        r.clientName || 'Unknown',
+        r.phoneNumber || '-',
+        formatDate(r.registration?.expiryDate),
+        [r.registration?.vehicleDetails, r.registration?.notes].filter(Boolean).join(' | ') || '-',
+      ]);
+      break;
+    }
+    case 'pending': {
+      reportTitle = `${yearPrefix}Pending Due Payment Records`;
+      headers = [
+        '#',
+        'Vehicle No.',
+        'Client Name',
+        'Mobile Number',
+        'Pending Amount (Rs.)',
+        'Due Date',
+      ];
+      // Peak-to-peak: Mobile (0.076), Due Date (0.076), Amount (0.094). Huge 0.624 width for Client Name!
+      columnWidthRatios = [0.036, 0.094, 0.624, 0.076, 0.094, 0.076];
+      let sum = 0;
+      rows = records.map((r, i) => {
+        const amt = Number(r.pending?.amount ?? 0);
+        if (Number.isFinite(amt) && amt > 0) sum += amt;
+        const amtStr = amt > 0 ? `Rs. ${amt.toLocaleString('en-IN')}` : (r.pending?.amount || '-');
+        return [
+          String(i + 1),
+          formatVehicleNumber(r.vehicleNumber),
+          r.clientName || 'Unknown',
+          r.phoneNumber || '-',
+          amtStr,
+          formatDate(r.pending?.expiryDate),
+        ];
+      });
+      pendingTotal = sum;
+      break;
+    }
+    case 'all':
+    default: {
+      reportTitle = `${yearPrefix}Client Records Overview`;
+      headers = [
+        '#',
+        'Client Name',
+        'Mobile Number',
+        'Vehicle No.',
+        'Category',
+        'Expiry / Due',
+        'Company / Detail',
+        'Amount (Rs.)',
+        'Notes',
+      ];
+      columnWidthRatios = [0.036, 0.198, 0.076, 0.084, 0.076, 0.076, 0.170, 0.084, 0.200];
+      rows = buildTableRows(records, tabs);
+      pendingTotal = formatPendingAmountSum(records, tabs);
+      break;
+    }
+  }
+
+  const headerMeta: HeaderMeta = {
+    branchName,
+    yearLabel,
+    totalCount: rows.length,
+  };
+
+  const headerImage = await getPdfHeaderImageMeta();
+  const headerRuleY = addHeader(doc, reportTitle, headerImage, headerMeta);
 
   const columnWidths: number[] = [];
   let allocatedWidth = 0;
@@ -386,16 +558,18 @@ const generatePdf = async (records: ClientRecord[], tabs?: RecordType[], yearLab
 
   const prepareRowLayout = (values: string[], isHeader = false) => {
     let maxLines = 1;
-    const cells = values.map((value, index) => {
+    const numCols = Math.min(values.length, columnWidths.length);
+    const cells = values.slice(0, numCols).map((value, index) => {
       const rawText = value ? String(value).trim() : '';
       const text = rawText.length ? rawText : '-';
-      const maxWidth = Math.max(columnWidths[index] - cellPaddingX * 2, 8);
+      const colW = columnWidths[index] ?? 20;
+      const maxWidth = Math.max(colW - cellPaddingX * 2, 6);
       const lines = doc.splitTextToSize(text, maxWidth) as string[];
       maxLines = Math.max(maxLines, lines.length || 1);
       return {
         lines: lines.length ? lines : ['-'],
-        x: columnXPositions[index],
-        width: columnWidths[index],
+        x: columnXPositions[index] ?? marginX,
+        width: colW,
       };
     });
 
@@ -449,7 +623,6 @@ const generatePdf = async (records: ClientRecord[], tabs?: RecordType[], yearLab
     return layout.height;
   };
 
-  // Reduced gap: start table closer to header (smaller vertical spacing)
   const startYFromHeader = (lineY: number) => Math.max(lineY + 2, 20) + 2;
   let cursorY = startYFromHeader(headerRuleY);
   const rowGap = 0.6;
@@ -467,7 +640,7 @@ const generatePdf = async (records: ClientRecord[], tabs?: RecordType[], yearLab
     const rowLayout = prepareRowLayout(row, false);
     if (cursorY + rowLayout.height > pageHeight - marginBottom) {
       doc.addPage();
-      const nextHeaderLineY = addHeader(doc, reportTitle, headerImage);
+      const nextHeaderLineY = addHeader(doc, reportTitle, headerImage, headerMeta);
       cursorY = startYFromHeader(nextHeaderLineY);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
@@ -481,12 +654,11 @@ const generatePdf = async (records: ClientRecord[], tabs?: RecordType[], yearLab
     cursorY += rowLayout.height + rowGap;
   });
 
-  const pendingTotal = formatPendingAmountSum(records, tabs);
   if (pendingTotal !== null && rows.length) {
     const footerY = cursorY + 6;
     if (footerY > pageHeight - marginBottom) {
       doc.addPage();
-      const footerHeaderLineY = addHeader(doc, reportTitle, headerImage);
+      const footerHeaderLineY = addHeader(doc, reportTitle, headerImage, headerMeta);
       cursorY = startYFromHeader(footerHeaderLineY);
     }
 
@@ -494,7 +666,7 @@ const generatePdf = async (records: ClientRecord[], tabs?: RecordType[], yearLab
     doc.setFontSize(9.5);
     doc.setTextColor(HEADER_FILL.r, HEADER_FILL.g, HEADER_FILL.b);
     doc.text(
-      `Total Pending Amount: ₹${pendingTotal.toLocaleString('en-IN', {
+      `Total Pending Amount: Rs. ${pendingTotal.toLocaleString('en-IN', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}`,
@@ -512,8 +684,10 @@ const generatePdf = async (records: ClientRecord[], tabs?: RecordType[], yearLab
 
 export interface ExportClientRecordsOptions {
   records: ClientRecord[];
+  category?: ExportCategory;
   tabs?: RecordType[];
   yearLabel?: string;
+  branchName?: string;
   includeJsonBackup?: boolean;
 }
 
@@ -530,12 +704,13 @@ export interface ExportClientRecordsResult {
   appInternalBackupPath?: string;
   savedToAppPrivateStorage?: boolean;
   storagePermissionGranted?: boolean;
+  cancelled?: boolean;
 }
 
 export const exportClientRecords = async (
   options: ExportClientRecordsOptions
 ): Promise<ExportClientRecordsResult | null> => {
-  const { records, tabs, yearLabel, includeJsonBackup = true } = options;
+  const { records, category, tabs, yearLabel, branchName, includeJsonBackup = false } = options;
 
   if (!records.length) {
     window.alert('There are no records to export.');
@@ -543,13 +718,22 @@ export const exportClientRecords = async (
   }
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const catPrefix = category && category !== 'all' ? `${category}-` : '';
+  const yrPrefix = yearLabel && yearLabel !== 'All Years' ? `${sanitizeFileName(yearLabel)}-` : '';
+  const brPrefix = branchName ? `${sanitizeFileName(branchName)}-` : '';
   const baseName = sanitizeFileName(
-    `${yearLabel ? `${yearLabel}-` : ''}client-records-${timestamp}`.toLowerCase()
+    `shreenath-${brPrefix}${catPrefix}${yrPrefix}records-${timestamp}`.toLowerCase()
   );
   const pdfFileName = `${baseName}.pdf`;
   const backupFileName = includeJsonBackup ? `${baseName}.json` : undefined;
 
-  const pdfDocument = await generatePdf(records, tabs);
+  const pdfDocument = await generatePdf({
+    records,
+    category,
+    tabs,
+    yearLabel,
+    branchName,
+  });
   const pdfOutput = pdfDocument.output('arraybuffer');
   const pdfBytes = new Uint8Array(pdfOutput);
   const backupJson = includeJsonBackup ? JSON.stringify(records, null, 2) : undefined;
@@ -569,6 +753,23 @@ export const exportClientRecords = async (
   if (isNative()) {
     storagePermissionGranted = await requestStoragePermission();
 
+    // 1. Write file to Cache directory for seamless native sharing / saving
+    let shareUri: string | undefined;
+    try {
+      await ensureDirectory(Directory.Cache, 'exports');
+      const cacheRelativePath = `exports/${pdfFileName}`;
+      const cacheRes = await writeNativeFile({
+        data: pdfBytes,
+        path: cacheRelativePath,
+        directory: Directory.Cache,
+        recursive: true,
+      });
+      shareUri = cacheRes.uri;
+    } catch (cacheErr) {
+      console.warn('Cache write for share failed:', cacheErr);
+    }
+
+    // 2. Also save to shared external storage Download/Shreenath Files/Pdf/
     try {
       await ensureDirectory(Directory.ExternalStorage, SHARED_DOWNLOAD_FOLDER);
       await ensureDirectory(Directory.ExternalStorage, SHARED_PDF_SUBFOLDER);
@@ -612,6 +813,18 @@ export const exportClientRecords = async (
       }
     }
 
+    // 3. Trigger Android native system Share sheet (Allows Save to device, Google Drive, Files, WhatsApp)
+    try {
+      await Share.share({
+        title: pdfFileName,
+        text: `Shreenath Auto Client Records - ${pdfFileName}`,
+        url: shareUri || pdfNativePath,
+        dialogTitle: 'Save PDF Report To...',
+      });
+    } catch (shareErr) {
+      console.log('Share prompt dismissed or completed', shareErr);
+    }
+
     try {
       const internalFolderSegments = [INTERNAL_EXPORT_FOLDER];
       if (yearLabel) {
@@ -629,19 +842,6 @@ export const exportClientRecords = async (
         })
       ).uri;
 
-      if (includeJsonBackup && backupFileName) {
-        const jsonContent = JSON.stringify(records, null, 2);
-        appInternalBackupPath = (
-          await writeNativeFile({
-            data: jsonContent,
-            path: `${internalFolderPath}/${backupFileName}`,
-            directory: Directory.Data,
-            encoding: Encoding.UTF8,
-            recursive: true,
-          })
-        ).uri;
-      }
-
       savedToAppPrivateStorage = true;
     } catch (error) {
       console.error('Failed to persist export in app storage', error);
@@ -649,65 +849,45 @@ export const exportClientRecords = async (
   } else if (isElectronDesktop()) {
     try {
       const electronAPI = (window as any).electronAPI;
-      const saveResult = await electronAPI.saveShreenathFiles({
-        pdf: {
-          fileName: pdfFileName,
-          data: Array.from(pdfBytes),
-        },
-        backup:
-          backupBytes && backupFileName
-            ? {
-                fileName: backupFileName,
-                data: Array.from(backupBytes),
-              }
-            : undefined,
-      });
-
-      pdfNativePath = saveResult?.pdfPath;
-      backupNativePath = saveResult?.backupPath;
-      targetFolder = saveResult?.targetFolder;
+      if (typeof electronAPI?.promptSavePdf === 'function') {
+        const saveResult = await electronAPI.promptSavePdf(pdfFileName, Array.from(pdfBytes));
+        if (saveResult?.canceled) {
+          return { pdfFileName, cancelled: true };
+        }
+        pdfNativePath = saveResult?.filePath;
+        targetFolder = saveResult?.targetFolder;
+      } else {
+        const saveResult = await (electronAPI.saveShreenathFiles as any)({
+          pdf: {
+            fileName: pdfFileName,
+            data: Array.from(pdfBytes),
+          },
+          backup:
+            backupBytes && backupFileName
+              ? {
+                  fileName: backupFileName,
+                  data: Array.from(backupBytes),
+                }
+              : undefined,
+        });
+        pdfNativePath = saveResult?.pdfPath;
+        targetFolder = saveResult?.targetFolder;
+      }
     } catch (error) {
       console.error('Failed to save desktop export to Shreenath Files', error);
     }
   } else {
     const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-    const backupBlob = backupJson && backupFileName
-      ? new Blob([backupJson], { type: 'application/json' })
-      : undefined;
 
-    if ('showDirectoryPicker' in window) {
-      try {
-        // @ts-ignore - showDirectoryPicker is not yet part of TypeScript DOM lib
-        const dirHandle = await window.showDirectoryPicker();
-  const folderHandle = await dirHandle.getDirectoryHandle(WEB_EXPORT_FOLDER, {
-          create: true,
-        });
-
-        const pdfFileHandle = await folderHandle.getFileHandle(pdfFileName, { create: true });
-        const pdfWritable = await pdfFileHandle.createWritable();
-        await pdfWritable.write(pdfBlob);
-        await pdfWritable.close();
-
-        if (backupBlob && backupFileName) {
-          const backupFileHandle = await folderHandle.getFileHandle(backupFileName, { create: true });
-          const backupWritable = await backupFileHandle.createWritable();
-          await backupWritable.write(backupBlob);
-          await backupWritable.close();
-        }
-
-        webSavedToDirectory = true;
-      } catch (error) {
-        console.warn('Directory picker save failed, falling back', error);
-      }
-    }
-
-    if (!webSavedToDirectory && 'showSaveFilePicker' in window) {
+    // Desktop browser: prompt with native Windows Explorer "Save As" file picker!
+    if ('showSaveFilePicker' in window) {
       try {
         // @ts-ignore - showSaveFilePicker is not yet part of TypeScript DOM lib
         const pdfHandle = await window.showSaveFilePicker({
           suggestedName: pdfFileName,
           types: [
             {
+              description: 'PDF Document (*.pdf)',
               accept: { 'application/pdf': ['.pdf'] },
             },
           ],
@@ -715,34 +895,24 @@ export const exportClientRecords = async (
         const pdfWritable = await pdfHandle.createWritable();
         await pdfWritable.write(pdfBlob);
         await pdfWritable.close();
-
-        if (backupBlob && backupFileName) {
-          // Prompt separately for backup file
-          // @ts-ignore - showSaveFilePicker is not yet part of TypeScript DOM lib
-          const backupHandle = await window.showSaveFilePicker({
-            suggestedName: backupFileName,
-            types: [
-              {
-                accept: { 'application/json': ['.json'] },
-              },
-            ],
-          });
-          const backupWritable = await backupHandle.createWritable();
-          await backupWritable.write(backupBlob);
-          await backupWritable.close();
-        }
-
         webSavedToDirectory = true;
-      } catch (error) {
+      } catch (error: any) {
+        if (error?.name === 'AbortError') {
+          // User clicked Cancel in Windows Explorer Save As dialog
+          return { pdfFileName, cancelled: true };
+        }
         console.warn('Save file picker failed, falling back', error);
       }
     }
 
     if (!webSavedToDirectory) {
       pdfBlobUrl = URL.createObjectURL(pdfBlob);
-      if (backupBlob) {
-        backupBlobUrl = URL.createObjectURL(backupBlob);
-      }
+      const link = document.createElement('a');
+      link.href = pdfBlobUrl;
+      link.download = pdfFileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     }
   }
 

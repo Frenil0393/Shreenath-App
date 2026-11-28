@@ -1,8 +1,12 @@
+import ModalBackdrop from './ModalBackdrop';
+import MobileDialog from './mobile/MobileDialog';
+import { useDesktopLayout } from '../hooks/useDesktopLayout';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
 import { App as CapacitorApp } from '@capacitor/app';
 import type { PluginListenerHandle } from '@capacitor/core';
+import ConfirmationPanel from './desktop/ConfirmationPanel';
 
 export interface IosDialogProps {
   isOpen: boolean;
@@ -13,6 +17,7 @@ export interface IosDialogProps {
   type?: 'alert' | 'confirm';
   confirmText?: string;
   cancelText?: string;
+  destructive?: boolean;
 }
 
 interface DialogStackEntry {
@@ -59,7 +64,11 @@ const IosDialog: React.FC<IosDialogProps> = ({
   type = 'alert',
   confirmText,
   cancelText,
+  destructive,
 }) => {
+  const desktop = useDesktopLayout();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const [portalNode, setPortalNode] = useState<HTMLElement | null>(null);
   const unregisterRef = useRef<(() => void) | null>(null);
   const titleId = useId();
@@ -89,33 +98,40 @@ const IosDialog: React.FC<IosDialogProps> = ({
       return;
     }
 
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const unregister = registerDialog(onClose);
+    const close = () => closeRef.current();
+    const unregister = registerDialog(close);
+    let closing = false;
+    const closeIfTop = () => {
+      if (closing || dialogStack[dialogStack.length - 1]?.close !== close) return;
+      closing = true;
+      close();
+    };
     unregisterRef.current = unregister;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        closeIfTop();
       }
     };
 
     const handleBackButton = (event?: Event) => {
       event?.preventDefault?.();
-      onClose();
+      closeIfTop();
     };
 
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('backbutton', handleBackButton as EventListener);
 
     let nativeBackHandler: PluginListenerHandle | undefined;
+    let disposed = false;
     if (CapacitorApp && typeof CapacitorApp.addListener === 'function') {
       CapacitorApp.addListener('backButton', () => {
         handleBackButton();
       })
         .then((listener) => {
-          nativeBackHandler = listener;
+          if (disposed) listener.remove();
+          else nativeBackHandler = listener;
         })
         .catch(() => {
           nativeBackHandler = undefined;
@@ -123,14 +139,14 @@ const IosDialog: React.FC<IosDialogProps> = ({
     }
 
     return () => {
-      document.body.style.overflow = originalOverflow;
+      disposed = true;
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('backbutton', handleBackButton as EventListener);
       nativeBackHandler?.remove?.();
       unregister();
       unregisterRef.current = null;
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!portalNode) {
     return null;
@@ -143,6 +159,12 @@ const IosDialog: React.FC<IosDialogProps> = ({
 
   const resolvedConfirmText = confirmText ?? (type === 'confirm' ? 'Confirm' : 'OK');
   const resolvedCancelText = cancelText ?? 'Cancel';
+  const isDestructive =
+    destructive ??
+    (type === 'confirm' &&
+      /delete|remove|clear|discard|reset|sign out|logout/i.test(
+        resolvedConfirmText + ' ' + title,
+      ));
 
   const handleBackdropClick = () => {
     onClose();
@@ -150,71 +172,58 @@ const IosDialog: React.FC<IosDialogProps> = ({
 
   return createPortal(
     <AnimatePresence mode="wait">
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-[#05050b]/65 px-4 py-6 backdrop-blur-[20px]"
+      {isOpen && (!desktop ? (
+        <MobileDialog
+          alert
+          labelledBy={titleId}
+          label={title}
+          onClose={onClose}
+          className="m-alert"
+          origin="center"
+        >
+          <div className="m-alert-copy">
+            <h2 id={titleId}>{title}</h2>
+            <p id={messageId}>{message}</p>
+          </div>
+          <footer className={`m-dialog-footer ${type !== 'confirm' ? 'is-single' : ''}`}>
+            {type === 'confirm' && (
+              <button
+                type="button"
+                className="m-dialog-cancel-btn"
+                onClick={onClose}
+              >
+                {resolvedCancelText}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`m-dialog-action-btn ${isDestructive ? 'is-destructive' : 'is-primary'}`}
+              onClick={handleConfirm}
+            >
+              {resolvedConfirmText}
+            </button>
+          </footer>
+        </MobileDialog>
+      ) : (
+        <ModalBackdrop
+          className="ios-confirm-backdrop fixed inset-0 z-[150] flex items-center justify-center px-4 py-6"
           onClick={handleBackdropClick}
         >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={titleId}
-            aria-describedby={messageId}
-            initial={{ y: 32, opacity: 0, scale: 0.97 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 24, opacity: 0, scale: 0.96 }}
-            transition={{ type: 'spring', damping: 22, stiffness: 260, mass: 0.9 }}
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-[360px] rounded-[28px] border border-black/10 bg-white/95 p-5 text-center shadow-[0_30px_80px_rgba(15,15,25,0.35)] backdrop-blur-2xl dark:border-white/15 dark:bg-[#1b1b24]/95 dark:shadow-[0_40px_90px_rgba(0,0,0,0.55)]"
-          >
-            <div className="space-y-3">
-              <h3 id={titleId} className="text-lg font-semibold text-[#05050b] dark:text-white">
-                {title}
-              </h3>
-              <p
-                id={messageId}
-                className="whitespace-pre-line text-sm text-black/65 dark:text-white/70"
-              >
-                {message}
-              </p>
-            </div>
-            <div className="mt-6 space-y-3">
-              {type === 'confirm' ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="rounded-[20px] border border-black/10 bg-white/85 px-4 py-2.5 text-sm font-semibold text-black/70 transition hover:bg-white dark:border-white/20 dark:bg-[#2d2d35] dark:text-white/80"
-                  >
-                    {resolvedCancelText}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirm}
-                    className="rounded-[20px] bg-[#FF3B30] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_18px_38px_-18px_rgba(255,59,48,0.7)] transition hover:bg-[#ff5c4f]"
-                  >
-                    {resolvedConfirmText}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleConfirm}
-                  className="w-full rounded-[20px] bg-[#0A84FF] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_18px_38px_-18px_rgba(10,132,255,0.7)] transition hover:bg-[#0d8fff]"
-                >
-                  {resolvedConfirmText}
-                </button>
-              )}
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
+          <ConfirmationPanel
+            title={title}
+            message={message}
+            titleId={titleId}
+            messageId={messageId}
+            confirm={type === 'confirm'}
+            confirmText={resolvedConfirmText}
+            cancelText={resolvedCancelText}
+            onClose={onClose}
+            onConfirm={handleConfirm}
+          />
+        </ModalBackdrop>
+      ))}
     </AnimatePresence>,
-    portalNode
+    portalNode,
   );
 };
 

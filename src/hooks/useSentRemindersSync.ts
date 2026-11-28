@@ -1,292 +1,239 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ensureSharedUser } from '../services/firebaseAuth';
 import {
+  applyReminderChanges,
   canonicalizeSentReminders,
   fetchRemoteSentReminders,
   subscribeToRemoteSentReminders,
-  uploadRemoteSentReminders,
+  uploadReminderChanges,
+  type ReminderChange,
 } from '../services/sentRemindersRemote';
-import { SentReminderEntry } from '../types';
+import type { SentReminderEntry } from '../types';
 import { isFirebaseConfigured } from '../lib/firebase';
 
 export type SyncStatus = 'offline' | 'connecting' | 'syncing' | 'online' | 'error';
 
-const STORAGE_KEY = 'sentReminderHistory';
+const getStorageKey = (branch: string) => `sentReminderHistory_${branch}`;
+const getQueueKey = (branch: string) => `sentReminderChanges.v1_${branch}`;
 
-const loadFromLocalStorage = (): SentReminderEntry[] => {
-  if (typeof window === 'undefined') {
-    return [];
-  }
+function readBranch(branch: string): unknown {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return [];
+    const key = getStorageKey(branch);
+    let raw = localStorage.getItem(key);
+    if (!raw && branch === 'jamkandorna') {
+      raw = localStorage.getItem('sentReminderHistory');
     }
-    const parsed = JSON.parse(raw);
-    return canonicalizeSentReminders(parsed);
-  } catch (error) {
-    console.error('Failed to read cached sent reminders', error);
-    return [];
+    return JSON.parse(raw || 'null');
+  } catch {
+    return null;
   }
-};
-
-const persistToLocalStorage = (value: SentReminderEntry[]) => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-  } catch (error) {
-    console.error('Failed to persist sent reminder history', error);
-  }
-};
-
-const computeReminderHash = (entries: SentReminderEntry[]): string => {
-  const payload = entries.map(entry => ({
-    id: entry.id,
-    sentAt: entry.sentAt,
-    channel: entry.channel,
-    status: entry.status,
-    vehicleNumber: entry.vehicleNumber,
-    clientName: entry.clientName,
-    recordType: entry.recordType,
-    expiryDateISO: entry.expiryDateISO,
-    amount: entry.amount ?? null,
-    notes: entry.notes ?? null,
-    phoneNumber: entry.phoneNumber ?? null,
-    deliveryStatus: entry.deliveryStatus ?? null,
-    deliveryError: entry.deliveryError ?? null,
-  }));
-  return JSON.stringify(payload);
-};
-
-interface UseSentRemindersSyncResult {
-  sentReminders: SentReminderEntry[];
-  setSentReminders: (
-    value: SentReminderEntry[] | ((prev: SentReminderEntry[]) => SentReminderEntry[]),
-  ) => void;
-  status: SyncStatus;
-  lastSyncedAt: Date | null;
-  error: Error | null;
-  isRemoteEnabled: boolean;
-  isInitialSyncComplete: boolean;
-  triggerSync: () => Promise<void>;
-  refreshFromRemote: () => Promise<void>;
 }
 
-export const useSentRemindersSync = (): UseSentRemindersSyncResult => {
+function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (error) {
+    console.error('Could not cache reminder changes', error);
+  }
+}
+
+function loadQueue(branch: string): ReminderChange[] {
+  const key = getQueueKey(branch);
+  let value: unknown = null;
+  try {
+    value = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!value && branch === 'jamkandorna') {
+      value = JSON.parse(localStorage.getItem('sentReminderChanges.v1') || 'null');
+    }
+  } catch {
+    value = null;
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (change) =>
+        change && typeof change.id === 'string' && Array.isArray(change.upserts) && Array.isArray(change.removedIds),
+    )
+    .map((change) => ({
+      ...change,
+      upserts: canonicalizeSentReminders(change.upserts),
+      removedIds: change.removedIds.filter((id: unknown) => typeof id === 'string'),
+    }));
+}
+
+export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
   const isRemoteEnabled = isFirebaseConfigured;
-  const [sentReminders, setSentRemindersState] = useState<SentReminderEntry[]>(() => loadFromLocalStorage());
-  const [status, setStatus] = useState<SyncStatus>(() => (isRemoteEnabled ? 'connecting' : 'offline'));
+  const [sentReminders, setState] = useState<SentReminderEntry[]>(() =>
+    canonicalizeSentReminders(readBranch(branchId) as SentReminderEntry[]),
+  );
+  const [status, setStatus] = useState<SyncStatus>(isRemoteEnabled ? 'connecting' : 'offline');
   const [error, setError] = useState<Error | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
-  const [isInitialSyncComplete, setInitialSyncComplete] = useState<boolean>(() => !isRemoteEnabled);
+  const [isInitialSyncComplete, setInitialSyncComplete] = useState(!isRemoteEnabled);
+  const current = useRef(sentReminders);
+  const [initialQueue] = useState(() => loadQueue(branchId));
+  const queue = useRef<ReminderChange[]>(initialQueue);
+  const syncing = useRef(false);
+  const ready = useRef(!isRemoteEnabled);
+  const mounted = useRef(true);
 
-  const remoteHashRef = useRef<string | null>(null);
-  const lastPushedHashRef = useRef<string | null>(null);
-  const isSyncingRef = useRef<boolean>(false);
-  const pendingPushRef = useRef<{ reminders: SentReminderEntry[]; hash: string } | null>(null);
+  // When branchId changes, update state and queue
+  useEffect(() => {
+    const cached = canonicalizeSentReminders(readBranch(branchId) as SentReminderEntry[]);
+    current.current = cached;
+    setState(cached);
+    queue.current = loadQueue(branchId);
+    ready.current = !isRemoteEnabled;
+    setInitialSyncComplete(!isRemoteEnabled);
+  }, [branchId, isRemoteEnabled]);
 
-  const pushRemote = useCallback(
-    async (value: SentReminderEntry[], hash: string) => {
-      if (!isRemoteEnabled || !isInitialSyncComplete) {
-        return;
-      }
-      if (hash === remoteHashRef.current || hash === lastPushedHashRef.current) {
-        return;
-      }
-      try {
-        isSyncingRef.current = true;
-        setStatus(prev => (prev === 'online' ? 'syncing' : prev));
-        await uploadRemoteSentReminders(value);
-        lastPushedHashRef.current = hash;
-        if (pendingPushRef.current && pendingPushRef.current.hash === hash) {
-          pendingPushRef.current = null;
+  const publish = useCallback((entries: SentReminderEntry[]) => {
+    if (JSON.stringify(current.current) === JSON.stringify(entries)) return;
+    current.current = entries;
+    save(getStorageKey(branchId), entries);
+    if (mounted.current) setState(entries);
+  }, [branchId]);
+
+  const flush = useCallback(async () => {
+    if (!isRemoteEnabled || !ready.current || syncing.current || !queue.current.length) return;
+    syncing.current = true;
+    try {
+      await ensureSharedUser();
+      while (queue.current.length && mounted.current) {
+        setStatus('syncing');
+        const batch = [...queue.current];
+        const result = await uploadReminderChanges(batch, branchId);
+        const committed = new Set(batch.map((change) => change.id));
+        queue.current = queue.current.filter((change) => !committed.has(change.id));
+        save(getQueueKey(branchId), queue.current);
+        publish(applyReminderChanges(result, queue.current));
+        if (mounted.current) {
+          setLastSyncedAt(new Date());
+          setError(null);
+          setStatus(queue.current.length ? 'syncing' : 'online');
         }
-        setStatus('online');
-        setLastSyncedAt(new Date());
-        setError(null);
-      } catch (uploadError) {
-        const normalized = uploadError instanceof Error ? uploadError : new Error(String(uploadError));
-        setError(normalized);
-        setStatus('offline');
-        pendingPushRef.current = { reminders: value, hash };
-        lastPushedHashRef.current = null;
-      } finally {
-        isSyncingRef.current = false;
       }
-    },
-    [isInitialSyncComplete, isRemoteEnabled],
-  );
+    } catch (cause) {
+      if (mounted.current) {
+        setError(cause instanceof Error ? cause : new Error(String(cause)));
+        setStatus(navigator.onLine ? 'error' : 'offline');
+      }
+    } finally {
+      syncing.current = false;
+    }
+  }, [isRemoteEnabled, publish, branchId]);
 
   useEffect(() => {
-    if (!isRemoteEnabled) {
-      setInitialSyncComplete(true);
-      return undefined;
-    }
-
-    let unsubscribe: ReturnType<typeof subscribeToRemoteSentReminders> = null;
-    let cancelled = false;
-
-    const start = async () => {
+    mounted.current = true;
+    if (!isRemoteEnabled)
+      return () => {
+        mounted.current = false;
+      };
+    let disposed = false;
+    let unsubscribe: ReturnType<typeof subscribeToRemoteSentReminders>;
+    const connect = async () => {
       try {
-        setStatus(prev => (prev === 'offline' ? 'connecting' : prev));
         await ensureSharedUser();
-        if (cancelled) {
-          return;
-        }
-
+        if (disposed) return;
+        unsubscribe?.();
         unsubscribe = subscribeToRemoteSentReminders(
-          payload => {
-            const canonical = canonicalizeSentReminders(payload.reminders ?? []);
-            const incomingHash = computeReminderHash(canonical);
-            remoteHashRef.current = incomingHash;
-            lastPushedHashRef.current = incomingHash;
+          (payload) => {
+            if (disposed) return;
+            ready.current = true;
             setInitialSyncComplete(true);
-            setStatus('online');
-            if (payload.updatedAt) {
-              setLastSyncedAt(payload.updatedAt);
-            }
+            publish(applyReminderChanges(payload.reminders, queue.current));
+            setLastSyncedAt(payload.updatedAt);
             setError(null);
-
-            if (pendingPushRef.current) {
-              const pending = pendingPushRef.current;
-              pendingPushRef.current = null;
-              void pushRemote(pending.reminders, pending.hash);
+            setStatus(queue.current.length ? 'syncing' : 'online');
+            void flush();
+          },
+          (cause) => {
+            if (!disposed) {
+              setError(cause);
+              setStatus('error');
+              ready.current = false;
             }
-
-            setSentRemindersState(prev => {
-              const prevHash = computeReminderHash(prev);
-              if (prevHash === incomingHash) {
-                return prev;
-              }
-              persistToLocalStorage(canonical);
-              return canonical;
-            });
           },
-          listenerError => {
-            setError(listenerError);
-            setStatus('error');
-          },
+          branchId,
         );
-      } catch (err) {
-        if (cancelled) {
-          return;
+      } catch (cause) {
+        if (!disposed) {
+          setError(cause instanceof Error ? cause : new Error(String(cause)));
+          setStatus(navigator.onLine ? 'error' : 'offline');
         }
-        const normalized = err instanceof Error ? err : new Error(String(err));
-        setError(normalized);
-        setStatus('error');
-        setInitialSyncComplete(true);
       }
     };
-
-    void start();
-
+    const retry = () => {
+      if (!ready.current) void connect();
+      else void flush();
+    };
+    const offline = () => {
+      ready.current = false;
+      setStatus('offline');
+    };
+    void connect();
+    window.addEventListener('online', retry);
+    window.addEventListener('offline', offline);
+    const interval = window.setInterval(() => {
+      if (navigator.onLine) retry();
+    }, 30000);
     return () => {
-      cancelled = true;
+      disposed = true;
+      mounted.current = false;
       unsubscribe?.();
+      clearInterval(interval);
+      window.removeEventListener('online', retry);
+      window.removeEventListener('offline', offline);
     };
-  }, [isRemoteEnabled, pushRemote]);
-
-  useEffect(() => {
-    if (!isRemoteEnabled) {
-      return undefined;
-    }
-    const handleOnline = () => {
-      if (pendingPushRef.current) {
-        const pending = pendingPushRef.current;
-        pendingPushRef.current = null;
-        void pushRemote(pending.reminders, pending.hash);
-      }
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', handleOnline);
-    }
-    return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', handleOnline);
-      }
-    };
-  }, [isRemoteEnabled, pushRemote]);
+  }, [isRemoteEnabled, flush, publish, branchId]);
 
   const setSentReminders = useCallback(
-    (value: SentReminderEntry[] | ((prev: SentReminderEntry[]) => SentReminderEntry[])) => {
-      let canonicalForPush: SentReminderEntry[] | null = null;
-      let hashForPush: string | null = null;
-
-      setSentRemindersState(prev => {
-        const nextValue = typeof value === 'function' ? (value as (current: SentReminderEntry[]) => SentReminderEntry[])(prev) : value;
-        const canonical = canonicalizeSentReminders(nextValue);
-        canonicalForPush = canonical;
-        hashForPush = computeReminderHash(canonical);
-        persistToLocalStorage(canonical);
-        return canonical;
-      });
-
-      if (canonicalForPush && hashForPush) {
-        // If initial remote snapshot hasn't arrived yet, queue this push so
-        // the subscription handler will attempt it once remote is reachable.
-        if (!isInitialSyncComplete) {
-          pendingPushRef.current = { reminders: canonicalForPush, hash: hashForPush };
-          // debug
-          // eslint-disable-next-line no-console
-          console.debug('[sync] queued sent reminders for push after initial sync', { hash: hashForPush });
-        }
-        // attempt immediate push regardless; pushRemote will early-return if it's not ready
-        void pushRemote(canonicalForPush, hashForPush);
+    (value: SentReminderEntry[] | ((previous: SentReminderEntry[]) => SentReminderEntry[])) => {
+      const previous = current.current;
+      const next = canonicalizeSentReminders(typeof value === 'function' ? value(previous) : value);
+      const before = new Map(previous.map((entry) => [entry.id, entry]));
+      const after = new Set(next.map((entry) => entry.id));
+      const upserts = next.filter((entry) => JSON.stringify(before.get(entry.id)) !== JSON.stringify(entry));
+      const removedIds = previous.filter((entry) => !after.has(entry.id)).map((entry) => entry.id);
+      if (!upserts.length && !removedIds.length) return;
+      if (isRemoteEnabled) {
+        queue.current = [
+          ...queue.current,
+          { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, upserts, removedIds },
+        ];
+        save(getQueueKey(branchId), queue.current);
       }
+      publish(next);
+      void flush();
     },
-    [pushRemote],
+    [isRemoteEnabled, publish, flush, branchId],
   );
 
-  const triggerSync = useCallback(async () => {
-    if (!isRemoteEnabled) {
-      return;
-    }
-    if (isSyncingRef.current) {
-      return;
-    }
-    const canonical = canonicalizeSentReminders(sentReminders);
-    const hash = computeReminderHash(canonical);
-    await pushRemote(canonical, hash);
-  }, [isRemoteEnabled, pushRemote, sentReminders]);
-
   const refreshFromRemote = useCallback(async () => {
-    if (!isRemoteEnabled) {
-      return;
-    }
+    if (!isRemoteEnabled) return;
     try {
-      setStatus(prev => (prev === 'offline' ? 'connecting' : prev));
-      const payload = await fetchRemoteSentReminders();
-      if (!payload) {
-        setInitialSyncComplete(true);
-        setStatus('online');
-        return;
-      }
-      const canonical = canonicalizeSentReminders(payload.reminders ?? []);
-      remoteHashRef.current = computeReminderHash(canonical);
-      lastPushedHashRef.current = remoteHashRef.current;
-      pendingPushRef.current = null;
-      setSentRemindersState(() => {
-        persistToLocalStorage(canonical);
-        return canonical;
-      });
+      await ensureSharedUser();
+      const payload = await fetchRemoteSentReminders(branchId);
+      if (!payload || !mounted.current) return;
+      ready.current = true;
       setInitialSyncComplete(true);
+      publish(applyReminderChanges(payload.reminders, queue.current));
+      setLastSyncedAt(payload.updatedAt);
       setStatus('online');
-      if (payload.updatedAt) {
-        setLastSyncedAt(payload.updatedAt);
-      }
       setError(null);
-    } catch (err) {
-      const normalized = err instanceof Error ? err : new Error(String(err));
-      setError(normalized);
-      setStatus('error');
+      await flush();
+    } catch (cause) {
+      if (mounted.current) {
+        setError(cause instanceof Error ? cause : new Error(String(cause)));
+        setStatus('error');
+      }
     }
-  }, [isRemoteEnabled]);
+  }, [isRemoteEnabled, publish, flush, branchId]);
 
-  useEffect(() => {
-    persistToLocalStorage(sentReminders);
-  }, [sentReminders]);
+  const triggerSync = useCallback(async () => {
+    if (!ready.current) await refreshFromRemote();
+    else await flush();
+  }, [refreshFromRemote, flush]);
 
   return {
     sentReminders,

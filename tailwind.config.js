@@ -30,7 +30,8 @@ export default {
         }
       },
       fontFamily: {
-        'sf': ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', 'Helvetica', 'Arial', 'sans-serif'],
+        'sans': ['var(--apple-font)', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'SF Pro Display', 'SF Pro', 'Helvetica Neue', 'Helvetica', 'Arial', 'sans-serif'],
+        'sf': ['var(--apple-font)', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'SF Pro Display', 'SF Pro', 'Helvetica Neue', 'Helvetica', 'Arial', 'sans-serif'],
       },
       borderRadius: {
         'ios': '10px',

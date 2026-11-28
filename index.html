@@ -2,13 +2,18 @@
 <html lang="gu">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#007AFF" />
     <title>Shreenath Auto</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sf-font@1.0.0/stylesheet.min.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Vadodara:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
     <script>
       (function () {
         try {
@@ -28,15 +33,17 @@
       })();
     </script>
     <style>
-      * {
+      *, *::before, *::after {
         -webkit-tap-highlight-color: transparent;
         -webkit-touch-callout: none;
         user-select: none;
       }
+      html, body, #root, button, input, textarea, select {
+        font-family: 'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'SF Pro', 'Hind Vadodara', 'Gujarati Sangam MN', 'Shruti', 'Nirmala UI', 'Helvetica Neue', sans-serif;
+      }
       body {
         overscroll-behavior: none;
         -webkit-overflow-scrolling: touch;
-        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', sans-serif;
       }
       #root {
         height: 100vh;

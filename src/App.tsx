@@ -1,22 +1,33 @@
+import MobileLoader from './components/mobile/MobileLoader';
+import MobileNotifications from './components/mobile/MobileNotifications';
+import MobileKeyboard from './components/mobile/MobileKeyboard';
+import { mobileLiveTourSteps } from './data/mobileTour';
+import { MobileHeader, MobileCategoryBar } from './components/mobile/MobileNavigation';
+import MobileOverview from './components/mobile/MobileOverview';
+import { supportsOpenWA } from './utils/platformCapabilities';
+import { dismissHandledReminders, handledReminderKeys, reminderKey } from './utils/reminderState';
+import { desktopLiveTourSteps } from './data/desktopTour';
+import CategoryTransition from './components/desktop/CategoryTransition';
+import { mobilePageMotion, pageMotion } from './utils/motion';
 import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense, lazy } from 'react';
-import { useSwipeable } from 'react-swipeable';
-import { motion, AnimatePresence, useTransform, useMotionValue, animate } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import type { Variants, Transition } from 'motion/react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
-import { LayoutDashboard, NotebookPen, MessageCircle, Settings as SettingsGlyph, ChevronRight } from 'lucide-react';
-import IOS18BottomNav from './components/iOS18BottomNav';
-import FloatingActionButton from './components/FloatingActionButton';
+import { Keyboard } from '@capacitor/keyboard';
 import ConfirmationModal from './components/ConfirmationModal';
 import Settings from './components/Settings';
+import UpdateModal from './components/UpdateModal';
+import { checkForAppUpdate, type AppUpdateInfo } from './services/appUpdateService';
 
 import NotificationPage from './components/NotificationPage';
 import { closeTopIosDialog } from './components/IosDialog';
 import AppLoader from './components/AppLoader';
 import AppHeader from './components/AppHeader';
+import WorkspaceLoader from './components/WorkspaceLoader';
 import TutorialModal from './components/TutorialModal';
-import LiveTourOverlay, { type LiveTourStep } from './components/LiveTourOverlay';
+import LiveTourOverlay from './components/LiveTourOverlay';
 import type { ClientRecordPageHandle } from './components/ClientRecordPage';
 import type { InstantMessagePageHandle } from './components/InstantMessagePage';
 
@@ -25,57 +36,76 @@ const ClientRecordPage = lazy(() => import('./components/ClientRecordPage'));
 const InstantMessagePage = lazy(() => import('./components/InstantMessagePage'));
 
 const DesktopDashboard = lazy(() => import('./components/DesktopDashboard'));
-const MobileDashboard = lazy(() => import('./components/MobileDashboard'));
 const DesktopSidebar = lazy(() => import('./components/DesktopSidebar'));
 const OpenWAPage = lazy(() => import('./components/OpenWAPage'));
+const DesktopPendingView = lazy(() => import('./components/desktop/DesktopPendingView'));
+const MobilePendingView = lazy(() => import('./components/mobile/MobilePendingView'));
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useYearDataSync, type SyncStatus } from './hooks/useYearDataSync';
+import { usePendingInsuranceSync } from './hooks/usePendingInsuranceSync';
+import { estimateYearDataCloudBytes } from './services/yearDataRemote';
+import { getCloudStorageMode, onCloudStorageModeChange, type CloudStorageMode } from './services/firestoreShards';
+import { getIntakeFolderPath, startFolderAutoWatch } from './services/pdfFolderWatcher';
+import { startDesktopAutoBackup } from './services/desktopAutoBackup';
+import { buildFullAppBackup } from './utils/backupPayload';
+import { processScannedPolicies } from './utils/renewalMatcher';
 
 import { useSentRemindersSync } from './hooks/useSentRemindersSync';
 import { useAutoReminders } from './hooks/useAutoReminders';
 import { useTheme } from './hooks/useTheme';
 import { useSharedAuth } from './hooks/useSharedAuth';
-import {
-  RecordType,
-  AppMode,
-  Settings as SettingsType,
-  DEFAULT_TEMPLATES,
-  DesktopView,
-} from './types';
+import { RecordType, AppMode, Settings as SettingsType, DEFAULT_TEMPLATES, DesktopView, BranchId, PendingInsuranceRecord, ClientRecord, getBranchSignature } from './types';
 import { collectExpiringNotifications } from './utils/notifications';
 import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig } from './utils/openwaConfig';
 
 // Web-compatible haptics stub
 const Haptics = {
-  impact: async () => Promise.resolve()
+  impact: async () => Promise.resolve(),
 };
 
 const DEFAULT_INSURANCE_COMPANIES = [
   'Bajaj Allianz',
+  'Go Digit',
   'HDFC ERGO',
   'ICICI Lombard',
   'Reliance General',
+  'Tata AIG',
+  'SBI General',
+  'Royal Sundaram',
+  'The New India Assurance',
+  'United India Insurance',
+  'National Insurance',
+  'The Oriental Insurance',
+  'Cholamandalam MS',
+  'Shriram General',
+  'Bharti AXA',
+  'L&T General',
+  'Kshema General',
+  'IFFCO Tokio',
+  'Liberty General',
+  'Future Generali',
+  'Zurich Kotak',
+  'Acko General',
+  'Magma HDI',
 ];
-
-const MIN_BOOT_DURATION_MS = 1000;
 
 const iosEase = [0.16, 1, 0.3, 1] as const;
 
 const landingVariants: Variants = {
-  hidden: { opacity: 0, y: 18, scale: 0.985 },
+  hidden: { opacity: 0, y: 0, scale: 1 },
   visible: {
     opacity: 1,
     y: 0,
     scale: 1,
     transition: {
-      duration: 0.6,
+      duration: 0.22,
       ease: iosEase,
     },
   },
 };
 
 const landingTransition: Transition = {
-  duration: 0.6,
+  duration: 0.22,
   ease: iosEase,
 };
 
@@ -122,172 +152,14 @@ const pickDominantStatus = (statuses: SyncStatus[]): SyncStatus => {
     return 'offline';
   }
   const [first, ...rest] = statuses;
-  return rest.reduce<SyncStatus>((worst, current) => (
-    SYNC_STATUS_PRIORITY[current] > SYNC_STATUS_PRIORITY[worst] ? current : worst
-  ), first);
+  return rest.reduce<SyncStatus>(
+    (worst, current) => (SYNC_STATUS_PRIORITY[current] > SYNC_STATUS_PRIORITY[worst] ? current : worst),
+    first,
+  );
 };
 
-type SwipeDirection = 'left' | 'right' | null;
-
-const modeTransitionVariants: Variants = {
-  enter: (direction: SwipeDirection = 'left') => ({
-    opacity: 0,
-    x: direction === 'right' ? -30 : 30,
-    scale: 0.95,
-  }),
-  center: {
-    opacity: 1,
-    x: 0,
-    scale: 1,
-  },
-  exit: (direction: SwipeDirection = 'left') => ({
-    opacity: 0,
-    x: direction === 'left' ? -30 : 30,
-    scale: 0.95,
-  }),
-};
-
-const pageOverlayInitial = { opacity: 0, scale: 0.99 };
-const pageOverlayAnimate = { opacity: 1, scale: 1 };
-const pageOverlayTransition: Transition = { duration: 0.22, ease: [0.16, 1, 0.3, 1] };
 
 
-
-const MOBILE_MENU_CONTENT_OFFSET = 'calc(env(safe-area-inset-top, 0px) + 8px)';
-const MOBILE_MENU_BODY_OFFSET = 'calc(env(safe-area-inset-top, 0px) + 62px)';
-
-const desktopLiveTourSteps: LiveTourStep[] = [
-  {
-    id: 'tour-header',
-    title: 'મુખ્ય હેડર નિયંત્રણો',
-    description:
-      'અહીંથી સૂચનાઓ, ક્લાઉડ સિંક સૂચક અને ઝડપી કાર્યો સંભાળી શકો છો. ટોચથી જ આખા એપનો સ્ટેટસ નજરે પડે છે.',
-    placement: 'bottom',
-  },
-  {
-    id: 'tour-dashboard',
-    title: 'ડેશબોર્ડ રૂપરેખા',
-    description:
-      'આ વિભાગમાં સમગ્ર વ્યવસાયની ઝાંખી, બાકીનું મુદત અને તાજેતરની ક્રિયાઓ એક સ્થળે દેખાય છે.',
-    placement: 'bottom',
-  },
-  {
-    id: 'tour-workspace',
-    title: 'વર્કસ્પેસ વિસ્તાર',
-    description:
-      'ગ્રાહકની વિગત, ઇન્સ્ટન્ટ મેસેજ અને ફોર્મ્સ અહીં ભરી શકો છો. દરેક એન્ટ્રી ટીમ સાથે તરત શેર થાય છે.',
-    placement: 'bottom',
-  },
-  {
-    id: 'tour-desktop-sidebar',
-    title: 'વર્કસ્પેસ સાઇડબાર',
-    description:
-      'ડાબી બાજુનો આ પેનલ અલગ-alag કેટેગરીઝ અને નવો રેકોર્ડ ઉમેરવા માટે શૉર્ટકટ આપે છે.',
-    placement: 'right',
-  },
-  {
-    id: 'tour-sidebar-add',
-    title: 'નવો રેકોર્ડ ઉમેરો',
-    description:
-      'શોર્ટકટ બટનથી નવી ક્લાયન્ટ એન્રી સાદી રીતે બનાવો, પછી ફોર્મને તરત પૂરો કરો.',
-    placement: 'top',
-  },
-
-  {
-    id: 'tour-notifications-header',
-    title: 'સૂચનાઓ કમાન્ડ સેન્ટર',
-    description:
-      'સ્ટીકિ હેડરમાંથી ક્લિયર-ઓલ, સ્ક્રોલ સ્થિતિ અને દસ્તાવેજ પ્રકાર પ્રમાણે ઝાંખી જળવાઈ રહે છે.',
-    placement: 'left',
-  },
-  {
-    id: 'tour-notifications-summary',
-    title: 'ઝડપી આંકડા',
-    description:
-      'લાલ, નારંગી અને નીલાં કાર્ડ્સ expires/દ્વારે/ફી માટે કેટલા કેસ છે તે દર્શાવે છે.',
-    placement: 'bottom',
-  },
-  {
-    id: 'tour-notifications-list',
-    title: 'રિમાઇન્ડર સૂચિ',
-    description:
-      'અહીંથી એક ક્લિકમાં વોટ્સએપ/એસએમએસ મોકલો, નોંધો વાંચો અથવા bucket મુજબ ક્લિયર કરો.',
-    placement: 'right',
-  },
-  {
-    id: 'tour-notifications-sent',
-    title: 'મોકલેલા રિમાઇન્ડર્સ',
-    description:
-      'જેને જે દિવસે સંદેશ મોકલ્યો તેનું પુરાવું અહીં સુરક્ષિત રહે છે, જેથી ટીમ અપડેટ રહે.',
-    placement: 'left',
-  },
-  {
-    id: 'tour-settings',
-    title: 'સેટિંગ્સ પેજ',
-    description:
-      'થીમ, ટેમ્પ્લેટ્સ, બેકઅપ અને લાઇવ ટૂર જેવી સુવિધાઓ અહીંથી સંચાલિત થાય છે.',
-    placement: 'left',
-  },
-  {
-    id: 'tour-fab',
-    title: 'ઝડપથી નવો રેકોર્ડ ઉમેરો',
-    description:
-      'નિલો ફ્લોટિંગ બટન ક્યાંયથી પણ નવો રેકોર્ડ શરૂ કરે છે અને સીધા ક્લાયન્ટ રેકોર્ડ મોડમાં લઈ જાય છે.',
-    placement: 'left',
-  },
-];
-
-const mobileLiveTourSteps: LiveTourStep[] = [
-  {
-    id: 'tour-header',
-    title: 'ટોચનો બાર',
-    description:
-      'મોબાઇલ હેડરમાંથી સૂચનાઓ, ક્લાઉડ સ્ટેટસ અને સેટિંગ્સ વિકલ્પો તરત ઍક્સેસ કરો.',
-    placement: 'bottom',
-  },
-  {
-    id: 'tour-dashboard',
-    title: 'મોબાઇલ ડેશબોર્ડ',
-    description:
-      'મુખ્ય મેટ્રિક્સ, બ્રાન્ચ સ્ટેટસ અને પેન્ડિંગ આઇટમ્સ અહીં જ દેખાય છે, જેથી એક નજરે સમજાય.',
-    placement: 'bottom',
-  },
-  {
-    id: 'tour-mobile-tabs',
-    title: 'મોડ સ્વિચ',
-    description:
-      'ઇન્સ્ટન્ટ મેસેજ અને ક્લાયન્ટ રેકોર્ડ વચ્ચે ટપાલ કરવા માટે ઉપરનો સેગમેન્ટ કંટ્રોલ ઉપયોગ કરો.',
-    placement: 'bottom',
-  },
-  {
-    id: 'tour-workspace',
-    title: 'વર્કસ્પેસ વિસ્તાર',
-    description:
-      'ફોર્મ્સ, ચેટ અને બધી વિગત અહીં દેખાય છે. સ્ક્રોલ કરતી વેળાએ એપ આપમેળે safe area પ્રત્યે એડજસ્ટ થાય છે.',
-    placement: 'bottom',
-  },
-  {
-    id: 'tour-bottom-nav',
-    title: 'તળિયાનો નેવિગેશન',
-    description:
-      'વીમો, PUC, ફિટનેસ અને અન્ય કેટેગરીઝ માત્ર એક ટૅપથી બદલો. એક્ટિવ ટેબ હાઇલાઇટ થઈ જાય છે.',
-    placement: 'top',
-  },
-  {
-    id: 'tour-settings',
-    title: 'સેટિંગ્સ પેજ',
-    description:
-      'થીમ, બેકઅપ અને લાઇવ ટૂર જેવા વિકલ્પો એક જ સ્થાને છે જેથી વ્યવસ્થા સરળ રહે.',
-    placement: 'left',
-  },
-  {
-    id: 'tour-fab',
-    title: 'ઝડપી ક્રિયા બટન',
-    description:
-      'સ્ક્રીનની જમણી બાજુયે તરંગતો બટન તરત નવો રેકોર્ડ બનાવે છે, એટલે મેનુ ખોલવાની જરૂર નથી.',
-    placement: 'left',
-  },
-];
 
 const WORKSPACE_TOUR_TARGET_IDS = new Set([
   'tour-workspace',
@@ -298,8 +170,6 @@ const WORKSPACE_TOUR_TARGET_IDS = new Set([
   'tour-fab',
 ]);
 
-
-
 const NOTIFICATION_TOUR_TARGET_IDS = new Set([
   'tour-notifications-header',
   'tour-notifications-summary',
@@ -308,20 +178,42 @@ const NOTIFICATION_TOUR_TARGET_IDS = new Set([
 ]);
 
 const App: React.FC = () => {
+  const reducedMotion = useReducedMotion();
   const [appMode, setAppMode] = useState<AppMode>('record');
   const [activeTab, setActiveTab] = useState<RecordType | 'settings' | 'notifications'>('insurance');
   const [showTutorial, setShowTutorial] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [autoUpdateInfo, setAutoUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
+
+  useEffect(() => {
+    // Check for updates quietly after boot
+    const timer = setTimeout(async () => {
+      try {
+        const res = await checkForAppUpdate();
+        if (res.hasUpdate) {
+          const dismissed = sessionStorage.getItem(`shreenath_dismissed_${res.latestVersion}`);
+          if (res.isMandatory || !dismissed) {
+            setAutoUpdateInfo(res);
+            setShowAutoUpdateModal(true);
+          }
+        }
+      } catch {
+        // Silent catch for background check
+      }
+    }, 3500);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
   const [isLiveTourOpen, setIsLiveTourOpen] = useState(false);
   const [liveTourStepId, setLiveTourStepId] = useState<string | null>(null);
   const [liveTourRefreshKey, setLiveTourRefreshKey] = useState(0);
-  const [isBooting, setIsBooting] = useState(() => {
-    if (typeof document === 'undefined') {
-      return false;
-    }
-    return true;
-  });
-  const [hasBooted, setHasBooted] = useState(false);
+  const [isBooting, setIsBooting] = useState(
+    () => typeof document !== 'undefined' && document.readyState === 'loading',
+  );
+  const hasBooted = !isBooting;
   const [lastMainTab, setLastMainTab] = useState<RecordType>('insurance');
   // remember last active tab per app mode so switching modes restores where the user left off
   const [lastInstantTab, setLastInstantTab] = useState<RecordType>('insurance');
@@ -331,10 +223,7 @@ const App: React.FC = () => {
   const [openNewRecordTrigger, setOpenNewRecordTrigger] = useState(0);
 
   const [keyboardState, setKeyboardState] = useState({ isVisible: false, height: 0 });
-  const initialViewportHeight = useMemo(
-    () => (typeof window !== 'undefined' ? Math.round(window.innerHeight) : 0),
-    [],
-  );
+  const initialViewportHeight = useMemo(() => (typeof window !== 'undefined' ? Math.round(window.innerHeight) : 0), []);
   const [viewportHeight, setViewportHeight] = useState(initialViewportHeight);
   const [viewportBaseline, setViewportBaseline] = useState(initialViewportHeight);
   const viewportBaselineRef = useRef(initialViewportHeight);
@@ -345,14 +234,22 @@ const App: React.FC = () => {
   const activeTextInputsRef = useRef(0);
   const [isTextInputFocused, setIsTextInputFocused] = useState(false);
   const [desktopView, setDesktopView] = useState<DesktopView>('record');
-  const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(288);
-  const [isDesktopLayout, setIsDesktopLayout] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : false));
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const liveTourSteps = useMemo(() => (isDesktopLayout ? desktopLiveTourSteps : mobileLiveTourSteps), [isDesktopLayout]);
+  const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(208);
+  const [sidebarResizing, setSidebarResizing] = useState(false);
+  const pendingSearchFocus = useRef(false);
+  const [isDesktopLayout, setIsDesktopLayout] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : false,
+  );
+  useEffect(() => {
+    if (!supportsOpenWA() && desktopView === 'openwa') setDesktopView('dashboard');
+  }, [isDesktopLayout, desktopView]);
+  const liveTourSteps = useMemo(
+    () => (isDesktopLayout && supportsOpenWA() ? desktopLiveTourSteps : mobileLiveTourSteps),
+    [isDesktopLayout],
+  );
   const closeOverlaysForLiveTour = useCallback(() => {
-    setIsMobileMenuOpen(false);
     setIsNotificationDetailOpen(false);
-    setActiveTab(prev => {
+    setActiveTab((prev) => {
       if (prev === 'settings' || prev === 'notifications') {
         return lastMainTab;
       }
@@ -360,68 +257,113 @@ const App: React.FC = () => {
     });
   }, [lastMainTab]);
 
-  const openOverlayTab = useCallback((target: 'settings' | 'notifications') => {
-    setIsMobileMenuOpen(false);
-    setIsNotificationDetailOpen(false);
-    setActiveTab(prev => {
-      if (prev === target) {
-        return prev;
-      }
-      if (prev !== 'settings' && prev !== 'notifications') {
-        setLastMainTab(prev as RecordType);
-      }
-      return target;
-    });
-  }, [setLastMainTab]);
+  const openOverlayTab = useCallback(
+    (target: 'settings' | 'notifications') => {
+      setIsNotificationDetailOpen(false);
+      setActiveTab((prev) => {
+        if (prev === target) {
+          return prev;
+        }
+        if (prev !== 'settings' && prev !== 'notifications') {
+          setLastMainTab(prev as RecordType);
+        }
+        return target;
+      });
+    },
+    [setLastMainTab],
+  );
 
-  const handleCloseLiveTour = useCallback(() => {
-    setIsLiveTourOpen(false);
-    setLiveTourStepId(null);
-    closeOverlaysForLiveTour();
-  }, [closeOverlaysForLiveTour]);
-  const mobileMenuProgress = useMotionValue(0);
-  const mobileMenuBlurFilter = useTransform(mobileMenuProgress, value => `blur(${(value ?? 0) * 4}px)`);
-  const mobileMenuBackdropColor = useTransform(mobileMenuProgress, value => `rgba(0,0,0,${0.45 * (value ?? 0)})`);
-  const mobileMenuTransform = useTransform(mobileMenuProgress, value => `translateX(${(1 - (value ?? 0)) * 100}%)`);
-  const handleTextInputFocusChange = useCallback((isFocused: boolean) => {
-    activeTextInputsRef.current = Math.max(0, activeTextInputsRef.current + (isFocused ? 1 : -1));
-    setIsTextInputFocused(activeTextInputsRef.current > 0);
+  const handleTextInputFocusChange = useCallback((focused?: boolean) => {
+    const activeEl = document.activeElement;
+    const isActuallyFocused = Boolean(
+      focused || (
+        activeEl &&
+        activeEl.isConnected &&
+        activeEl.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),textarea')
+      )
+    );
+    activeTextInputsRef.current = isActuallyFocused ? 1 : 0;
+    setIsTextInputFocused(isActuallyFocused);
   }, []);
   const isKeyboardVisible = keyboardState.isVisible;
   const keyboardHeight = keyboardState.height;
+
+  // Native Capacitor Keyboard listeners for Android
   useEffect(() => {
-    if (typeof window === 'undefined') {
-      return undefined;
-    }
-    const handleDesktopResize = () => {
-      setIsDesktopLayout(window.innerWidth >= 1024);
+    if (!Capacitor.isPluginAvailable('Keyboard')) return;
+    let subShow: PluginListenerHandle | undefined;
+    let subWillHide: PluginListenerHandle | undefined;
+    let subDidHide: PluginListenerHandle | undefined;
+
+    Keyboard.addListener('keyboardWillShow', (info) => {
+      document.body.setAttribute('data-keyboard', 'true');
+      document.documentElement.style.setProperty('--m-kb-height', `${info.keyboardHeight}px`);
+      setKeyboardState({ isVisible: true, height: info.keyboardHeight });
+    }).then((h) => {
+      subShow = h;
+    });
+
+    const resetKeyboard = () => {
+      document.body.removeAttribute('data-keyboard');
+      document.body.classList.remove('search-focused');
+      document.documentElement.style.setProperty('--m-kb-height', '0px');
+      setIsTextInputFocused(false);
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+      ) {
+        active.blur();
+      }
+      setKeyboardState({ isVisible: false, height: 0 });
     };
-    window.addEventListener('resize', handleDesktopResize);
-    return () => window.removeEventListener('resize', handleDesktopResize);
-  }, []);
-
-  useEffect(() => {
-    setDesktopView('record');
-  }, []);
-
-  useEffect(() => {
-    if (isDesktopLayout && isMobileMenuOpen) {
-      setIsMobileMenuOpen(false);
-    }
-  }, [isDesktopLayout, isMobileMenuOpen]);
-
-  useEffect(() => {
-    const controls = animate(mobileMenuProgress, isMobileMenuOpen ? 1 : 0, {
-      type: 'spring',
-      stiffness: 420,
-      damping: 38,
-      mass: 0.9,
+    Keyboard.addListener('keyboardWillHide', resetKeyboard).then((h) => {
+      subWillHide = h;
+    });
+    Keyboard.addListener('keyboardDidHide', resetKeyboard).then((h) => {
+      subDidHide = h;
     });
 
     return () => {
-      controls.stop();
+      subShow?.remove();
+      subWillHide?.remove();
+      subDidHide?.remove();
     };
-  }, [isMobileMenuOpen, mobileMenuProgress]);
+  }, []);
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsDesktopLayout(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const tourOrigin = useRef<{
+    view: DesktopView;
+    mode: AppMode;
+    tab: RecordType | 'settings' | 'notifications';
+    mainTab: RecordType;
+    recordTab: RecordType;
+    instantTab: RecordType;
+  } | null>(null);
+  const handleCloseLiveTour = useCallback(() => {
+    setIsLiveTourOpen(false);
+    setLiveTourStepId(null);
+    const origin = tourOrigin.current;
+    if (origin) {
+      setDesktopView(origin.view);
+      setAppMode(origin.mode);
+      setActiveTab(origin.tab);
+      setLastMainTab(origin.mainTab);
+      setLastRecordTab(origin.recordTab);
+      setLastInstantTab(origin.instantTab);
+      tourOrigin.current = null;
+    } else closeOverlaysForLiveTour();
+  }, [closeOverlaysForLiveTour]);
+
+
+
+
+
+
 
   const [settings, setSettings] = useLocalStorage<SettingsType>('settings', {
     theme: 'system',
@@ -458,7 +400,7 @@ const App: React.FC = () => {
         autoReminderEnabled: true,
       }));
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -467,7 +409,7 @@ const App: React.FC = () => {
       return;
     }
 
-    setSettings(prev => {
+    setSettings((prev) => {
       if (
         prev.whatsappAutomateApiKey === desktopConfig.apiKey &&
         prev.whatsappAutomateUrl === (desktopConfig.serverUrl || DEFAULT_OPENWA_SERVER_URL) &&
@@ -485,82 +427,29 @@ const App: React.FC = () => {
     });
   }, [setSettings]);
 
-
   const clientRecordPageRef = useRef<ClientRecordPageHandle | null>(null);
   const instantMessagePageRef = useRef<InstantMessagePageHandle | null>(null);
 
-  
   useEffect(() => {
-    if (!isBooting) {
-      return;
-    }
-
-    if (typeof window === 'undefined') {
-      setIsBooting(false);
-      return;
-    }
-
-  let cancelled = false;
-  let timeoutId: number | undefined;
-  const minDuration = MIN_BOOT_DURATION_MS;
-    const start = performance.now();
-
-    const completeBoot = () => {
-      const elapsed = performance.now() - start;
-      const remaining = Math.max(0, minDuration - elapsed);
-      timeoutId = window.setTimeout(() => {
-        if (!cancelled) {
-          setIsBooting(false);
-        }
-        timeoutId = undefined;
-      }, remaining);
-    };
-
-    if (document.readyState === 'complete') {
-      completeBoot();
-    } else {
-      const handleLoad = () => {
-        window.removeEventListener('load', handleLoad);
-        completeBoot();
-      };
-      window.addEventListener('load', handleLoad);
-
-      return () => {
-        cancelled = true;
-        if (timeoutId !== undefined) {
-          window.clearTimeout(timeoutId);
-        }
-        window.removeEventListener('load', handleLoad);
-      };
-    }
-
-    return () => {
-      cancelled = true;
-      if (timeoutId !== undefined) {
-        window.clearTimeout(timeoutId);
-      }
-    };
+    if (!isBooting) return;
+    const ready = () => setIsBooting(false);
+    if (document.readyState !== 'loading') ready();
+    else document.addEventListener('DOMContentLoaded', ready, { once: true });
+    return () => document.removeEventListener('DOMContentLoaded', ready);
   }, [isBooting]);
 
-  useEffect(() => {
-    if (isBooting || hasBooted) {
-      return;
-    }
-
-    let timer: number | undefined;
-
-    if (typeof window !== 'undefined') {
-      timer = window.setTimeout(() => setHasBooted(true), 90);
-    } else {
-      setHasBooted(true);
-    }
-
-    return () => {
-      if (timer !== undefined) {
-        window.clearTimeout(timer);
-      }
-    };
-  }, [isBooting, hasBooted]);
+  const [activeBranch, setActiveBranch] = useLocalStorage<BranchId>('activeBranch', 'jamkandorna');
+  const activeSignature = useMemo(() => getBranchSignature(activeBranch), [activeBranch]);
+  const effectiveSettings = useMemo(
+    () => ({
+      ...settings,
+      messageTemplates: {
+        ...settings.messageTemplates,
+        signature: activeSignature,
+      },
+    }),
+    [settings, activeSignature]
+  );
 
   const {
     yearDataList,
@@ -568,15 +457,22 @@ const App: React.FC = () => {
     status: yearDataSyncStatus,
     error: yearDataSyncError,
     isRemoteEnabled: isYearDataRemoteEnabled,
+    isInitialSyncComplete: isYearDataInitialSyncComplete,
     lastSyncedAt: yearDataLastSyncedAt,
     triggerSync,
     refreshFromRemote: refreshYearDataFromRemote,
-  } = useYearDataSync();
+  } = useYearDataSync(activeBranch);
 
-  const expiringNotifications = useMemo(
-    () => collectExpiringNotifications(yearDataList),
-    [yearDataList]
-  );
+  const [notificationDay, setNotificationDay] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const refreshDay = () => setNotificationDay(new Date().toDateString());
+    const timer = window.setInterval(refreshDay, 60000);
+    window.addEventListener('focus', refreshDay);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshDay);
+    };
+  }, []);
 
   const {
     user: sharedAuthUser,
@@ -588,7 +484,6 @@ const App: React.FC = () => {
     refresh: refreshSharedUser,
   } = useSharedAuth();
 
-
   const {
     sentReminders,
     setSentReminders,
@@ -597,15 +492,275 @@ const App: React.FC = () => {
     isRemoteEnabled: isSentRemindersRemoteEnabled,
     triggerSync: triggerSentRemindersSync,
     refreshFromRemote: refreshSentRemindersFromRemote,
-  } = useSentRemindersSync();
+  } = useSentRemindersSync(activeBranch);
+
+  const {
+    pendingRecords,
+    pendingCount,
+    addPendingRecords,
+    removePendingRecord,
+    removePendingRecords,
+  } = usePendingInsuranceSync(activeBranch);
+
+  // Process freshly scanned policy records: auto-approves renewals or pre-fills phone numbers
+  const handleProcessScannedRecords = useCallback(
+    async (
+      scannedList: PendingInsuranceRecord[],
+    ): Promise<{ autoApproved: number; addedToPending: number; total: number }> => {
+      if (!scannedList || scannedList.length === 0) {
+        return { autoApproved: 0, addedToPending: 0, total: 0 };
+      }
+
+      const targetYear = settings.activeYear || new Date().getFullYear().toString();
+      const autoApprove = settings.autoApproveRenewals ?? true;
+
+      const processed = processScannedPolicies({
+        scannedRecords: scannedList,
+        yearDataList,
+        currentYear: targetYear,
+        autoApproveRenewals: autoApprove,
+      });
+
+      // 1. If any were auto-approved, batch-add them into yearDataList
+      if (processed.autoApprovedRecords.length > 0) {
+        setYearDataList((currentList) => {
+          let yearExists = false;
+          const updatedList = currentList.map((y) => {
+            if (y.year === targetYear) {
+              yearExists = true;
+              const existingVehicles = new Map(
+                y.records.map((r) => [r.vehicleNumber.trim().toUpperCase(), r]),
+              );
+              const newRecordsToAdd: ClientRecord[] = [];
+
+              for (const item of processed.autoApprovedRecords) {
+                const veh = item.clientRecord.vehicleNumber.trim().toUpperCase();
+                const existing = existingVehicles.get(veh);
+                if (existing) {
+                  existing.insurance = {
+                    ...existing.insurance,
+                    ...item.clientRecord.insurance,
+                    expiryDate: item.clientRecord.insurance?.expiryDate || existing.insurance?.expiryDate || '',
+                  };
+                  existing.updatedAt = Date.now();
+                } else {
+                  newRecordsToAdd.push(item.clientRecord);
+                }
+              }
+
+              return {
+                ...y,
+                records: [...newRecordsToAdd, ...y.records],
+              };
+            }
+            return y;
+          });
+
+          if (!yearExists) {
+            const newRecords = processed.autoApprovedRecords.map((a) => a.clientRecord);
+            return [...updatedList, { year: targetYear, records: newRecords }];
+          }
+          return updatedList;
+        });
+      }
+
+      // 2. Add remaining records to pending
+      let addedToPending = 0;
+      if (processed.pendingRecordsToAdd.length > 0) {
+        addedToPending = await addPendingRecords(processed.pendingRecordsToAdd);
+      }
+
+      return {
+        autoApproved: processed.autoApprovedRecords.length,
+        addedToPending,
+        total: scannedList.length,
+      };
+    },
+    [settings.activeYear, settings.autoApproveRenewals, yearDataList, addPendingRecords, setYearDataList],
+  );
+
+  // Batch approve multiple pending records in one atomic update
+  const handleBatchApprovePendingRecords = useCallback(
+    async (items: { record: PendingInsuranceRecord; phoneNumber: string }[]) => {
+      if (!items.length) return;
+      const targetYear = settings.activeYear || new Date().getFullYear().toString();
+      const clientRecordsToAdd: ClientRecord[] = [];
+      const pendingIdsToRemove: string[] = [];
+
+      for (const item of items) {
+        const { record, phoneNumber } = item;
+        const phone = phoneNumber.trim();
+        if (phone.length < 10) continue;
+
+        const derivedVehicleModel =
+          record.vehicleDetails ||
+          (record.notes
+            ? record.notes
+                .replace(/\s*\(Policy:.*?\)/i, '')
+                .replace(/\s*•\s*Policy:.*$/i, '')
+                .trim()
+            : undefined);
+        const autoNotes = record.notes || (record.policyNumber ? `Policy: ${record.policyNumber}` : undefined);
+
+        clientRecordsToAdd.push({
+          id: `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          vehicleNumber: record.vehicleNumber.trim().toUpperCase(),
+          clientName: (record.clientName || 'CLIENT').trim().toUpperCase(),
+          phoneNumber: phone,
+          insurance: {
+            expiryDate: record.expiryDate,
+            insuranceCompany: record.insuranceCompany,
+            policyNumber: record.policyNumber,
+            vehicleDetails: derivedVehicleModel,
+            notes: autoNotes,
+            notified: false,
+          },
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        pendingIdsToRemove.push(record.id);
+      }
+
+      if (clientRecordsToAdd.length > 0) {
+        setYearDataList((currentList) => {
+          let yearExists = false;
+          const updatedList = currentList.map((y) => {
+            if (y.year === targetYear) {
+              yearExists = true;
+              return { ...y, records: [...clientRecordsToAdd, ...y.records] };
+            }
+            return y;
+          });
+          if (!yearExists) {
+            return [...updatedList, { year: targetYear, records: clientRecordsToAdd }];
+          }
+          return updatedList;
+        });
+        await removePendingRecords(pendingIdsToRemove);
+      }
+    },
+    [settings.activeYear, setYearDataList, removePendingRecords],
+  );
+
+  // Automatic PDF Intake Watcher on Desktop (Electron)
+  useEffect(() => {
+    if (!isDesktopLayout || !settings.activeYear) return;
+    const folder = getIntakeFolderPath(activeBranch, settings.activeYear);
+    if (!folder) return;
+
+    const stopWatcher = startFolderAutoWatch(
+      folder,
+      settings.activeYear,
+      activeBranch,
+      (newRecord) => {
+        void handleProcessScannedRecords([newRecord]);
+      },
+      settings.insuranceCompanies ?? [],
+    );
+
+    return () => {
+      stopWatcher();
+    };
+  }, [isDesktopLayout, activeBranch, settings.activeYear, settings.insuranceCompanies, handleProcessScannedRecords]);
+
+  // Daily Automated 5:00 PM Backup in Documents/Shreenath Auto (7-day retention)
+  useEffect(() => {
+    if (!isDesktopLayout && !(typeof window !== 'undefined' && window.electronAPI)) return;
+    const stopAutoBackup = startDesktopAutoBackup(() => {
+      return buildFullAppBackup(activeBranch, settings, yearDataList);
+    });
+    return () => {
+      stopAutoBackup();
+    };
+  }, [isDesktopLayout, activeBranch, settings, yearDataList]);
+
+  // Handle approving a pending insurance record into active client records
+  const handleApprovePendingRecord = useCallback(
+    async (pendingRecord: PendingInsuranceRecord, phoneNumber: string) => {
+      const derivedVehicleModel = pendingRecord.vehicleDetails || (pendingRecord.notes ? pendingRecord.notes.replace(/\s*\(Policy:.*?\)/i, '').replace(/\s*•\s*Policy:.*$/i, '').trim() : undefined);
+      const autoNotes = pendingRecord.notes || (pendingRecord.policyNumber ? `Policy: ${pendingRecord.policyNumber}` : undefined);
+
+      const newClientRecord: ClientRecord = {
+        id: `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        vehicleNumber: pendingRecord.vehicleNumber.trim().toUpperCase(),
+        clientName: (pendingRecord.clientName || 'CLIENT').trim().toUpperCase(),
+        phoneNumber: phoneNumber.trim(),
+        insurance: {
+          expiryDate: pendingRecord.expiryDate,
+          insuranceCompany: pendingRecord.insuranceCompany,
+          policyNumber: pendingRecord.policyNumber,
+          vehicleDetails: derivedVehicleModel,
+          notes: autoNotes,
+          notified: false,
+        },
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+
+      setYearDataList((currentList) => {
+        const targetYear = pendingRecord.year || settings.activeYear || new Date().getFullYear().toString();
+        let yearExists = false;
+        const updatedList = currentList.map((y) => {
+          if (y.year === targetYear) {
+            yearExists = true;
+            const existingIdx = y.records.findIndex(
+              (r) => r.vehicleNumber.trim().toUpperCase() === newClientRecord.vehicleNumber,
+            );
+            if (existingIdx >= 0) {
+              const recs = [...y.records];
+              recs[existingIdx] = {
+                ...recs[existingIdx],
+                clientName: (newClientRecord.clientName || recs[existingIdx].clientName || 'CLIENT').trim().toUpperCase(),
+                phoneNumber: newClientRecord.phoneNumber || recs[existingIdx].phoneNumber,
+                insurance: {
+                  ...recs[existingIdx].insurance,
+                  ...newClientRecord.insurance,
+                  vehicleDetails: derivedVehicleModel || recs[existingIdx].insurance?.vehicleDetails,
+                  notes: autoNotes || recs[existingIdx].insurance?.notes,
+                  expiryDate: newClientRecord.insurance?.expiryDate || recs[existingIdx].insurance?.expiryDate || pendingRecord.expiryDate,
+                },
+                updatedAt: Date.now(),
+              };
+              return { ...y, records: recs };
+            }
+            return { ...y, records: [newClientRecord, ...y.records] };
+          }
+          return y;
+        });
+
+        if (!yearExists) {
+          return [...updatedList, { year: targetYear, records: [newClientRecord] }];
+        }
+        return updatedList;
+      });
+
+      await removePendingRecord(pendingRecord.id);
+    },
+    [settings.activeYear, setYearDataList, removePendingRecord],
+  );
+
+  const expiringNotifications = useMemo(() => {
+    const handled = handledReminderKeys(sentReminders);
+    return collectExpiringNotifications(yearDataList).filter(
+      (item) => !handled.has(reminderKey(item.record.vehicleNumber, item.type, item.expiryDate)),
+    );
+  }, [yearDataList, sentReminders, notificationDay]);
+
+  // Persist handled renewal state for every send path and every synced device.
+  // Wait until initial remote sync is complete to never overwrite cloud data on fresh devices!
+  useEffect(() => {
+    if (isYearDataRemoteEnabled && !isYearDataInitialSyncComplete) return;
+    const next = dismissHandledReminders(yearDataList, sentReminders);
+    if (next !== yearDataList) setYearDataList((current) => dismissHandledReminders(current, sentReminders));
+  }, [yearDataList, sentReminders, setYearDataList, isYearDataRemoteEnabled, isYearDataInitialSyncComplete]);
 
   // Trigger background automated reminders scanner and sender
   useAutoReminders(
-    settings.autoReminderEnabled ?? false,
+    isDesktopLayout && supportsOpenWA() && (effectiveSettings.autoReminderEnabled ?? false),
     expiringNotifications,
     sentReminders,
     setSentReminders,
-    settings
+    effectiveSettings,
   );
 
   const isCloudSyncEnabled = isYearDataRemoteEnabled || isSentRemindersRemoteEnabled;
@@ -619,12 +774,7 @@ const App: React.FC = () => {
       statuses.push(sentRemindersSyncStatus);
     }
     return statuses;
-  }, [
-    isSentRemindersRemoteEnabled,
-    isYearDataRemoteEnabled,
-    sentRemindersSyncStatus,
-    yearDataSyncStatus,
-  ]);
+  }, [isSentRemindersRemoteEnabled, isYearDataRemoteEnabled, sentRemindersSyncStatus, yearDataSyncStatus]);
   const overallSyncStatus = pickDominantStatus(activeSyncStatuses);
 
   const overallSyncLabel = useMemo(() => getSyncLabel(overallSyncStatus), [overallSyncStatus]);
@@ -641,15 +791,17 @@ const App: React.FC = () => {
     if (!candidates.length) {
       return null;
     }
-    return candidates.reduce((latest, current) => (
-      current.getTime() > latest.getTime() ? current : latest
-    ));
-  }, [
-    isSentRemindersRemoteEnabled,
-    isYearDataRemoteEnabled,
-    sentRemindersLastSyncedAt,
-    yearDataLastSyncedAt,
-  ]);
+    return candidates.reduce((latest, current) => (current.getTime() > latest.getTime() ? current : latest));
+  }, [isSentRemindersRemoteEnabled, isYearDataRemoteEnabled, sentRemindersLastSyncedAt, yearDataLastSyncedAt]);
+
+  const [cloudStorageMode, setCloudStorageMode] = useState<CloudStorageMode>(() => getCloudStorageMode());
+  useEffect(() => onCloudStorageModeChange(setCloudStorageMode), []);
+
+  const cloudMetrics = useMemo(() => {
+    const recordsCount = yearDataList.reduce((sum, y) => sum + (y.records?.length || 0), 0);
+    const approxBytes = estimateYearDataCloudBytes(yearDataList);
+    return { recordsCount, approxBytes };
+  }, [yearDataList]);
 
   // Attempt automatic shared-account sign-in once when remote sync is available.
   const autoSignInTriedRef = useRef(false);
@@ -692,8 +844,6 @@ const App: React.FC = () => {
     }
   }, [yearDataSyncError]);
 
-
-
   // Compute visible notifications count using same rules as NotificationPage
   const visibleNotificationsCount = useMemo(() => {
     const getStatusFromDays = (daysUntilExpiry: number) => {
@@ -718,9 +868,10 @@ const App: React.FC = () => {
 
     let count = 0;
     for (const notification of expiringNotifications) {
-      const status = notification.type === 'pending'
-        ? resolvePendingStatus(notification)
-        : getStatusFromDays(notification.daysUntilExpiry);
+      const status =
+        notification.type === 'pending'
+          ? resolvePendingStatus(notification)
+          : getStatusFromDays(notification.daysUntilExpiry);
       if (status) count++;
     }
     return count;
@@ -734,9 +885,7 @@ const App: React.FC = () => {
       return;
     }
 
-    const hasActiveYear = settings.activeYear
-      ? yearDataList.some(year => year.year === settings.activeYear)
-      : false;
+    const hasActiveYear = settings.activeYear ? yearDataList.some((year) => year.year === settings.activeYear) : false;
 
     if (!hasActiveYear) {
       const fallbackYear = yearDataList[0]?.year ?? '';
@@ -761,45 +910,64 @@ const App: React.FC = () => {
     window.history.pushState(null, '', window.location.href);
   }, []);
 
-  const handleBackButton = useCallback((event?: Event) => {
-    event?.preventDefault?.();
-    event?.stopPropagation?.();
+  const handleBackButton = useCallback(
+    (event?: Event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
 
-    if (closeTopIosDialog()) {
+      if (closeTopIosDialog()) {
+        reinforceHistoryEntry();
+        return;
+      }
+
+      if (window.matchMedia('(max-width: 1023px)').matches && document.querySelector('.anchored-popover,.calendar-backdrop,.m-calendar-dialog')) {
+        reinforceHistoryEntry();
+        return;
+      }
+      if (window.matchMedia('(max-width: 1023px)').matches && document.querySelector('[data-mobile-overlay="true"]')) {
+        window.dispatchEvent(new Event('mobile-dismiss-overlay', { cancelable: true }));
+        reinforceHistoryEntry();
+        return;
+      }
+
+      if (appMode === 'record' && clientRecordPageRef.current && clientRecordPageRef.current.handleBackPress()) {
+        reinforceHistoryEntry();
+        return;
+      }
+
+      if (activeTab === 'notifications' && isNotificationDetailOpen) {
+        setNotificationDetailCloseSignal((signal) => signal + 1);
+        setIsNotificationDetailOpen(false);
+        reinforceHistoryEntry();
+        return;
+      }
+
+      if (isLiveTourOpen) {
+        handleCloseLiveTour();
+      } else if (showTutorial) {
+        setShowTutorial(false);
+      } else if (showExitConfirm) {
+        setShowExitConfirm(false);
+      } else if (activeTab === 'settings' || activeTab === 'notifications') {
+        setActiveTab(lastMainTab);
+      } else {
+        setShowExitConfirm(true);
+      }
+
       reinforceHistoryEntry();
-      return;
-    }
-
-    if (
-      appMode === 'record' &&
-      clientRecordPageRef.current &&
-      clientRecordPageRef.current.handleBackPress()
-    ) {
-      reinforceHistoryEntry();
-      return;
-    }
-
-    if (activeTab === 'notifications' && isNotificationDetailOpen) {
-      setNotificationDetailCloseSignal(signal => signal + 1);
-      setIsNotificationDetailOpen(false);
-      reinforceHistoryEntry();
-      return;
-    }
-
-    if (isLiveTourOpen) {
-      handleCloseLiveTour();
-    } else if (showTutorial) {
-      setShowTutorial(false);
-    } else if (showExitConfirm) {
-      setShowExitConfirm(false);
-    } else if (activeTab === 'settings' || activeTab === 'notifications') {
-      setActiveTab(lastMainTab);
-    } else {
-      setShowExitConfirm(true);
-    }
-
-    reinforceHistoryEntry();
-  }, [activeTab, appMode, handleCloseLiveTour, isLiveTourOpen, isNotificationDetailOpen, lastMainTab, reinforceHistoryEntry, showExitConfirm, showTutorial]);
+    },
+    [
+      activeTab,
+      appMode,
+      handleCloseLiveTour,
+      isLiveTourOpen,
+      isNotificationDetailOpen,
+      lastMainTab,
+      reinforceHistoryEntry,
+      showExitConfirm,
+      showTutorial,
+    ],
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -823,7 +991,7 @@ const App: React.FC = () => {
     let capacitorHandle: PluginListenerHandle | undefined;
     if (CapacitorApp && typeof CapacitorApp.addListener === 'function') {
       CapacitorApp.addListener('backButton', () => handleBackButton())
-        .then(listener => {
+        .then((listener) => {
           capacitorHandle = listener;
         })
         .catch(() => {
@@ -873,7 +1041,7 @@ const App: React.FC = () => {
         activeTextInputsRef.current = 0;
         setIsTextInputFocused(false);
       }
-      setKeyboardState(prev => {
+      setKeyboardState((prev) => {
         if (visible) {
           const nextHeight = height > 0 ? height : prev.height;
           if (prev.isVisible && prev.height === nextHeight) {
@@ -882,7 +1050,7 @@ const App: React.FC = () => {
           if (typeof window !== 'undefined') {
             const estimatedViewport = Math.max(0, Math.round(window.innerHeight - nextHeight));
             if (estimatedViewport > 0) {
-              setViewportHeight(prevHeight =>
+              setViewportHeight((prevHeight) =>
                 Math.abs(prevHeight - estimatedViewport) > 1 ? estimatedViewport : prevHeight,
               );
             }
@@ -893,10 +1061,10 @@ const App: React.FC = () => {
           if (typeof window !== 'undefined') {
             const estimatedViewport = Math.round(window.innerHeight);
             if (estimatedViewport > 0) {
-              setViewportHeight(prevHeight =>
+              setViewportHeight((prevHeight) =>
                 Math.abs(prevHeight - estimatedViewport) > 1 ? estimatedViewport : prevHeight,
               );
-              setViewportBaseline(prevBaseline =>
+              setViewportBaseline((prevBaseline) =>
                 Math.abs(prevBaseline - estimatedViewport) > 1 ? estimatedViewport : prevBaseline,
               );
             }
@@ -906,10 +1074,10 @@ const App: React.FC = () => {
         if (typeof window !== 'undefined') {
           const estimatedViewport = Math.round(window.innerHeight);
           if (estimatedViewport > 0) {
-            setViewportHeight(prevHeight =>
+            setViewportHeight((prevHeight) =>
               Math.abs(prevHeight - estimatedViewport) > 1 ? estimatedViewport : prevHeight,
             );
-            setViewportBaseline(prevBaseline =>
+            setViewportBaseline((prevBaseline) =>
               Math.abs(prevBaseline - estimatedViewport) > 1 ? estimatedViewport : prevBaseline,
             );
           }
@@ -922,35 +1090,37 @@ const App: React.FC = () => {
       if (!visualViewport) {
         return;
       }
-        const rawDiff = window.innerHeight - visualViewport.height - visualViewport.offsetTop;
-        const nextViewportHeight = Math.round(visualViewport.height + visualViewport.offsetTop);
-        const baseline = viewportBaselineRef.current > 0 ? viewportBaselineRef.current : nextViewportHeight;
-        const heightDelta = baseline > 0 ? Math.max(0, baseline - nextViewportHeight) : 0;
-        const visible = rawDiff > 50 || heightDelta > 28;
-        const effectiveHeight = visible ? (rawDiff > 0 ? rawDiff : heightDelta) : 0;
+      const rawDiff = window.innerHeight - visualViewport.height - visualViewport.offsetTop;
+      const nextViewportHeight = Math.round(visualViewport.height + visualViewport.offsetTop);
+      const baseline = viewportBaselineRef.current > 0 ? viewportBaselineRef.current : nextViewportHeight;
+      const heightDelta = baseline > 0 ? Math.max(0, baseline - nextViewportHeight) : 0;
+      const visible = rawDiff > 50 || heightDelta > 28;
+      const effectiveHeight = visible ? (rawDiff > 0 ? rawDiff : heightDelta) : 0;
 
-        if (!disposed && nextViewportHeight > 0) {
-          setViewportHeight(prevHeight =>
-            Math.abs(prevHeight - nextViewportHeight) > 1 ? nextViewportHeight : prevHeight,
+      if (!disposed && nextViewportHeight > 0) {
+        setViewportHeight((prevHeight) =>
+          Math.abs(prevHeight - nextViewportHeight) > 16 ? nextViewportHeight : prevHeight,
+        );
+        if (!visible) {
+          setViewportBaseline((prevBaseline) =>
+            Math.abs(prevBaseline - nextViewportHeight) > 16 ? nextViewportHeight : prevBaseline,
           );
-          if (!visible) {
-            setViewportBaseline(prevBaseline =>
-              Math.abs(prevBaseline - nextViewportHeight) > 1 ? nextViewportHeight : prevBaseline,
-            );
-          }
         }
+      }
 
-        if (rafId !== null) {
-          cancelAnimationFrame(rafId);
-        }
-        rafId = window.requestAnimationFrame(() => setVisibility(visible, visible ? effectiveHeight : 0));
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+      rafId = window.requestAnimationFrame(() => {
+        // MobileKeyboard.tsx handles --toolbar-kb-offset; this only drives React state
+        setVisibility(visible, visible ? effectiveHeight : 0);
+      });
     };
 
     if (typeof window !== 'undefined' && 'visualViewport' in window) {
       visualViewport = window.visualViewport;
       if (visualViewport) {
         visualViewport.addEventListener('resize', handleViewportChange);
-        visualViewport.addEventListener('scroll', handleViewportChange);
         handleViewportChange();
       }
     }
@@ -959,7 +1129,6 @@ const App: React.FC = () => {
       disposed = true;
       if (visualViewport) {
         visualViewport.removeEventListener('resize', handleViewportChange);
-        visualViewport.removeEventListener('scroll', handleViewportChange);
       }
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
@@ -975,12 +1144,8 @@ const App: React.FC = () => {
     const handleResize = () => {
       const next = Math.round(window.innerHeight);
       if (next > 0) {
-        setViewportBaseline(prevBaseline =>
-          Math.abs(prevBaseline - next) > 1 ? next : prevBaseline,
-        );
-        setViewportHeight(prevHeight =>
-          Math.abs(prevHeight - next) > 1 ? next : prevHeight,
-        );
+        setViewportBaseline((prevBaseline) => (Math.abs(prevBaseline - next) > 1 ? next : prevBaseline));
+        setViewportHeight((prevHeight) => (Math.abs(prevHeight - next) > 1 ? next : prevHeight));
       }
     };
 
@@ -990,13 +1155,12 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (activeTab === 'settings' || activeTab === 'notifications') {
-      setIsMobileMenuOpen(false);
     }
   }, [activeTab]);
 
   const handleTabChange = async (tab: RecordType) => {
     if (tab !== activeTab) {
-      await Haptics.impact();
+      void Haptics.impact().catch(() => {});
       setLastMainTab(tab);
       // store per-mode last tab
       if (appMode === 'instant') {
@@ -1008,22 +1172,22 @@ const App: React.FC = () => {
     }
   };
 
-  const handleMobileMenuToggle = useCallback(() => {
-    void Haptics.impact();
-    setIsMobileMenuOpen(prev => !prev);
-  }, []);
 
-  const handleMobileDesktopNavigate = useCallback((view: DesktopView) => {
-    void Haptics.impact();
-    setDesktopView(view);
-    setIsMobileMenuOpen(false);
-    setActiveTab(current => {
-      if (current === 'settings' || current === 'notifications') {
-        return lastMainTab;
-      }
-      return current;
-    });
-  }, [lastMainTab]);
+
+  const handleMobileDesktopNavigate = useCallback(
+    (view: DesktopView) => {
+      if (view === 'openwa' && !supportsOpenWA()) return;
+      void Haptics.impact();
+      setDesktopView(view);
+      setActiveTab((current) => {
+        if (current === 'settings' || current === 'notifications') {
+          return lastMainTab;
+        }
+        return current;
+      });
+    },
+    [lastMainTab],
+  );
 
   const handleSettingsBack = useCallback(() => {
     void Haptics.impact();
@@ -1033,7 +1197,11 @@ const App: React.FC = () => {
   const handleExitConfirm = useCallback(() => {
     // Close the confirmation dialog immediately for web/iOS UX
     setShowExitConfirm(false);
-    try { closeTopIosDialog?.(); } catch (err) { /* ignore */ }
+    try {
+      closeTopIosDialog?.();
+    } catch (err) {
+      /* ignore */
+    }
 
     // If Capacitor App exit API is available, call it. This covers Android native builds
     // and some webview hosts that provide the App plugin. Try to call directly rather
@@ -1049,11 +1217,18 @@ const App: React.FC = () => {
 
     // Fallback: try platform detection and call exit if running on Android
     try {
-      const platform = (typeof Capacitor !== 'undefined' && typeof Capacitor.getPlatform === 'function')
-        ? Capacitor.getPlatform()
-        : (typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent) ? 'android' : 'web');
+      const platform =
+        typeof Capacitor !== 'undefined' && typeof Capacitor.getPlatform === 'function'
+          ? Capacitor.getPlatform()
+          : typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)
+            ? 'android'
+            : 'web';
       if (platform === 'android') {
-        try { CapacitorApp.exitApp(); } catch (e) { /* ignore */ }
+        try {
+          CapacitorApp.exitApp();
+        } catch (e) {
+          /* ignore */
+        }
       }
     } catch (e) {
       // nothing more to do
@@ -1061,8 +1236,7 @@ const App: React.FC = () => {
   }, [setShowExitConfirm]);
 
   const handleSettingsClick = async () => {
-    await Haptics.impact();
-    setIsMobileMenuOpen(false);
+    void Haptics.impact().catch(() => {});
     if (activeTab === 'settings') {
       setActiveTab(lastMainTab);
       return;
@@ -1076,8 +1250,7 @@ const App: React.FC = () => {
   };
 
   const handleNotificationClick = async () => {
-    await Haptics.impact();
-    setIsMobileMenuOpen(false);
+    void Haptics.impact().catch(() => {});
     if (activeTab === 'notifications') {
       setActiveTab(lastMainTab);
       return;
@@ -1091,7 +1264,7 @@ const App: React.FC = () => {
   };
 
   const handleModeChange = async (mode: AppMode) => {
-    await Haptics.impact();
+    void Haptics.impact().catch(() => {});
     setAppMode(mode);
     // restore the last tab the user had in the target mode
     if (mode === 'instant') {
@@ -1106,14 +1279,21 @@ const App: React.FC = () => {
   };
 
   const handleStartLiveTour = useCallback(() => {
+    tourOrigin.current = {
+      view: desktopView,
+      mode: appMode,
+      tab: activeTab,
+      mainTab: lastMainTab,
+      recordTab: lastRecordTab,
+      instantTab: lastInstantTab,
+    };
     setShowTutorial(false);
     closeOverlaysForLiveTour();
     if (desktopView !== 'record' && desktopView !== 'instant') {
       setDesktopView('record');
     }
-    if (appMode !== 'record') {
-      void handleModeChange('record');
-    }
+    setAppMode('record');
+    setActiveTab(lastRecordTab);
     const initialStepId = liveTourSteps[0]?.id ?? null;
     setLiveTourStepId(initialStepId);
     const open = () => setIsLiveTourOpen(true);
@@ -1122,14 +1302,23 @@ const App: React.FC = () => {
     } else {
       open();
     }
-  }, [appMode, closeOverlaysForLiveTour, desktopView, handleModeChange, liveTourSteps]);
+  }, [
+    appMode,
+    activeTab,
+    lastMainTab,
+    lastRecordTab,
+    lastInstantTab,
+    closeOverlaysForLiveTour,
+    desktopView,
+    liveTourSteps,
+  ]);
 
   // Show live tour on first launch instead of legacy tutorial modal
   useEffect(() => {
     if (!settings.showTutorial) {
       return;
     }
-    setSettings(prev => ({ ...prev, showTutorial: false }));
+    setSettings((prev) => ({ ...prev, showTutorial: false }));
     handleStartLiveTour();
   }, [settings.showTutorial, setSettings, handleStartLiveTour]);
 
@@ -1139,24 +1328,40 @@ const App: React.FC = () => {
 
   const handleRecordModeTabChange = useCallback(
     (tab: RecordType) => {
-      setActiveTab(current => (current === tab ? current : tab));
+      setActiveTab((current) => (current === 'settings' || current === 'notifications' ? current : tab));
       setLastRecordTab(tab);
       setLastMainTab(tab);
     },
-    [setActiveTab, setLastRecordTab, setLastMainTab]
+    [setActiveTab, setLastRecordTab, setLastMainTab],
   );
 
   const handleInstantModeTabChange = useCallback(
     (tab: RecordType) => {
-      setActiveTab(current => (current === tab ? current : tab));
+      setActiveTab((current) => (current === 'settings' || current === 'notifications' ? current : tab));
       setLastInstantTab(tab);
       setLastMainTab(tab);
     },
-    [setActiveTab, setLastInstantTab, setLastMainTab]
+    [setActiveTab, setLastInstantTab, setLastMainTab],
   );
 
   useEffect(() => {
     if (!isLiveTourOpen || !liveTourStepId) {
+      return;
+    }
+
+    const tourPage = liveTourSteps.find((step) => step.id === liveTourStepId)?.page;
+    if (tourPage) {
+      if (tourPage === 'settings' || tourPage === 'notifications') {
+        openOverlayTab(tourPage);
+      } else {
+        closeOverlaysForLiveTour();
+        setDesktopView(tourPage);
+        if (tourPage === 'record' || tourPage === 'instant') {
+          setAppMode(tourPage);
+          setActiveTab('insurance');
+          setLastMainTab('insurance');
+        }
+      }
       return;
     }
 
@@ -1167,8 +1372,6 @@ const App: React.FC = () => {
       }
       return;
     }
-
-
 
     if (NOTIFICATION_TOUR_TARGET_IDS.has(liveTourStepId)) {
       openOverlayTab('notifications');
@@ -1189,14 +1392,23 @@ const App: React.FC = () => {
         void handleModeChange('record');
       }
     }
-  }, [appMode, closeOverlaysForLiveTour, desktopView, handleModeChange, isLiveTourOpen, liveTourStepId, openOverlayTab]);
+  }, [
+    appMode,
+    closeOverlaysForLiveTour,
+    desktopView,
+    handleModeChange,
+    isLiveTourOpen,
+    liveTourStepId,
+    liveTourSteps,
+    openOverlayTab,
+  ]);
 
   useEffect(() => {
     if (!isLiveTourOpen || typeof window === 'undefined') {
       return undefined;
     }
     const handle = window.requestAnimationFrame(() => {
-      setLiveTourRefreshKey(prev => prev + 1);
+      setLiveTourRefreshKey((prev) => prev + 1);
     });
     return () => window.cancelAnimationFrame(handle);
   }, [activeTab, appMode, desktopView, isLiveTourOpen, liveTourStepId]);
@@ -1206,29 +1418,18 @@ const App: React.FC = () => {
 
   const showDesktopEnhancements = isDesktopLayout;
   const showDesktopSidebar = showDesktopEnhancements && (desktopView === 'record' || desktopView === 'instant');
-  const isWorkspaceTourStepActive = isLiveTourOpen && liveTourStepId !== null && WORKSPACE_TOUR_TARGET_IDS.has(liveTourStepId);
+  const isWorkspaceTourStepActive =
+    isLiveTourOpen && liveTourStepId !== null && WORKSPACE_TOUR_TARGET_IDS.has(liveTourStepId);
   const shouldHighlightClientRecordShell = showDesktopSidebar && appMode === 'record' && isWorkspaceTourStepActive;
 
-  const desktopSidebarOffset = showDesktopSidebar ? desktopSidebarWidth : 0;
-  const mainInsetClass = desktopView === 'openwa' ? 'px-0' : (showDesktopSidebar ? 'lg:pr-8' : 'lg:px-8');
-  const mainInsetStyle = useMemo(() => ({
-    paddingTop: desktopView === 'openwa' ? '64px' : 'calc(env(safe-area-inset-top, 0px) + 64px)',
-    ...(showDesktopSidebar ? { paddingLeft: 'var(--desktop-sidebar-offset, 0px)' } : {}),
-  }), [showDesktopSidebar, desktopView]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') {
-      return undefined;
-    }
-    const root = document.documentElement;
-    const nextValue = showDesktopSidebar ? `${desktopSidebarOffset}px` : '0px';
-    root.style.setProperty('--desktop-sidebar-offset', nextValue);
-    return () => {
-      if (!showDesktopSidebar) {
-        root.style.setProperty('--desktop-sidebar-offset', '0px');
-      }
-    };
-  }, [desktopSidebarOffset, showDesktopSidebar]);
+  const mainInsetClass = desktopView === 'openwa' ? 'px-0' : showDesktopSidebar ? 'lg:pr-8' : 'lg:px-8';
+  const mainInsetStyle = useMemo(
+    () => ({
+      paddingTop: desktopView === 'openwa' ? '64px' : 'calc(env(safe-area-inset-top, 0px) + 64px)',
+      ...(showDesktopSidebar ? { paddingLeft: desktopSidebarWidth } : {}),
+    }),
+    [showDesktopSidebar, desktopView, desktopSidebarWidth],
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -1236,41 +1437,91 @@ const App: React.FC = () => {
     }
 
     const handleKeyboardShortcuts = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey)) {
+      if (event.defaultPrevented || event.repeat || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      const navigationKey = /^Digit[1-5]$/.test(event.code) ? event.code.slice(-1) : key;
+      const modifier = event.ctrlKey || event.metaKey;
+      const target = event.target as HTMLElement | null;
+      const isTextFieldTarget = Boolean(
+        target &&
+        (target.isContentEditable || ['input', 'textarea', 'select'].includes(target.tagName?.toLowerCase() ?? '')),
+      );
+
+      const overlaysActive =
+        showTutorial || showExitConfirm || isLiveTourOpen || Boolean(document.querySelector('[aria-modal="true"]'));
+      const blockRecordShortcuts = overlaysActive || isSettingsOpen || isNotificationsOpen || desktopView !== 'record';
+      const openRecords = () => {
+        setAppMode('record');
+        setActiveTab(lastRecordTab);
+        setLastMainTab(lastRecordTab);
+        setDesktopView('record');
+      };
+
+      if (key === 'f1') {
+        event.preventDefault();
+        if (!overlaysActive) setShowTutorial(true);
+        return;
+      }
+      if (overlaysActive) {
+        if (modifier && ['n', 'f', 'k', 'b'].includes(key)) event.preventDefault();
+        return;
+      }
+      if (event.altKey && !modifier && /^[1-5]$/.test(navigationKey) && !isTextFieldTarget) {
+        event.preventDefault();
+        if (event.shiftKey) {
+          const category = (['insurance', 'puc', 'fitness', 'registration', 'pending'] as RecordType[])[
+            Number(navigationKey) - 1
+          ];
+          openRecords();
+          setActiveTab(category);
+          setLastRecordTab(category);
+          setLastMainTab(category);
+        } else {
+          setActiveTab(lastMainTab);
+          const view = (['dashboard', 'record', 'instant', 'pending', 'openwa'] as const)[Number(navigationKey) - 1];
+          if (view === 'openwa' && !supportsOpenWA()) return;
+          if (view === 'record' || view === 'instant') void handleModeChange(view);
+          else setDesktopView(view);
+        }
+        return;
+      }
+      if (!modifier) return;
+      if (key === ',' && !event.altKey) {
+        event.preventDefault();
+        void handleSettingsClick();
+        return;
+      }
+      if (key === 'b' && !event.altKey && !isTextFieldTarget && showDesktopSidebar) {
+        event.preventDefault();
+        setDesktopSidebarWidth((width) => (width === 64 ? 208 : 64));
         return;
       }
 
-      const key = event.key.toLowerCase();
-      const target = event.target as (HTMLElement | null);
-      const isTextFieldTarget = Boolean(
-        target &&
-          (target.getAttribute('contenteditable') === 'true' ||
-            ['input', 'textarea', 'select'].includes(target.tagName?.toLowerCase() ?? ''))
-      );
-
-      const overlaysActive = showTutorial || showExitConfirm || isLiveTourOpen;
-      const blockRecordShortcuts = overlaysActive || isSettingsOpen || isNotificationsOpen;
-
       if (key === 'n' && !event.altKey) {
         event.preventDefault();
+        if (desktopView !== 'record') {
+          openRecords();
+          setOpenNewRecordTrigger((prev) => prev + 1);
+          return;
+        }
         if (overlaysActive) {
           return;
         }
         if (appMode !== 'record') {
           void handleModeChange('record');
-          setOpenNewRecordTrigger(prev => prev + 1);
+          setOpenNewRecordTrigger((prev) => prev + 1);
           return;
         }
         if (isSettingsOpen || isNotificationsOpen) {
           setActiveTab(lastRecordTab);
-          setOpenNewRecordTrigger(prev => prev + 1);
+          setOpenNewRecordTrigger((prev) => prev + 1);
           return;
         }
         if (clientRecordPageRef.current) {
           clientRecordPageRef.current.openNewRecord();
           return;
         }
-        setOpenNewRecordTrigger(prev => prev + 1);
+        setOpenNewRecordTrigger((prev) => prev + 1);
         return;
       }
 
@@ -1283,33 +1534,39 @@ const App: React.FC = () => {
         return;
       }
 
-      if (key === 'f' && !event.shiftKey && !event.altKey) {
-        if (appMode !== 'record' || overlaysActive) {
-          return;
-        }
+      if ((key === 'f' || key === 'k') && !event.shiftKey && !event.altKey) {
         event.preventDefault();
-        if (isSettingsOpen || isNotificationsOpen) {
-          setActiveTab(lastRecordTab);
-        }
-        const focused = clientRecordPageRef.current?.focusSearch();
-        if (!focused && !isTextFieldTarget) {
-          target?.blur?.();
-        }
+        pendingSearchFocus.current = true;
+        openRecords();
+        if (clientRecordPageRef.current?.focusSearch()) pendingSearchFocus.current = false;
         return;
       }
     };
 
     window.addEventListener('keydown', handleKeyboardShortcuts);
     return () => window.removeEventListener('keydown', handleKeyboardShortcuts);
-  }, [appMode, handleModeChange, isNotificationsOpen, isSettingsOpen, lastRecordTab, showExitConfirm, showTutorial]);
+  }, [
+    appMode,
+    desktopView,
+    handleModeChange,
+    handleSettingsClick,
+    isNotificationsOpen,
+    isSettingsOpen,
+    lastRecordTab,
+    lastMainTab,
+    showExitConfirm,
+    showTutorial,
+    isLiveTourOpen,
+    showDesktopSidebar,
+  ]);
   const baseTab = (isSettingsOpen || isNotificationsOpen ? lastMainTab : activeTab) as RecordType;
   const computedViewportHeight = viewportHeight > 0 ? viewportHeight : undefined;
-  const viewportKeyboardGap = computedViewportHeight && viewportBaseline > 0
-    ? Math.max(0, viewportBaseline - computedViewportHeight)
-    : 0;
+  const viewportKeyboardGap =
+    computedViewportHeight && viewportBaseline > 0 ? Math.max(0, viewportBaseline - computedViewportHeight) : 0;
   const KEYBOARD_GAP_THRESHOLD = 28;
-  const fallbackKeyboardActive = viewportKeyboardGap > KEYBOARD_GAP_THRESHOLD && (isKeyboardVisible || isTextInputFocused);
-  const keyboardActive = isKeyboardVisible || isTextInputFocused || fallbackKeyboardActive;
+  const fallbackKeyboardActive =
+    viewportKeyboardGap > KEYBOARD_GAP_THRESHOLD && (isKeyboardVisible || isTextInputFocused);
+  const keyboardActive = isKeyboardVisible || fallbackKeyboardActive;
   const fallbackKeyboardHeight = fallbackKeyboardActive ? Math.max(viewportKeyboardGap, 1) : 0;
   const effectiveKeyboardHeight = keyboardActive
     ? keyboardHeight > 0
@@ -1319,164 +1576,7 @@ const App: React.FC = () => {
         : 1
     : 0;
   // Keep navbar visible for overlays; only hide when keyboard is on-screen
-  const bottomNavShouldHide = keyboardActive;
   const bottomNavTemporarilyDisabled = isSettingsOpen || isNotificationsOpen || keyboardActive || isLiveTourOpen;
-
-  // Always render navbar (except during boot)
-  const navShouldRender = !isBooting;
-  const dynamicRootHeight = keyboardActive && computedViewportHeight
-    ? `${computedViewportHeight}px`
-    : undefined;
-
-  const [swipeDirection, setSwipeDirection] = useState<'left' | 'right' | null>(null);
-  const workspaceRef = useRef<HTMLDivElement | null>(null);
-  const ignoreSwipeStartRef = useRef(false);
-
-  const mobileMenuSwipeHandlers = useSwipeable({
-    onSwipedLeft: () => setIsMobileMenuOpen(false),
-    onSwipedRight: () => setIsMobileMenuOpen(false),
-    preventScrollOnSwipe: true,
-    trackMouse: false,
-    delta: 35,
-  });
-
-  // Workspace swipe handlers: allow horizontal swipes on the workspace to switch
-  // between `instant` and `record` modes on mobile devices.
-  const workspaceSwipeHandlers = useSwipeable({
-    onSwipeStart: (data: any, event?: Event) => {
-      void data?.dir;
-      try {
-        const targetEl = (event?.target as Element | null) ?? null;
-        if (targetEl && typeof targetEl.closest === 'function') {
-          const skip = targetEl.closest('[data-ignore-top-swipe="true"]');
-          if (skip) {
-            ignoreSwipeStartRef.current = true;
-            return;
-          }
-        }
-      } catch (e) {
-        // ignore
-      }
-      ignoreSwipeStartRef.current = false;
-    },
-    onSwiping: (data: any, event?: Event) => {
-      void data?.dir; void event?.type;
-      if (ignoreSwipeStartRef.current) return;
-      // no-op; presence prevents react-swipeable from preemptively handling
-    },
-    onSwipedLeft: (data: any, event?: Event) => {
-      void data?.dir; void event?.type;
-      if (ignoreSwipeStartRef.current) return;
-      setSwipeDirection('left');
-      if (appMode === 'instant') {
-        void handleModeChange('record');
-      }
-    },
-    onSwipedRight: (data: any, event?: Event) => {
-      void data?.dir; void event?.type;
-      if (ignoreSwipeStartRef.current) return;
-      setSwipeDirection('right');
-      if (appMode === 'record') {
-        void handleModeChange('instant');
-      }
-    },
-    preventScrollOnSwipe: true,
-    trackTouch: true,
-    trackMouse: false,
-    delta: 35,
-  });
-
-  // Raw touch listener (capture) to detect horizontal swipes before child handlers
-  // This ensures a workspace-wide swipe can switch modes even if inner components
-  // handle their own swipe gestures for paging.
-  useEffect(() => {
-    const el = workspaceRef.current;
-    if (!el) return;
-
-    const touchStartXRef = { current: null as number | null };
-    const touchStartYRef = { current: null as number | null };
-
-    const onTouchStart = (ev: TouchEvent) => {
-      const t = ev.touches && ev.touches[0];
-      if (!t) return;
-      // If the touch starts inside an element that opts-out of top-level
-      // mode-swipes (e.g. the instant message page's paging area), ignore
-      // the capture-phase handler so inner components can handle paging.
-      try {
-        const targetEl = ev.target as Element | null;
-        if (targetEl && typeof targetEl.closest === 'function') {
-          const skip = targetEl.closest('[data-ignore-top-swipe="true"]');
-          if (skip) {
-            ignoreSwipeStartRef.current = true;
-            touchStartXRef.current = null;
-            touchStartYRef.current = null;
-            return;
-          }
-        }
-      } catch (e) {
-        // ignore DOM access issues and fall back to normal behavior
-      }
-
-      ignoreSwipeStartRef.current = false;
-      touchStartXRef.current = t.clientX;
-      touchStartYRef.current = t.clientY;
-    };
-
-    const onTouchEnd = (ev: TouchEvent) => {
-      // If this touch sequence was marked as ignored, clear and return
-      if (ignoreSwipeStartRef.current) {
-        ignoreSwipeStartRef.current = false;
-        touchStartXRef.current = null;
-        touchStartYRef.current = null;
-        return;
-      }
-
-      const startX = touchStartXRef.current;
-      const startY = touchStartYRef.current;
-      touchStartXRef.current = null;
-      touchStartYRef.current = null;
-      if (startX == null || startY == null) return;
-      const t = ev.changedTouches && ev.changedTouches[0];
-      if (!t) return;
-      const dx = t.clientX - startX;
-      const dy = t.clientY - startY;
-      const absDx = Math.abs(dx);
-      const absDy = Math.abs(dy);
-      const SWIPE_THRESHOLD = 50;
-      const VERTICAL_LIMIT = 40;
-      if (absDx > SWIPE_THRESHOLD && absDy < VERTICAL_LIMIT) {
-        if (dx < 0 && appMode === 'instant') {
-          setSwipeDirection('left');
-          void handleModeChange('record');
-          ev.preventDefault();
-          ev.stopPropagation();
-        } else if (dx > 0 && appMode === 'record') {
-          setSwipeDirection('right');
-          void handleModeChange('instant');
-          ev.preventDefault();
-          ev.stopPropagation();
-        }
-      }
-    };
-
-    el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
-    el.addEventListener('touchend', onTouchEnd, { passive: false, capture: true });
-
-    return () => {
-      el.removeEventListener('touchstart', onTouchStart, true as any);
-      el.removeEventListener('touchend', onTouchEnd, true as any);
-    };
-  }, [appMode, handleModeChange]);
-
-  // Merge swipe handlers with ref to avoid duplicate `ref` prop when spreading handlers.
-  // Only attach the parent workspace swipe handlers when in `instant` mode so
-  // that `ClientRecordPage` can fully handle its own horizontal paging.
-  const mergedWorkspaceHandlers = useMemo(() => {
-    if (appMode === 'instant') {
-      return { ...(workspaceSwipeHandlers as object), ref: workspaceRef };
-    }
-    return { ref: workspaceRef };
-  }, [workspaceSwipeHandlers, appMode]);
 
   useEffect(() => {
     if (!isNotificationsOpen) {
@@ -1536,495 +1636,350 @@ const App: React.FC = () => {
     refreshYearDataFromRemote,
   ]);
 
-
-
   return (
     <>
-  <AppLoader isVisible={isBooting} message="Just a moment..." />
+      <AppLoader isVisible={isDesktopLayout && isBooting} message="Opening workspace…" />
+      {!isDesktopLayout && <><MobileLoader visible={isBooting} /><MobileKeyboard onFocusChange={setIsTextInputFocused} />{!isBooting && <MobileNotifications years={yearDataList} sent={sentReminders} onOpen={handleNotificationClick} />}</>}
       <motion.div
-        className={`relative flex h-screen flex-col bg-ios-gray-50 text-[15px] font-sf dark:bg-[#08080b] ${
+        className={`desktop-app relative flex h-full min-h-0 flex-col bg-ios-gray-50 text-[15px] font-sf dark:bg-[#08080b] ${
           isBooting ? 'pointer-events-none' : ''
         }`}
         aria-hidden={isBooting}
+        data-keyboard={keyboardActive}
+        data-mobile-page={
+          !isDesktopLayout
+            ? isSettingsOpen
+              ? 'settings'
+              : isNotificationsOpen
+              ? 'notifications'
+              : desktopView
+            : undefined
+        }
+        data-mobile-categories={!isDesktopLayout && !isSettingsOpen && !isNotificationsOpen && (desktopView === 'record' || desktopView === 'instant')}
         initial="hidden"
         animate={hasBooted ? 'visible' : 'hidden'}
         variants={landingVariants}
         transition={landingTransition}
         style={{
-          willChange: 'opacity, transform',
-          minHeight: dynamicRootHeight ?? '100dvh',
-          height: dynamicRootHeight,
+          minHeight: '100dvh',
         }}
       >
-      <AppHeader
-        onNotificationClick={handleNotificationClick}
-        onSettingsClick={handleSettingsClick}
-        onMobileMenuToggle={handleMobileMenuToggle}
-        activeTab={activeTab}
-        visibleNotificationsCount={visibleNotificationsCount}
-        cloudSyncStatusLabel={overallSyncLabel}
-        cloudSyncStatusClassName={overallSyncClassName}
-        cloudSyncStatus={overallSyncStatus}
-        isCloudSyncEnabled={isCloudSyncEnabled}
-        isNotificationDetailOpen={isNotificationDetailOpen}
-        desktopView={desktopView}
-        onDesktopViewChange={(view) => {
-          setDesktopView(view);
-          if (view === 'record') {
-            setAppMode('record');
-            setActiveTab(lastRecordTab);
-            setLastMainTab(lastRecordTab);
-          } else if (view === 'instant') {
-            setAppMode('instant');
-            setActiveTab(lastInstantTab);
-            setLastMainTab(lastInstantTab);
-          }
-        }}
-        isMobileMenuOpen={isMobileMenuOpen}
-      />
+        {isDesktopLayout ? <AppHeader
+          activeBranch={activeBranch}
+          showOpenWA={supportsOpenWA()}
+          onNotificationClick={handleNotificationClick}
+          onSettingsClick={handleSettingsClick}
+          activeTab={activeTab}
+          visibleNotificationsCount={visibleNotificationsCount}
+          cloudSyncStatusLabel={overallSyncLabel}
+          cloudSyncStatusClassName={overallSyncClassName}
+          cloudSyncStatus={overallSyncStatus}
+          isCloudSyncEnabled={isCloudSyncEnabled}
+          isNotificationDetailOpen={isNotificationDetailOpen}
+          desktopView={desktopView}
+          pendingCount={pendingCount}
+          onDesktopViewChange={(view) => {
+            setDesktopView(view);
+            if (view === 'record') {
+              setAppMode('record');
+              setActiveTab(lastRecordTab);
+              setLastMainTab(lastRecordTab);
+            } else if (view === 'instant') {
+              setAppMode('instant');
+              setActiveTab(lastInstantTab);
+              setLastMainTab(lastInstantTab);
+            }
+          }}
+        /> : <MobileHeader activeBranch={activeBranch} title={isSettingsOpen ? 'Settings' : isNotificationsOpen ? 'Notifications' : desktopView === 'pending' ? 'Pending policies' : desktopView === 'dashboard' ? 'Dashboard' : desktopView === 'instant' ? 'Messages' : 'Client records'} active={isSettingsOpen ? 'settings' : isNotificationsOpen ? 'notifications' : desktopView === 'openwa' ? 'dashboard' : desktopView} status={overallSyncLabel} count={visibleNotificationsCount} pendingCount={pendingCount} onNotifications={handleNotificationClick} onBack={undefined} onNavigate={page => { if (page === 'settings') { void handleSettingsClick(); return; } if (page === 'notifications') { void handleNotificationClick(); return; } handleMobileDesktopNavigate(page); if (page === 'record' || page === 'instant') void handleModeChange(page); }} />}
 
-      <AnimatePresence>
-        {isMobileMenuOpen && !isDesktopLayout && (
-          <motion.div
-            key="mobile-nav-menu"
-            className="fixed left-0 right-0 bottom-0 z-[45] lg:hidden"
-            style={{ top: 0 }}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <motion.div
-              className="absolute inset-0"
-              style={{
-                backdropFilter: mobileMenuBlurFilter,
-                WebkitBackdropFilter: mobileMenuBlurFilter,
-                backgroundColor: mobileMenuBackdropColor,
+        {/* Desktop Sidebar - only show on large screens when not in settings/notifications */}
+        {showDesktopSidebar && (
+          <Suspense fallback={<div className="absolute left-0 top-0 h-full w-72 bg-transparent" />}>
+            <DesktopSidebar
+              activeTab={baseTab}
+              onTabChange={handleTabChange}
+              appMode={appMode}
+              onAddRecord={() => {
+                setOpenNewRecordTrigger((prev) => prev + 1);
               }}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2, ease: iosEase }}
-              onClick={() => setIsMobileMenuOpen(false)}
+              onWidthChange={setDesktopSidebarWidth}
+              width={desktopSidebarWidth}
+              onResizingChange={setSidebarResizing}
             />
-            <motion.div
-              {...mobileMenuSwipeHandlers}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.3, ease: iosEase }}
-              className="absolute right-0 bottom-0 top-0 flex h-full w-[min(380px,80vw)] flex-col border-l border-black/10 bg-white shadow-2xl dark:border-white/10 dark:bg-black"
-              style={{ paddingTop: MOBILE_MENU_CONTENT_OFFSET, transform: mobileMenuTransform }}
-            >
-              <div className="px-5 pb-4" style={{ marginTop: MOBILE_MENU_BODY_OFFSET }}>
-                <p className="text-[13px] font-medium text-ios-gray-500 dark:text-white/60">
-                  Quick access
-                </p>
-                <div className="mt-4 space-y-3">
-                  {/* Dashboard Action */}
-                  <button
-                    type="button"
-                    onClick={() => handleMobileDesktopNavigate('dashboard')}
-                    className={`flex w-full items-center justify-between gap-3 rounded-[20px] border px-4 py-3 text-left transition-all duration-200 ${
-                      desktopView === 'dashboard'
-                        ? 'border-transparent bg-[#0A84FF] text-white'
-                        : 'border-black/8 bg-white text-ios-gray-900 hover:border-ios-blue/40 hover:bg-white dark:border-white/10 dark:bg-[#14141c] dark:text-white/85'
-                    }`}
-                  >
-                    <div className="flex flex-1 items-center gap-3">
-                      <span
-                        className={`flex h-11 w-11 items-center justify-center rounded-[18px] border text-[0] ${
-                          desktopView === 'dashboard'
-                            ? 'border-transparent bg-white/15 text-white'
-                            : 'border-black/10 bg-white text-ios-gray-500 dark:border-white/15 dark:bg-[#1b1b24]/80 dark:text-white/70'
-                        }`}
-                      >
-                        <LayoutDashboard className="h-5 w-5" />
-                      </span>
-                      <div className="flex flex-1 flex-col">
-                        <p className={`text-[16px] font-semibold tracking-tight ${desktopView === 'dashboard' ? 'text-white' : 'text-ios-gray-900 dark:text-white'}`}>
-                          Dashboard
-                        </p>
-                        <p className={`text-[13px] leading-tight ${desktopView === 'dashboard' ? 'text-white/80' : 'text-ios-gray-500 dark:text-white/60'}`}>
-                          Automation overview
-                        </p>
-                      </div>
-                    </div>
-                    <ChevronRight className={`h-5 w-5 ${desktopView === 'dashboard' ? 'text-white/80' : 'text-ios-gray-400 dark:text-white/50'}`} />
-                  </button>
-
-                  {/* Instant Workspace Action */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleMobileDesktopNavigate('instant');
-                      handleModeChange('instant');
-                    }}
-                    className={`flex w-full items-center justify-between gap-3 rounded-[20px] border px-4 py-3 text-left transition-all duration-200 ${
-                      desktopView === 'instant' && appMode === 'instant'
-                        ? 'border-transparent bg-[#0A84FF] text-white'
-                        : 'border-black/8 bg-white text-ios-gray-900 hover:border-ios-blue/40 hover:bg-white dark:border-white/10 dark:bg-[#14141c] dark:text-white/85'
-                    }`}
-                  >
-                    <div className="flex flex-1 items-center gap-3">
-                      <span
-                        className={`flex h-11 w-11 items-center justify-center rounded-[18px] border text-[0] ${
-                          desktopView === 'instant' && appMode === 'instant'
-                            ? 'border-transparent bg-white/15 text-white'
-                            : 'border-black/10 bg-white text-ios-gray-500 dark:border-white/15 dark:bg-[#1b1b24]/80 dark:text-white/70'
-                        }`}
-                      >
-                        <MessageCircle className="h-5 w-5" />
-                      </span>
-                      <div className="flex flex-1 flex-col">
-                        <p className={`text-[16px] font-semibold tracking-tight ${desktopView === 'instant' && appMode === 'instant' ? 'text-white' : 'text-ios-gray-900 dark:text-white'}`}>
-                          Instant Message
-                        </p>
-                        <p className={`text-[13px] leading-tight ${desktopView === 'instant' && appMode === 'instant' ? 'text-white/80' : 'text-ios-gray-500 dark:text-white/60'}`}>
-                          Quick whatsapp template
-                        </p>
-                      </div>
-                    </div>
-                    <ChevronRight className={`h-5 w-5 ${desktopView === 'instant' && appMode === 'instant' ? 'text-white/80' : 'text-ios-gray-400 dark:text-white/50'}`} />
-                  </button>
-
-                  {/* Client Records Action */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleMobileDesktopNavigate('record');
-                      handleModeChange('record');
-                    }}
-                    className={`flex w-full items-center justify-between gap-3 rounded-[20px] border px-4 py-3 text-left transition-all duration-200 ${
-                      desktopView === 'record' && appMode === 'record'
-                        ? 'border-transparent bg-[#0A84FF] text-white'
-                        : 'border-black/8 bg-white text-ios-gray-900 hover:border-ios-blue/40 hover:bg-white dark:border-white/10 dark:bg-[#14141c] dark:text-white/85'
-                    }`}
-                  >
-                    <div className="flex flex-1 items-center gap-3">
-                      <span
-                        className={`flex h-11 w-11 items-center justify-center rounded-[18px] border text-[0] ${
-                          desktopView === 'record' && appMode === 'record'
-                            ? 'border-transparent bg-white/15 text-white'
-                            : 'border-black/10 bg-white text-ios-gray-500 dark:border-white/15 dark:bg-[#1b1b24]/80 dark:text-white/70'
-                        }`}
-                      >
-                        <NotebookPen className="h-5 w-5" />
-                      </span>
-                      <div className="flex flex-1 flex-col">
-                        <p className={`text-[16px] font-semibold tracking-tight ${desktopView === 'record' && appMode === 'record' ? 'text-white' : 'text-ios-gray-900 dark:text-white'}`}>
-                          Client Records
-                        </p>
-                        <p className={`text-[13px] leading-tight ${desktopView === 'record' && appMode === 'record' ? 'text-white/80' : 'text-ios-gray-500 dark:text-white/60'}`}>
-                          Database & year logs
-                        </p>
-                      </div>
-                    </div>
-                    <ChevronRight className={`h-5 w-5 ${desktopView === 'record' && appMode === 'record' ? 'text-white/80' : 'text-ios-gray-400 dark:text-white/50'}`} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-auto border-t border-black/5 px-5 pb-7 pt-4 dark:border-white/5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMobileMenuOpen(false);
-                    void handleSettingsClick();
-                  }}
-                  className="flex w-full items-center gap-3 rounded-[24px] border border-black/10 bg-white px-4 py-3 text-left shadow-ios-md transition-colors hover:border-ios-blue/30 dark:border-white/15 dark:bg-[#1b1b24]/90"
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-[18px] bg-ios-blue/15 text-ios-blue">
-                    <SettingsGlyph className="h-5 w-5" />
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="text-[16px] font-semibold text-ios-gray-900 dark:text-white">Settings</span>
-                    <span className="text-[13px] text-ios-gray-500 dark:text-white/60">Manage preferences</span>
-                  </div>
-                  <ChevronRight className="ml-auto h-5 w-5 text-ios-gray-400 dark:text-white/50" />
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
+          </Suspense>
         )}
-      </AnimatePresence>
 
-      {/* Desktop Sidebar - only show on large screens when not in settings/notifications */}
-      {showDesktopSidebar && (
-        <Suspense fallback={<div className="absolute left-0 top-0 h-full w-72 bg-transparent" />}>
-          <DesktopSidebar
-            activeTab={baseTab}
-            onTabChange={handleTabChange}
-            appMode={appMode}
-            onAddRecord={() => {
-              setOpenNewRecordTrigger(prev => prev + 1);
-            }}
-            onWidthChange={setDesktopSidebarWidth}
-          />
-        </Suspense>
-      )}
-
-      <div
-        className={`flex-1 overflow-hidden ${mainInsetClass}`}
-        style={mainInsetStyle}
-      >
-        <div className="flex h-full flex-col">
-
-          <main
-            data-tour-id="tour-workspace"
-            className={`flex-1 overflow-hidden bg-transparent dark:bg-transparent ${
-              desktopView === 'openwa' 
-                ? 'w-full max-w-none px-0 pt-0' 
-                : 'lg:mx-auto lg:w-full lg:max-w-6xl lg:px-6 lg:pt-4'
-            } ${
-              shouldHighlightClientRecordShell
-                ? 'lg:rounded-[32px] lg:border-[2px] lg:border-[#FFD60A] lg:bg-white/85 lg:shadow-[0_24px_60px_rgba(15,15,38,0.3)] dark:lg:bg-white/5'
-                : ''
-            }`}
-            style={{ touchAction: 'auto' }}
-          >
-            <div {...(mergedWorkspaceHandlers as any)} className="relative h-full overflow-hidden">
-              {(desktopView === 'record' || desktopView === 'instant') ? (
-                <div className="absolute inset-0">
-                  <AnimatePresence initial={false} custom={swipeDirection}>
-                    {appMode === 'instant' ? (
-                      <motion.div
-                        key="instant-mode"
-                        custom={swipeDirection}
-                        variants={modeTransitionVariants}
-                        initial="enter"
-                        animate="center"
-                        exit="exit"
-                        transition={{
-                          type: 'spring',
-                          stiffness: 400,
-                          damping: 35,
-                          mass: 0.7,
-                          opacity: { duration: 0.2 },
-                        }}
-                        className="absolute inset-0"
-                      >
-                        <Suspense fallback={<div className="h-full w-full flex items-center justify-center">Loading…</div>}>
-                          <InstantMessagePage
-                            ref={instantMessagePageRef as any}
-                            initialTab={baseTab}
-                            templates={settings.messageTemplates}
-                            signature={settings.messageTemplates.signature}
-                            isBottomNavHidden={bottomNavTemporarilyDisabled}
-                            keyboardHeight={effectiveKeyboardHeight}
-                            onTextInputFocusChange={handleTextInputFocusChange}
-                            onActiveTabChange={handleInstantModeTabChange}
+        <div
+          className={`desktop-main flex-1 overflow-hidden ${mainInsetClass}`}
+          data-sidebar-resizing={sidebarResizing}
+          aria-hidden={isSettingsOpen || isNotificationsOpen}
+          ref={node => node?.toggleAttribute('inert', isSettingsOpen || isNotificationsOpen)}
+          style={mainInsetStyle}
+        >
+          <div className="flex h-full flex-col">
+            <main
+              data-tour-id="tour-workspace"
+              className={`desktop-workspace ${desktopView === 'dashboard' ? 'desktop-workspace-edge' : ''} flex-1 overflow-hidden bg-transparent dark:bg-transparent ${
+                desktopView === 'openwa'
+                  ? 'w-full max-w-none px-0 pt-0'
+                  : 'lg:mx-auto lg:w-full lg:max-w-6xl lg:px-6 lg:pt-4'
+              } ${
+                shouldHighlightClientRecordShell
+                  ? 'lg:rounded-[18px] lg:outline lg:outline-2 lg:outline-[var(--apple-blue)]'
+                  : ''
+              }`}
+              style={{ touchAction: 'auto' }}
+            >
+              <div className="relative h-full overflow-hidden">
+                <CategoryTransition value={desktopView}>
+                  {desktopView === 'record' || desktopView === 'instant' ? (
+                    <div className="absolute inset-0">
+                        {appMode === 'instant' ? (
+                          <div className="absolute inset-0">
+                            <Suspense fallback={<WorkspaceLoader />}>
+                              <InstantMessagePage
+                                onSetSentReminders={setSentReminders}
+                                ref={instantMessagePageRef as any}
+                                initialTab={baseTab}
+                                templates={effectiveSettings.messageTemplates}
+                                signature={activeSignature}
+                                isBottomNavHidden={bottomNavTemporarilyDisabled}
+                                keyboardHeight={effectiveKeyboardHeight}
+                                onTextInputFocusChange={handleTextInputFocusChange}
+                                onActiveTabChange={handleInstantModeTabChange}
+                              />
+                            </Suspense>
+                          </div>
+                        ) : (
+                          <div className="absolute inset-0">
+                            <Suspense fallback={<WorkspaceLoader />}>
+                              <ClientRecordPage
+                                ref={(instance: ClientRecordPageHandle | null) => {
+                                  clientRecordPageRef.current = instance;
+                                  if (instance && pendingSearchFocus.current && instance.focusSearch())
+                                    pendingSearchFocus.current = false;
+                                }}
+                                initialTab={baseTab}
+                                yearDataList={yearDataList}
+                                onYearDataChange={setYearDataList}
+                                selectedYear={settings.activeYear ?? ''}
+                                templates={effectiveSettings.messageTemplates}
+                                signature={activeSignature}
+                                insuranceCompanies={settings.insuranceCompanies ?? []}
+                                isKeyboardVisible={keyboardActive}
+                                keyboardHeight={effectiveKeyboardHeight}
+                                onTextInputFocusChange={handleTextInputFocusChange}
+                                onActiveTabChange={handleRecordModeTabChange}
+                                openNewRecordTrigger={openNewRecordTrigger}
+                                settings={effectiveSettings}
+                                onSetSentReminders={setSentReminders}
+                              />
+                            </Suspense>
+                          </div>
+                        )}
+                    </div>
+                  ) : desktopView === 'pending' ? (
+                    <div key="pending-view" className="absolute inset-0 overflow-hidden">
+                      <Suspense fallback={<WorkspaceLoader />}>
+                        {isDesktopLayout ? (
+                          <DesktopPendingView
+                            activeBranch={activeBranch}
+                            activeYear={settings.activeYear ?? ''}
+                            availableYears={yearDataList.map((y) => y.year)}
+                            pendingRecords={pendingRecords}
+                            insuranceCompanies={settings.insuranceCompanies ?? []}
+                            onRemovePendingRecord={removePendingRecord}
+                            onApproveRecord={handleApprovePendingRecord}
+                            onBatchApproveRecords={handleBatchApprovePendingRecords}
+                            onAddPendingRecords={handleProcessScannedRecords}
                           />
-                        </Suspense>
-                      </motion.div>
-                    ) : (
-                      <motion.div
-                        key="record-mode"
-                        custom={swipeDirection}
-                        variants={modeTransitionVariants}
-                        initial="enter"
-                        animate="center"
-                        exit="exit"
-                        transition={{
-                          type: 'spring',
-                          stiffness: 400,
-                          damping: 35,
-                          mass: 0.7,
-                          opacity: { duration: 0.2 },
-                        }}
-                        className="absolute inset-0"
-                      >
-                        <Suspense fallback={<div className="h-full w-full flex items-center justify-center">Loading…</div>}>
-                          <ClientRecordPage
-                            ref={clientRecordPageRef as any}
-                            initialTab={baseTab}
+                        ) : (
+                          <MobilePendingView
+                            activeBranch={activeBranch}
+                            pendingRecords={pendingRecords}
+                            onRemovePendingRecord={removePendingRecord}
+                            onApproveRecord={handleApprovePendingRecord}
+                            onBatchApproveRecords={handleBatchApprovePendingRecords}
+                          />
+                        )}
+                      </Suspense>
+                    </div>
+                  ) : desktopView === 'openwa' && isDesktopLayout && supportsOpenWA() ? (
+                    <div key="openwa-view" className="absolute inset-0 overflow-hidden">
+                      <Suspense fallback={<WorkspaceLoader />}>
+                        <OpenWAPage settings={settings} onUpdateSettings={setSettings} />
+                      </Suspense>
+                    </div>
+                  ) : (
+                    <div
+                      key="dashboard-view"
+                      data-tour-id="tour-dashboard"
+                      className="absolute inset-0 overflow-hidden"
+                    >
+
+                        <Suspense fallback={<WorkspaceLoader />}>
+                          {isDesktopLayout && supportsOpenWA() ? <DesktopDashboard
                             yearDataList={yearDataList}
                             onYearDataChange={setYearDataList}
-                            selectedYear={settings.activeYear ?? ''}
-                            templates={settings.messageTemplates}
-                            signature={settings.messageTemplates.signature}
-                            insuranceCompanies={settings.insuranceCompanies ?? []}
-                            isKeyboardVisible={keyboardActive}
-                            keyboardHeight={effectiveKeyboardHeight}
-                            onTextInputFocusChange={handleTextInputFocusChange}
-                            onActiveTabChange={handleRecordModeTabChange}
-                            openNewRecordTrigger={openNewRecordTrigger}
-                            settings={settings}
+                            expiringNotifications={expiringNotifications}
+                            sentReminders={sentReminders}
                             onSetSentReminders={setSentReminders}
-                          />
+                            settings={effectiveSettings}
+                            onUpdateSettings={setSettings}
+                            onOpenWorkspace={() => setDesktopView('record')}
+                            onOpenSettings={handleSettingsClick}
+                            onOpenNotifications={handleNotificationClick}
+                          /> : (
+                            <MobileOverview
+                              yearDataList={yearDataList}
+                              onYearDataChange={setYearDataList}
+                              expiringNotifications={expiringNotifications}
+                              sentReminders={sentReminders}
+                              onSetSentReminders={setSentReminders}
+                              onOpenNotifications={handleNotificationClick}
+                              onOpenRecords={(category) => {
+                                handleMobileDesktopNavigate('record');
+                                void handleModeChange('record');
+                                void handleTabChange(category);
+                              }}
+                              onOpenNewRecord={() => {
+                                handleMobileDesktopNavigate('record');
+                                void handleModeChange('record');
+                                setOpenNewRecordTrigger(Date.now());
+                              }}
+                              onOpenInstant={() => {
+                                handleMobileDesktopNavigate('instant');
+                                void handleModeChange('instant');
+                              }}
+                            />
+                          )}
                         </Suspense>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              ) : desktopView === 'openwa' ? (
-                <motion.div
-                  key="openwa-view"
-                  className="absolute inset-0 overflow-hidden"
-                  initial={pageOverlayInitial}
-                  animate={pageOverlayAnimate}
-                  transition={pageOverlayTransition}
-                >
-                  <Suspense fallback={<div className="h-full w-full flex items-center justify-center">Loading…</div>}>
-                    <OpenWAPage
-                      settings={settings}
-                      onUpdateSettings={setSettings}
-                    />
-                  </Suspense>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="dashboard-view"
-                  data-tour-id="tour-dashboard"
-                  className="absolute inset-0 overflow-hidden"
-                  initial={pageOverlayInitial}
-                  animate={pageOverlayAnimate}
-                  transition={pageOverlayTransition}
-                >
-                  {isDesktopLayout ? (
-                    <Suspense fallback={<div className="h-full w-full flex items-center justify-center">Loading…</div>}>
-                      <DesktopDashboard
-                        yearDataList={yearDataList}
-                        onYearDataChange={setYearDataList}
-                        expiringNotifications={expiringNotifications}
-                        sentReminders={sentReminders}
-                        onSetSentReminders={setSentReminders}
-                        settings={settings}
-                        onUpdateSettings={setSettings}
-                        onOpenWorkspace={() => setDesktopView('record')}
-                        onOpenSettings={handleSettingsClick}
-                        onOpenNotifications={handleNotificationClick}
-                      />
-                    </Suspense>
-                  ) : (
-                    <Suspense fallback={<div className="h-full w-full flex items-center justify-center">Loading…</div>}>
-                      <MobileDashboard
-                        yearDataList={yearDataList}
-                        onYearDataChange={setYearDataList}
-                        expiringNotifications={expiringNotifications}
-                        sentReminders={sentReminders}
-                        onSetSentReminders={setSentReminders}
-                        onOpenWorkspace={() => setDesktopView('record')}
-                        onOpenSettings={handleSettingsClick}
-                        onOpenNotifications={handleNotificationClick}
-                      />
-                    </Suspense>
+
+                    </div>
                   )}
-                </motion.div>
-              )}
-            </div>
-          </main>
+                </CategoryTransition>
+              </div>
+            </main>
+          </div>
         </div>
-      </div>
 
-      {/* Bottom Navigation - iOS 18 Style for Mobile */}
-      {navShouldRender && (desktopView === 'record' || desktopView === 'instant') && (
-        <IOS18BottomNav
-          activeTab={baseTab}
-          onTabChange={handleTabChange}
-          isHidden={bottomNavShouldHide}
-        />
-      )}
-
-      {/* Floating Action Button - Only in Record Mode */}
-      <AnimatePresence>
-        {!isSettingsOpen && !isNotificationsOpen && !isBooting && !keyboardActive && appMode === 'record' && (desktopView === 'record' || desktopView === 'instant') && (
-          <FloatingActionButton
-            onClick={() => {
-              setOpenNewRecordTrigger(prev => prev + 1);
-            }}
-            isHidden={false}
+        {!isDesktopLayout && !isBooting && (
+          <MobileCategoryBar
+            value={baseTab}
+            onChange={handleTabChange}
+            hidden={
+              keyboardActive ||
+              isSettingsOpen ||
+              isNotificationsOpen ||
+              (desktopView !== 'record' && desktopView !== 'instant')
+            }
           />
         )}
-      </AnimatePresence>
 
-      <AnimatePresence mode="wait">
-        {isNotificationsOpen && (
-          <motion.div
-            key="notifications-overlay"
-            data-tour-id="tour-notifications"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 35, stiffness: 400, mass: 0.9, velocity: 2 }}
-            className="fixed inset-0 z-[40] bg-white dark:bg-[#08080b]"
-            style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
-          >
-            <NotificationPage
-              yearDataList={yearDataList}
-              onUpdateYearData={setYearDataList}
-              templates={settings.messageTemplates}
-              signature={settings.messageTemplates.signature}
-              settings={settings}
-              notificationsOverride={expiringNotifications}
-              onDetailVisibilityChange={setIsNotificationDetailOpen}
-              detailCloseSignal={notificationDetailCloseSignal}
-              sentReminders={sentReminders}
-              onSetSentReminders={setSentReminders}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+        <AnimatePresence mode="wait">
+          {isNotificationsOpen && (
+            <motion.div
+              key="notifications-overlay"
+              data-tour-id="tour-notifications"
+              {...(isDesktopLayout ? pageMotion : mobilePageMotion(reducedMotion))}
+              className="desktop-page-overlay fixed inset-0 z-[40] bg-white dark:bg-[#08080b]"
+              style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
+            >
+              <NotificationPage
+                yearDataList={yearDataList}
+                onUpdateYearData={setYearDataList}
+                templates={effectiveSettings.messageTemplates}
+                signature={activeSignature}
+                settings={effectiveSettings}
+                notificationsOverride={expiringNotifications}
+                onDetailVisibilityChange={setIsNotificationDetailOpen}
+                detailCloseSignal={notificationDetailCloseSignal}
+                sentReminders={sentReminders}
+                onSetSentReminders={setSentReminders}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      <AnimatePresence mode="wait">
-        {isSettingsOpen && (
-          <motion.div
-            key="settings-overlay"
-            data-tour-id="tour-settings"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 35, stiffness: 400, mass: 0.9, velocity: 2 }}
-            className="fixed inset-0 z-40 bg-white dark:bg-[#08080b]"
-            style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
-          >
-            <Settings
-              settings={settings}
-              onUpdateSettings={handleUpdateSettings}
-              yearDataList={yearDataList}
-              onYearDataChange={setYearDataList}
-              onShowTutorial={() => setShowTutorial(true)}
-              onStartLiveTour={handleStartLiveTour}
-              remoteAccount={{
-                isConfigured: isCloudSyncEnabled && isSharedAuthConfigured,
-                authStatus: sharedAuthStatus,
-                authEmail: sharedAuthUser?.email ?? '',
-                authDisplayName: sharedAuthUser?.displayName ?? '',
-                authErrorMessage: sharedAuthError?.message ?? null,
-                syncStatus: overallSyncStatus,
-                syncStatusLabel: overallSyncLabel,
-                lastSyncedAt: aggregatedLastSyncedAt,
-              }}
-              onSignIn={() => signInSharedUser().then(() => undefined)}
-              onSignOut={() => signOutSharedUser().then(() => undefined)}
-              onManualSync={() => handleManualSync()}
-              onManualRefresh={() => handleRefreshFromServer()}
-              onBack={handleSettingsBack}
-              onSetSentReminders={setSentReminders}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+        <AnimatePresence mode="wait">
+          {isSettingsOpen && (
+            <motion.div
+              key="settings-overlay"
+              data-tour-id="tour-settings"
+              {...(isDesktopLayout ? pageMotion : mobilePageMotion(reducedMotion))}
+              className="desktop-page-overlay fixed inset-0 z-40 bg-white dark:bg-[#08080b]"
+              style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
+            >
+              <Settings
+                settings={settings}
+                onUpdateSettings={handleUpdateSettings}
+                activeBranch={activeBranch}
+                onBranchChange={setActiveBranch}
+                yearDataList={yearDataList}
+                onYearDataChange={setYearDataList}
+                onShowTutorial={() => setShowTutorial(true)}
+                onStartLiveTour={handleStartLiveTour}
+                remoteAccount={{
+                  isConfigured: isCloudSyncEnabled && isSharedAuthConfigured,
+                  authStatus: sharedAuthStatus,
+                  authEmail: sharedAuthUser?.email ?? '',
+                  authDisplayName: sharedAuthUser?.displayName ?? '',
+                  authErrorMessage: sharedAuthError?.message ?? null,
+                  syncStatus: overallSyncStatus,
+                  syncStatusLabel: overallSyncLabel,
+                  lastSyncedAt: aggregatedLastSyncedAt,
+                  storageBytes: cloudMetrics.approxBytes,
+                  totalRecords: cloudMetrics.recordsCount,
+                  storageMode: cloudStorageMode,
+                }}
+                onSignIn={() => signInSharedUser().then(() => undefined)}
+                onSignOut={() => signOutSharedUser().then(() => undefined)}
+                onManualSync={() => handleManualSync()}
+                onManualRefresh={() => handleRefreshFromServer()}
+                onBack={handleSettingsBack}
+                onSetSentReminders={setSentReminders}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      <LiveTourOverlay
-        isOpen={isLiveTourOpen}
-        steps={liveTourSteps}
-        onClose={handleCloseLiveTour}
-        onStepChange={(stepId) => setLiveTourStepId(stepId)}
-        refreshKey={liveTourRefreshKey}
-      />
+        <LiveTourOverlay
+          isOpen={isLiveTourOpen}
+          steps={liveTourSteps}
+          onClose={handleCloseLiveTour}
+          onStepChange={(stepId) => setLiveTourStepId(stepId)}
+          refreshKey={liveTourRefreshKey}
+        />
 
-      <TutorialModal isOpen={showTutorial} onClose={() => setShowTutorial(false)} />
+        <TutorialModal isOpen={showTutorial} onClose={() => setShowTutorial(false)} onStartTour={handleStartLiveTour} />
 
-      <ConfirmationModal
-        isOpen={showExitConfirm}
-        onClose={() => setShowExitConfirm(false)}
-        onConfirm={handleExitConfirm}
-        title="Exit App"
-        message="Are you sure you want to exit the app?"
-      />
+        <ConfirmationModal
+          isOpen={showExitConfirm}
+          onClose={() => setShowExitConfirm(false)}
+          onConfirm={handleExitConfirm}
+          title="Exit App"
+          message="Are you sure you want to exit the app?"
+        />
+
+        <UpdateModal
+          isOpen={showAutoUpdateModal}
+          updateInfo={autoUpdateInfo}
+          onClose={() => setShowAutoUpdateModal(false)}
+        />
       </motion.div>
     </>
   );
 };
 
-export default App;
+const NotificationPreview = import.meta.env.DEV ? lazy(() => import('./components/NotificationPreview')) : null;
+
+export default function AppEntry() {
+  if (NotificationPreview && new URLSearchParams(window.location.search).get('notificationPreview') === '1') {
+    return (
+      <Suspense fallback={<WorkspaceLoader />}>
+        <NotificationPreview />
+      </Suspense>
+    );
+  }
+  return <App />;
+}

@@ -1,0 +1,52 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidNamespace(ns) {
+      return ns in ['primary', 'jamkandorna', 'dhoraji'];
+    }
+
+    function isValidChunkId(chunkId) {
+      return chunkId is string && chunkId.size() > 0 && chunkId.size() <= 80;
+    }
+
+    // 1. Shared Client Records (Manifest + Year/Chunk Shards)
+    match /sharedYearData/{namespace} {
+      allow read: if isAuthenticated() && isValidNamespace(namespace);
+      allow write: if isAuthenticated() && isValidNamespace(namespace);
+
+      match /chunks/{chunkId} {
+        allow read: if isAuthenticated() && isValidNamespace(namespace);
+        allow write: if isAuthenticated() && isValidNamespace(namespace) && isValidChunkId(chunkId);
+      }
+    }
+
+    // 2. Shared Sent Reminder History & Dispatch Claims (capped at 100 recent + 60 days)
+    match /sharedSentReminders/{namespace} {
+      allow read: if isAuthenticated() && isValidNamespace(namespace);
+      allow write: if isAuthenticated() && isValidNamespace(namespace);
+    }
+
+    // 3. Shared Pending Scanned Insurance Records (Manifest + Chunk Shards)
+    match /sharedPendingInsurance/{branchId} {
+      allow read: if isAuthenticated() && isValidNamespace(branchId);
+      allow write: if isAuthenticated() && isValidNamespace(branchId);
+
+      match /chunks/{chunkId} {
+        allow read: if isAuthenticated() && isValidNamespace(branchId);
+        allow write: if isAuthenticated() && isValidNamespace(branchId) && isValidChunkId(chunkId);
+      }
+    }
+
+    // Deny all other collections and documents
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

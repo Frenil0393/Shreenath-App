@@ -1,0 +1,203 @@
+.date-picker-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  border-radius: 999px;
+}
+.date-picker-trigger > svg {
+  flex: none;
+  color: var(--apple-blue);
+}
+.date-picker-trigger[data-filled='false'] > span {
+  color: var(--apple-muted);
+  font-weight: 400;
+}
+.apple-calendar {
+  width: min(100%, 360px);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px;
+  border: 1px solid var(--alert-rim);
+  border-radius: 32px;
+  background: var(--alert-surface);
+  color: var(--apple-ink);
+  box-shadow: 0 16px 56px #00000024;
+  font-family: var(--apple-font);
+  outline: none;
+}
+.calendar-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.calendar-symbol {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  color: var(--apple-blue);
+  background: var(--apple-selected);
+}
+.calendar-heading > div {
+  flex: 1;
+}
+.calendar-heading h2 {
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.calendar-heading p {
+  font-size: 12px;
+  color: var(--apple-muted);
+  margin-top: 2px;
+}
+.apple-calendar button {
+  border-radius: 999px;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+  font-family: inherit;
+}
+.apple-calendar button:focus-visible {
+  outline: 2px solid var(--apple-blue);
+  outline-offset: 2px;
+}
+.apple-calendar button:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.calendar-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: var(--apple-soft);
+  color: var(--apple-muted);
+}
+.calendar-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.calendar-month-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.calendar-month-label svg {
+  color: var(--apple-blue);
+  transition: transform 180ms ease;
+}
+.calendar-month-label svg.expanded {
+  transform: rotate(180deg);
+}
+.calendar-arrows {
+  display: flex;
+  gap: 5px;
+}
+.calendar-arrows button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--apple-blue);
+  background: var(--apple-selected);
+}
+.calendar-content {
+  height: 276px;
+}
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  height: 24px;
+  text-align: center;
+  color: var(--apple-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.calendar-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(6, 40px);
+  gap: 2px;
+}
+.calendar-date-grid button {
+  justify-self: center;
+  width: 38px;
+  height: 38px;
+  font-size: 15px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.apple-calendar button:not(:disabled):hover {
+  background: var(--apple-soft);
+}
+.calendar-date-grid button[aria-current='date'] {
+  color: var(--apple-blue);
+  background: var(--apple-selected);
+  font-weight: 600;
+}
+.apple-calendar :is(.calendar-date-grid, .calendar-month-grid) button[aria-pressed='true'] {
+  background: var(--apple-blue);
+  color: #fff;
+  font-weight: 600;
+}
+.calendar-month-grid {
+  height: 276px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: center;
+  gap: 16px 8px;
+}
+.calendar-month-grid button {
+  height: 42px;
+  font-size: 14px;
+}
+.calendar-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 16px;
+}
+.calendar-today {
+  padding: 9px 23px;
+  min-height: 38px;
+  background: var(--apple-selected);
+  color: var(--apple-blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+.calendar-footer > span {
+  font-size: 12px;
+  color: var(--apple-muted);
+}
+@media (max-width: 370px) {
+  .apple-calendar {
+    padding: 16px;
+  }
+  .calendar-date-grid button {
+    width: 34px;
+    height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apple-calendar button,
+  .calendar-month-label svg {
+    transition: none;
+  }
+}

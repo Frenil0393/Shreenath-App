@@ -1,15 +1,21 @@
+import FieldFeedback from './desktop/FieldFeedback';
+import { useDesktopLayout } from '../hooks/useDesktopLayout';
+import { PageHeading, GlassCard } from './desktop/Glass';
+import { MessageSquare, UserRound, X, ChevronsUpDown, Check } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import AnchoredPopover from './AnchoredPopover';
 import { ImpactStyle } from '../utils/haptics';
 import DatePicker from './DatePicker';
-import { RecordType, MessageTemplate } from '../types';
+import { RecordType, MessageTemplate, SentReminderEntry } from '../types';
 import { formatMessageDate } from '../utils/template';
 import { triggerSoftHaptic } from '../utils/haptics';
+import MobileChannelActions from './mobile/MobileChannelActions';
 import { WhatsAppIcon, SmsIcon } from './icons/MessagingIcons';
 import { openWhatsAppLink } from '../utils/whatsapp';
 
 interface FormPageProps {
   type: RecordType;
+  onSetSentReminders?: (value: SentReminderEntry[] | ((previous: SentReminderEntry[]) => SentReminderEntry[])) => void;
   templates: MessageTemplate;
   signature: string;
   isBottomNavHidden?: boolean;
@@ -18,6 +24,20 @@ interface FormPageProps {
 }
 
 type InstantMessageField = 'vehicleNumber' | 'clientName' | 'phoneNumber' | 'expiryDate' | 'amount';
+export type ClientNameSuffix = 'bhai' | 'sinh' | 'none';
+
+export const getClientNameWithSuffix = (name: string, suffix: ClientNameSuffix): string => {
+  const trimmed = name.trim();
+  if (!trimmed || suffix === 'none') return trimmed;
+  const isGu = /[\u0A80-\u0AFF]/.test(trimmed);
+  const suffixText = suffix === 'sinh' ? (isGu ? 'સિંહ' : 'sinh') : (isGu ? 'ભાઈ' : 'bhai');
+  if (isGu) {
+    if (trimmed.endsWith(suffixText)) return trimmed;
+  } else {
+    if (trimmed.toLowerCase().endsWith(suffixText.toLowerCase())) return trimmed;
+  }
+  return `${trimmed}${suffixText}`;
+};
 
 interface SanitizedFormValues {
   vehicleNumber: string;
@@ -32,12 +52,16 @@ const FormPage: React.FC<FormPageProps> = ({
   type,
   templates,
   signature,
-  isBottomNavHidden = false,
-  keyboardHeight = 0,
   onTextInputFocusChange,
+  onSetSentReminders,
 }) => {
+  const isDesktop = useDesktopLayout();
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [clientName, setClientName] = useState('');
+  const [nameSuffix, setNameSuffix] = useState<ClientNameSuffix>('bhai');
+  const [suffixOpen, setSuffixOpen] = useState(false);
+  const mobileSuffixBtnRef = useRef<HTMLButtonElement | null>(null);
+  const desktopSuffixBtnRef = useRef<HTMLButtonElement | null>(null);
   const [phoneNumber, setPhoneNumber] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [amount, setAmount] = useState('');
@@ -53,12 +77,6 @@ const FormPage: React.FC<FormPageProps> = ({
 
   const [errors, setErrors] = useState<Partial<Record<InstantMessageField, string>>>({});
 
-  const fieldVariants = {
-    hidden: { opacity: 0, y: 12 },
-    visible: { opacity: 1, y: 0 },
-  };
-  const fieldTransition = { duration: 0.22, ease: [0.2, 0.8, 0.2, 1] } as const;
-  const layoutShiftTransition = { type: 'spring', stiffness: 520, damping: 42, mass: 0.85 } as const;
 
   const handleFieldFocus = () => {
     triggerSoftHaptic();
@@ -86,14 +104,10 @@ const FormPage: React.FC<FormPageProps> = ({
     amount: amountRef,
   };
 
-  const inputBase =
-    'h-10 w-full rounded-[12px] border border-ios-gray-300 bg-white/80 px-3 py-2 text-[15px] font-medium text-ios-gray-900 shadow-ios-sm backdrop-blur-xl transition-all placeholder:text-ios-gray-500 dark:border-[#38383d] dark:bg-[#1c1c1e]/80 dark:text-white dark:placeholder:text-ios-gray-400 ios-focus-ring';
 
-  const inputClass = (field: InstantMessageField) =>
-    `${inputBase}${errors[field] ? ' border-red-500 focus:border-red-500 focus:ring-red-500' : ''}`;
 
   const clearError = (field: InstantMessageField) => {
-    setErrors(prev => {
+    setErrors((prev) => {
       if (!prev[field]) {
         return prev;
       }
@@ -104,10 +118,10 @@ const FormPage: React.FC<FormPageProps> = ({
 
   const focusFirstError = (errorMap: Partial<Record<InstantMessageField, string>>) => {
     const order: InstantMessageField[] = ['vehicleNumber', 'clientName', 'phoneNumber', 'expiryDate', 'amount'];
-    const firstField = order.find(field => errorMap[field]);
+    const firstField = order.find((field) => errorMap[field]);
     if (firstField) {
       const ref = fieldRefs[firstField];
-      requestAnimationFrame(() => ref.current?.focus());
+      requestAnimationFrame(() => ref.current?.focus({ preventScroll: isDesktop }));
     }
   };
 
@@ -139,10 +153,11 @@ const FormPage: React.FC<FormPageProps> = ({
     setErrors({});
 
     const phoneWithCode = sanitizedPhone.startsWith('91') ? sanitizedPhone : `91${sanitizedPhone}`;
+    const finalClientName = getClientNameWithSuffix(normalizedClientName, nameSuffix);
 
     return {
       vehicleNumber: normalizedVehicleNumber,
-      clientName: normalizedClientName,
+      clientName: finalClientName,
       phone: sanitizedPhone,
       phoneWithCode,
       expiryDate: normalizedExpiry,
@@ -184,11 +199,35 @@ const FormPage: React.FC<FormPageProps> = ({
       const url = `sms:${values.phone}?body=${encodeURIComponent(message)}`;
       window.open(url, '_blank');
     }
+    const now = Date.now();
+    const due = new Date(values.expiryDate);
+    due.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((due.getTime() - today.getTime()) / 86400000);
+    onSetSentReminders?.((previous) => [
+      {
+        id: 'message-' + now + '-' + Math.random().toString(36).slice(2),
+        vehicleNumber: values.vehicleNumber,
+        clientName: values.clientName,
+        phoneNumber: values.phone,
+        recordType: type,
+        documentType: getTitleByType(type),
+        expiryDateISO: values.expiryDate,
+        amount: type === 'pending' ? values.amount : undefined,
+        status:
+          days < 0 ? 'expired' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === 2 ? 'in2days' : 'inweek',
+        sentAt: now,
+        channel,
+        deliveryStatus: 'opened',
+      },
+      ...previous,
+    ]);
   };
 
   useEffect(() => {
     if (type !== 'pending') {
-      setErrors(prev => {
+      setErrors((prev) => {
         if (!prev.amount) {
           return prev;
         }
@@ -212,13 +251,12 @@ const FormPage: React.FC<FormPageProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<any>, nextFieldRef: React.RefObject<any>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      nextFieldRef.current?.focus();
+      nextFieldRef.current?.focus({ preventScroll: isDesktop });
     }
   };
 
-  const applySignaturePlaceholder = (value: string) =>
-    value.replace(/\[(?:Company )?Signature\]/g, signature);
-  
+  const applySignaturePlaceholder = (value: string) => value.replace(/\[(?:Company )?Signature\]/g, signature);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     handleSend('whatsapp');
@@ -238,14 +276,6 @@ const FormPage: React.FC<FormPageProps> = ({
     return `${year}-${month}-${day}`;
   }, []);
 
-  const isKeyboardLifted = keyboardHeight > 0;
-  const bottomPaddingClass = isKeyboardLifted ? 'pb-0' : isBottomNavHidden ? 'pb-6' : 'pb-20';
-  const scrollContainerClasses = [
-    'h-full overflow-y-auto',
-    !isKeyboardLifted ? 'ios-safe-bottom' : undefined,
-    bottomPaddingClass,
-  ].filter(Boolean).join(' ');
-  const spacerHeight = isBottomNavHidden || isKeyboardLifted ? 0 : 96;
 
   const handleFocusCapture = useCallback(
     (event: React.FocusEvent<HTMLElement>) => {
@@ -315,295 +345,471 @@ const FormPage: React.FC<FormPageProps> = ({
     [onTextInputFocusChange, cancelScheduledFocusCheck],
   );
 
-  return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={type}
-        className={scrollContainerClasses}
-        style={{ WebkitOverflowScrolling: 'touch', overscrollBehaviorY: 'contain', touchAction: 'pan-y' }}
-        initial={{ opacity: 0.85, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -12 }}
-        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+  {
+    const fields = [
+      {
+        key: 'vehicleNumber' as const,
+        label: 'Vehicle Number',
+        value: vehicleNumber,
+        set: setVehicleNumber,
+        ref: vehicleNumberRef,
+        next: clientNameRef,
+        placeholder: 'GJ01AB1234',
+        kind: 'text',
+        isClientName: false,
+      },
+      {
+        key: 'clientName' as const,
+        label: 'Client Name',
+        value: clientName,
+        set: setClientName,
+        ref: clientNameRef,
+        next: phoneNumberRef,
+        placeholder: 'Enter Name',
+        kind: 'text',
+        isClientName: true,
+      },
+      {
+        key: 'phoneNumber' as const,
+        label: 'Mobile Number',
+        value: phoneNumber,
+        set: setPhoneNumber,
+        ref: phoneNumberRef,
+        next: expiryDateRef,
+        placeholder: '1234567890',
+        kind: 'tel',
+        isClientName: false,
+      },
+    ];
+
+    const suffixOptions: { value: ClientNameSuffix; label: string }[] = [
+      { value: 'bhai', label: 'Bhai' },
+      { value: 'sinh', label: 'Sinh' },
+      { value: 'none', label: 'None' },
+    ];
+
+    const suffixPopover = (
+      <AnchoredPopover
+        open={suffixOpen}
+        anchor={isDesktop ? desktopSuffixBtnRef : mobileSuffixBtnRef}
+        onClose={() => setSuffixOpen(false)}
+        label="Honorific Suffix"
+        width={130}
       >
-        <motion.div className="p-4 pt-2" layout transition={layoutShiftTransition}>
-          <motion.form
+        <div
+          className="anchored-select-content"
+          onKeyDown={(event) => {
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+            if (!items.length) return;
+            event.preventDefault();
+            const index = items.indexOf(document.activeElement as HTMLButtonElement);
+            const next =
+              event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? items.length - 1
+                  : event.key === 'ArrowDown'
+                    ? (index + 1) % items.length
+                    : (index - 1 + items.length) % items.length;
+            items[next].focus({ preventScroll: true });
+            items[next].scrollIntoView({ block: 'nearest' });
+          }}
+        >
+          <div className="picker-options" role="listbox" aria-label="Honorific Suffix">
+            {suffixOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={nameSuffix === opt.value}
+                className="picker-option font-gu-rounded"
+                onClick={() => {
+                  setNameSuffix(opt.value);
+                  setSuffixOpen(false);
+                  triggerSoftHaptic();
+                }}
+              >
+                <span className="min-w-0 flex-1 font-medium font-gu-rounded text-[14px]">
+                  {opt.label}
+                </span>
+                <Check size={16} strokeWidth={2.2} style={{ opacity: nameSuffix === opt.value ? 1 : 0 }} />
+              </button>
+            ))}
+          </div>
+        </div>
+      </AnchoredPopover>
+    );
+
+    if (!isDesktop) {
+      const pageTitle = `Send ${title === 'Pending Payment' ? 'Payment' : title} Message to Client`;
+      return (
+        <div className="m-compose glass-scroll-page">
+          <h2>{pageTitle}</h2>
+          <form
             ref={formRef}
             onSubmit={handleSubmit}
-            className="ios-card space-y-4 text-[15px]"
-            initial={{ opacity: 0.9, scale: 0.995 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.24, ease: [0.2, 0.8, 0.2, 1] }}
             onFocusCapture={handleFocusCapture}
             onBlurCapture={handleBlurCapture}
+            data-tour-id="tour-message-form"
           >
-            <motion.h2
-              className="text-xl font-semibold text-gray-900 dark:text-white mb-4"
-            >
-              Send {title} Message to Client
-            </motion.h2>
+            <div className="m-form-group">
+              {fields.map((field) => {
+                const hasError = Boolean(errors[field.key]);
+                return (
+                  <div
+                    className={`m-form-row ${hasError ? 'm-row-error' : ''}`}
+                    key={field.key}
+                  >
+                    {field.isClientName ? (
+                      <div className="flex items-center gap-1.5 flex-none">
+                        <label
+                          htmlFor={'mobile-instant-' + field.key}
+                          className={hasError ? 'm-label-error' : ''}
+                        >
+                          {field.label}
+                        </label>
+                        <button
+                          type="button"
+                          ref={mobileSuffixBtnRef}
+                          className="m-name-suffix-pill inline-flex items-center gap-1 text-[#007aff] dark:text-[#0a84ff] font-semibold text-[15px] leading-none whitespace-nowrap"
+                          onClick={() => {
+                            setSuffixOpen((prev) => !prev);
+                            triggerSoftHaptic();
+                          }}
+                          aria-haspopup="dialog"
+                          aria-expanded={suffixOpen}
+                          title="Choose honorific suffix (Bhai / Sinh / None)"
+                        >
+                          <span className="leading-none">
+                            {nameSuffix === 'sinh'
+                              ? 'Sinh'
+                              : nameSuffix === 'none'
+                              ? 'None'
+                              : 'Bhai'}
+                          </span>
+                          <ChevronsUpDown size={13} strokeWidth={2.5} className="text-[#007aff] dark:text-[#0a84ff] shrink-0" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label
+                        htmlFor={'mobile-instant-' + field.key}
+                        className={hasError ? 'm-label-error' : ''}
+                      >
+                        {field.label}
+                      </label>
+                    )}
 
-            <motion.div
-              className="relative"
-              variants={fieldVariants}
-              initial="hidden"
-              animate="visible"
-              transition={fieldTransition}
-            >
-              <label className="ios-label" htmlFor="instant-vehicle">
-                Vehicle Number
-                <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
-              </label>
-              <input
-                id="instant-vehicle"
-                ref={vehicleNumberRef}
-                type="text"
-                value={vehicleNumber}
-                onFocus={handleFieldFocus}
-                onChange={(e) => {
-                  setVehicleNumber(e.target.value.toUpperCase());
-                  clearError('vehicleNumber');
-                }}
-                placeholder="GJ01AB1234"
-                className={`${inputClass('vehicleNumber')}${vehicleNumber ? ' pr-10' : ''}`}
-                aria-invalid={Boolean(errors.vehicleNumber)}
-                aria-describedby={errors.vehicleNumber ? 'instant-vehicle-error' : undefined}
-                onKeyDown={(e) => handleKeyDown(e, clientNameRef)}
-              />
-              {vehicleNumber && (
-                <button
-                  type="button"
-                  aria-label="Clear vehicle number"
-                  onClick={() => {
-                    setVehicleNumber('');
-                    clearError('vehicleNumber');
-                    vehicleNumberRef.current?.focus();
-                    triggerSoftHaptic();
-                  }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/5 p-1 text-ios-gray-500 transition hover:bg-black/10 active:scale-95 dark:bg-white/10 dark:text-ios-gray-300"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              )}
-              {errors.vehicleNumber && (
-                <p id="instant-vehicle-error" className="mt-1 text-xs text-red-500">
-                  {errors.vehicleNumber}
-                </p>
-              )}
-            </motion.div>
+                    <div className="m-field-control">
+                      <input
+                        id={'mobile-instant-' + field.key}
+                        ref={field.ref}
+                        value={field.value}
+                        type={field.kind}
+                        className="m-field-input"
+                        inputMode={field.kind === 'tel' ? 'numeric' : 'text'}
+                        enterKeyHint="next"
+                        maxLength={field.key === 'phoneNumber' ? 10 : undefined}
+                        placeholder={field.placeholder}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          field.set(
+                            field.key === 'phoneNumber'
+                              ? value.replace(/\D/g, '').slice(0, 10)
+                              : field.key === 'vehicleNumber'
+                              ? value.toUpperCase()
+                              : value
+                          );
+                          clearError(field.key);
+                        }}
+                        onKeyDown={(event) => handleKeyDown(event, field.next)}
+                        aria-invalid={hasError}
+                        aria-describedby={hasError ? 'mobile-error-' + field.key : undefined}
+                      />
+                      <button
+                        type="button"
+                        aria-label={'Clear ' + field.label}
+                        className="m-field-clear-btn"
+                        tabIndex={field.value ? 0 : -1}
+                        style={{ opacity: field.value ? 0.8 : 0.35 }}
+                        onClick={() => {
+                          field.set('');
+                          clearError(field.key);
+                          field.ref.current?.focus();
+                          triggerSoftHaptic();
+                        }}
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
 
-            <motion.div
-              className="relative"
-              variants={fieldVariants}
-              initial="hidden"
-              animate="visible"
-              transition={fieldTransition}
-            >
-              <label className="ios-label" htmlFor="instant-client">
-                Client Name
-                <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
-              </label>
-              <input
-                id="instant-client"
-                ref={clientNameRef}
-                type="text"
-                value={clientName}
-                onFocus={handleFieldFocus}
-                onChange={(e) => {
-                  setClientName(e.target.value);
-                  clearError('clientName');
-                }}
-                placeholder="Enter name"
-                className={`${inputClass('clientName')}${clientName ? ' pr-10' : ''}`}
-                aria-invalid={Boolean(errors.clientName)}
-                aria-describedby={errors.clientName ? 'instant-client-error' : undefined}
-                onKeyDown={(e) => handleKeyDown(e, phoneNumberRef)}
-              />
-              {clientName && (
-                <button
-                  type="button"
-                  aria-label="Clear client name"
-                  onClick={() => {
-                    setClientName('');
-                    clearError('clientName');
-                    clientNameRef.current?.focus();
-                    triggerSoftHaptic();
-                  }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/5 p-1 text-ios-gray-500 transition hover:bg-black/10 active:scale-95 dark:bg-white/10 dark:text-ios-gray-300"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              )}
-              {errors.clientName && (
-                <p id="instant-client-error" className="mt-1 text-xs text-red-500">
-                  {errors.clientName}
-                </p>
-              )}
-            </motion.div>
-
-            <motion.div
-              className="relative"
-              variants={fieldVariants}
-              initial="hidden"
-              animate="visible"
-              transition={fieldTransition}
-            >
-              <label className="ios-label" htmlFor="instant-phone">
-                Mobile Number
-                <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
-              </label>
-              <input
-                id="instant-phone"
-                ref={phoneNumberRef}
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
-                value={phoneNumber}
-                onFocus={handleFieldFocus}
-                onChange={(e) => {
-                  const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 10);
-                  setPhoneNumber(digitsOnly);
-                  clearError('phoneNumber');
-                }}
-                placeholder="1234567890"
-                className={`${inputClass('phoneNumber')}${phoneNumber ? ' pr-10' : ''}`}
-                aria-invalid={Boolean(errors.phoneNumber)}
-                aria-describedby={errors.phoneNumber ? 'instant-phone-error' : undefined}
-                onKeyDown={(e) => handleKeyDown(e, expiryDateRef)}
-              />
-              {phoneNumber && (
-                <button
-                  type="button"
-                  aria-label="Clear mobile number"
-                  onClick={() => {
-                    setPhoneNumber('');
-                    clearError('phoneNumber');
-                    phoneNumberRef.current?.focus();
-                    triggerSoftHaptic();
-                  }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/5 p-1 text-ios-gray-500 transition hover:bg-black/10 active:scale-95 dark:bg-white/10 dark:text-ios-gray-300"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              )}
-              {errors.phoneNumber && (
-                <p id="instant-phone-error" className="mt-1 text-xs text-red-500">
-                  {errors.phoneNumber}
-                </p>
-              )}
-            </motion.div>
-
-            <motion.div
-              className="relative"
-              variants={fieldVariants}
-              initial="hidden"
-              animate="visible"
-              transition={fieldTransition}
-            >
-              <label className="ios-label" htmlFor="instant-date">
-                {dateLabel}
-                <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
-              </label>
-              <DatePicker
-                id="instant-date"
-                ref={expiryDateRef}
-                value={expiryDate}
-                max={type === 'pending' ? todayISO : undefined}
-                onFocus={handleFieldFocus}
-                onChange={nextValue => {
-                  setExpiryDate(nextValue);
-                  clearError('expiryDate');
-                }}
-                placeholder="Select date"
-                className={inputClass('expiryDate')}
-                aria-invalid={Boolean(errors.expiryDate)}
-                aria-describedby={errors.expiryDate ? 'instant-date-error' : undefined}
-                onKeyDown={e => handleKeyDown(e, type === 'pending' ? amountRef : vehicleNumberRef)}
-              />
-              {errors.expiryDate && (
-                <p id="instant-date-error" className="mt-1 text-xs text-red-500">
-                  {errors.expiryDate}
-                </p>
-              )}
-            </motion.div>
-
-            <AnimatePresence initial={false}>
               {type === 'pending' && (
-                <motion.div
-                  key="instant-amount"
-                  className="relative"
-                  variants={fieldVariants}
-                  initial="hidden"
-                  animate="visible"
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={fieldTransition}
-                >
-                  <label className="ios-label" htmlFor="instant-amount">
+                <div className={`m-form-row ${Boolean(errors.amount) ? 'm-row-error' : ''}`}>
+                  <label
+                    htmlFor="mobile-instant-amount"
+                    className={Boolean(errors.amount) ? 'm-label-error' : ''}
+                  >
                     Amount (₹)
-                    <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
+                  </label>
+                  <div className="m-field-control">
+                    <input
+                      id="mobile-instant-amount"
+                      ref={amountRef}
+                      onKeyDown={(event) => handleKeyDown(event, expiryDateRef)}
+                      enterKeyHint="next"
+                      type="number"
+                      inputMode="decimal"
+                      className="m-field-input"
+                      value={amount}
+                      placeholder="Enter amount"
+                      onChange={(event) => {
+                        setAmount(event.target.value);
+                        clearError('amount');
+                      }}
+                      aria-invalid={Boolean(errors.amount)}
+                      aria-describedby={errors.amount ? 'mobile-error-amount' : undefined}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Clear amount"
+                      className="m-field-clear-btn"
+                      tabIndex={amount ? 0 : -1}
+                      style={{ opacity: amount ? 0.8 : 0.35 }}
+                      onClick={() => {
+                        setAmount('');
+                        clearError('amount');
+                        amountRef.current?.focus();
+                        triggerSoftHaptic();
+                      }}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className={`m-form-row ${Boolean(errors.expiryDate) ? 'm-row-error' : ''}`}>
+                <label
+                  htmlFor="mobile-instant-date"
+                  className={Boolean(errors.expiryDate) ? 'm-label-error' : ''}
+                >
+                  {dateLabel}
+                </label>
+                <div className="m-date-box-wrap">
+                  <DatePicker
+                    id="mobile-instant-date"
+                    ref={expiryDateRef}
+                    value={expiryDate}
+                    max={type === 'pending' ? todayISO : undefined}
+                    onChange={(value) => {
+                      setExpiryDate(value);
+                      clearError('expiryDate');
+                    }}
+                    aria-invalid={Boolean(errors.expiryDate)}
+                    aria-describedby={errors.expiryDate ? 'mobile-error-date' : undefined}
+                    className="m-date-control"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="m-compose-actions">
+              <MobileChannelActions onWhatsApp={sendWhatsApp} onSms={sendSMS} />
+            </div>
+
+            <div className="m-compose-preview-card" data-tour-id="tour-message-preview">
+              <div className="m-compose-preview-header">
+                <MessageSquare size={15} className="text-[#007aff]" />
+                <span>Message Preview</span>
+              </div>
+              <div className="glass-message-bubble font-gu-rounded" lang="gu">
+                {buildMessage({
+                  vehicleNumber: vehicleNumber || '[Vehicle Number]',
+                  clientName: getClientNameWithSuffix(clientName, nameSuffix) || '[Client Name]',
+                  phone: phoneNumber,
+                  phoneWithCode: '91' + phoneNumber,
+                  expiryDate: expiryDate || '[Expiry Date]',
+                  amount: amount || '[Amount]',
+                })}
+              </div>
+            </div>
+          </form>
+          {suffixPopover}
+        </div>
+      );
+    }
+    return (
+      <div className="glass-scroll-page glass-compose-page">
+        <PageHeading title={title + ' message'} description="Send a reminder using your saved template." />
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          onFocusCapture={handleFocusCapture}
+          onBlurCapture={handleBlurCapture}
+          className="glass-compose-layout"
+        >
+          <GlassCard
+            tourId="tour-message-form"
+            title="Client details"
+            description="Enter the recipient and vehicle information."
+            icon={<UserRound size={21} />}
+          >
+            <div className="glass-fields">
+              {fields.map((field) => (
+                <div className="glass-field" key={field.key}>
+                  <div className="glass-field-label-row flex items-center gap-2 mb-1.5">
+                    <label htmlFor={'desktop-instant-' + field.key} className="!mb-0 inline-flex items-center">
+                      {field.label}
+                      <span className="text-[var(--glass-rose)] ml-1">*</span>
+                    </label>
+                    {field.isClientName && (
+                      <button
+                        type="button"
+                        ref={desktopSuffixBtnRef}
+                        className="desktop-name-suffix-pill inline-flex items-center gap-1 text-[#007aff] dark:text-[#0a84ff] font-semibold text-[13px] leading-none whitespace-nowrap px-1.5 py-0.5 rounded-md hover:bg-blue-500/10 active:bg-blue-500/20 transition-all cursor-pointer select-none"
+                        onClick={() => {
+                          setSuffixOpen((prev) => !prev);
+                          triggerSoftHaptic();
+                        }}
+                        aria-haspopup="dialog"
+                        aria-expanded={suffixOpen}
+                        title="Choose honorific suffix (Bhai / Sinh / None)"
+                      >
+                        <span className="leading-none">{nameSuffix === 'sinh' ? 'Sinh' : nameSuffix === 'none' ? 'None' : 'Bhai'}</span>
+                        <ChevronsUpDown size={12} strokeWidth={2.5} className="text-[#007aff] dark:text-[#0a84ff] shrink-0" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="glass-input-wrap">
+                    <input
+                      id={'desktop-instant-' + field.key}
+                      ref={field.ref}
+                      value={field.value}
+                      type={field.kind}
+                      maxLength={field.key === 'phoneNumber' ? 10 : undefined}
+                      inputMode={field.kind === 'tel' ? 'numeric' : 'text'}
+                      placeholder={field.placeholder}
+                      onFocus={handleFieldFocus}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        field.set(
+                          field.key === 'phoneNumber'
+                            ? value.replace(/\D/g, '').slice(0, 10)
+                            : field.key === 'vehicleNumber'
+                              ? value.toUpperCase()
+                              : value,
+                        );
+                        clearError(field.key);
+                      }}
+                      onKeyDown={(event) => handleKeyDown(event, field.next)}
+                      aria-invalid={Boolean(errors[field.key])}
+                      aria-describedby={errors[field.key] ? 'desktop-error-' + field.key : undefined}
+                    />
+                    {field.value && (
+                      <button
+                        type="button"
+                        aria-label={'Clear ' + field.label.toLowerCase()}
+                        onClick={() => {
+                          field.set('');
+                          clearError(field.key);
+                          field.ref.current?.focus({ preventScroll: isDesktop });
+                          triggerSoftHaptic();
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <FieldFeedback id={'desktop-error-' + field.key} message={errors[field.key]} />
+                </div>
+              ))}
+              <div className="glass-field">
+                <label htmlFor="desktop-instant-date">
+                  {dateLabel}
+                  <span>*</span>
+                </label>
+                <DatePicker
+                  id="desktop-instant-date"
+                  ref={expiryDateRef}
+                  value={expiryDate}
+                  max={type === 'pending' ? todayISO : undefined}
+                  onFocus={handleFieldFocus}
+                  onChange={(value) => {
+                    setExpiryDate(value);
+                    clearError('expiryDate');
+                  }}
+                  onKeyDown={(event) => handleKeyDown(event, type === 'pending' ? amountRef : vehicleNumberRef)}
+                  aria-invalid={Boolean(errors.expiryDate)}
+                  aria-describedby={errors.expiryDate ? 'desktop-instant-date-error' : undefined}
+                  className="glass-date-button"
+                />
+                <FieldFeedback id="desktop-instant-date-error" message={errors.expiryDate} />
+              </div>
+              {type === 'pending' && (
+                <div className="glass-field">
+                  <label htmlFor="desktop-instant-amount">
+                    Amount (₹)<span>*</span>
                   </label>
                   <input
-                    id="instant-amount"
+                    id="desktop-instant-amount"
                     ref={amountRef}
                     type="number"
                     value={amount}
+                    placeholder="Enter amount"
                     onFocus={handleFieldFocus}
-                    onChange={(e) => {
-                      setAmount(e.target.value);
+                    onChange={(event) => {
+                      setAmount(event.target.value);
                       clearError('amount');
                     }}
-                    placeholder="Enter amount"
-                    className={inputClass('amount')}
+                    onKeyDown={(event) => handleKeyDown(event, vehicleNumberRef)}
                     aria-invalid={Boolean(errors.amount)}
-                    aria-describedby={errors.amount ? 'instant-amount-error' : undefined}
-                    onKeyDown={(e) => handleKeyDown(e, vehicleNumberRef)}
+                    aria-describedby={errors.amount ? 'desktop-instant-amount-error' : undefined}
                   />
-                  {errors.amount && (
-                    <p id="instant-amount-error" className="mt-1 text-xs text-red-500">
-                      {errors.amount}
-                    </p>
-                  )}
-                </motion.div>
+                  <FieldFeedback id="desktop-instant-amount-error" message={errors.amount} />
+                </div>
               )}
-            </AnimatePresence>
-
-            <motion.div className="flex gap-3 pt-2">
-              <motion.button
-                type="button"
-                onClick={sendWhatsApp}
-                className="flex-1 flex items-center justify-center gap-2 ios-btn-whatsapp"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <WhatsAppIcon className="w-5 h-5" />
+            </div>
+            <div className="glass-form-actions">
+              <button type="button" className="glass-button green" onClick={sendWhatsApp}>
+                <WhatsAppIcon className="h-5 w-5" />
                 WhatsApp
-              </motion.button>
-              <motion.button
-                type="button"
-                onClick={sendSMS}
-                className="flex-1 flex items-center justify-center gap-2 ios-btn-primary ios-btn-sms"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <SmsIcon className="w-5 h-5" />
+              </button>
+              <button type="button" className="glass-button primary" onClick={sendSMS}>
+                <SmsIcon className="h-5 w-5" />
                 SMS
-              </motion.button>
-            </motion.div>
-          </motion.form>
-        </motion.div>
-        <div style={{ height: `${spacerHeight}px` }} />
-      </motion.div>
-    </AnimatePresence>
-  );
+              </button>
+            </div>
+          </GlassCard>
+          <GlassCard
+            tourId="tour-message-preview"
+            title="Message preview"
+            description="Your current template and signature."
+            icon={<MessageSquare size={21} />}
+            className="glass-preview-card"
+          >
+            <div className="glass-message-bubble" lang="gu">
+              {buildMessage({
+                vehicleNumber: vehicleNumber || '[Vehicle Number]',
+                clientName: getClientNameWithSuffix(clientName, nameSuffix) || '[Client Name]',
+                phone: phoneNumber,
+                phoneWithCode: '91' + phoneNumber,
+                expiryDate: expiryDate || '[Expiry Date]',
+                amount: amount || '[Amount]',
+              })}
+            </div>
+            <p className="glass-footnote">
+              The selected channel opens with your message. Required fields are checked before you continue.
+            </p>
+          </GlassCard>
+        </form>
+        {suffixPopover}
+      </div>
+    );
+  }
+
 };
 
 export default FormPage;

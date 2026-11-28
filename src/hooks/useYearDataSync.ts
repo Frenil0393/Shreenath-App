@@ -6,16 +6,21 @@ import { YearData } from '../types';
 import { canonicalizeYearData, computeYearDataHash } from '../utils/yearData';
 import { isFirebaseConfigured } from '../lib/firebase';
 
-const STORAGE_KEY = 'clientYearData';
-
 export type SyncStatus = 'offline' | 'connecting' | 'syncing' | 'online' | 'error';
 
-const loadFromLocalStorage = (): YearData[] => {
+const getStorageKey = (branch: string) => `clientYearData_${branch}`;
+
+const loadFromLocalStorage = (branch: string): YearData[] => {
   if (typeof window === 'undefined') {
     return [];
   }
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const key = getStorageKey(branch);
+    let raw = window.localStorage.getItem(key);
+    // If jamkandorna and not yet cached under branch key, fallback to legacy key
+    if (!raw && branch === 'jamkandorna') {
+      raw = window.localStorage.getItem('clientYearData');
+    }
     if (!raw) {
       return [];
     }
@@ -27,12 +32,12 @@ const loadFromLocalStorage = (): YearData[] => {
   }
 };
 
-const persistToLocalStorage = (value: YearData[]) => {
+const persistToLocalStorage = (branch: string, value: YearData[]) => {
   if (typeof window === 'undefined') {
     return;
   }
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+    window.localStorage.setItem(getStorageKey(branch), JSON.stringify(value));
   } catch (error) {
     console.error('Failed to persist year data cache', error);
   }
@@ -50,18 +55,35 @@ interface UseYearDataSyncResult {
   refreshFromRemote: () => Promise<void>;
 }
 
-export const useYearDataSync = (): UseYearDataSyncResult => {
+export const useYearDataSync = (branchId: string = 'jamkandorna'): UseYearDataSyncResult => {
   const isRemoteEnabled = isFirebaseConfigured;
-  const [yearDataList, setYearDataListState] = useState<YearData[]>(() => loadFromLocalStorage());
+  const [yearDataList, setYearDataListState] = useState<YearData[]>(() => loadFromLocalStorage(branchId));
   const [status, setStatus] = useState<SyncStatus>(() => (isRemoteEnabled ? 'connecting' : 'offline'));
   const [error, setError] = useState<Error | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [isInitialSyncComplete, setInitialSyncComplete] = useState<boolean>(() => !isRemoteEnabled);
 
+  const currentData = useRef(yearDataList);
+  const ready = useRef(!isRemoteEnabled);
+  const hasReceivedInitialRemoteData = useRef(!isRemoteEnabled);
+  const pushLatest = useRef<(data: YearData[], hash: string) => Promise<void>>(async () => {});
   const remoteHashRef = useRef<string | null>(null);
   const lastPushedHashRef = useRef<string | null>(null);
   const isSyncingRef = useRef<boolean>(false);
   const pendingPushRef = useRef<{ data: YearData[]; hash: string } | null>(null);
+
+  // When branchId changes, switch local cache and reset sync markers
+  useEffect(() => {
+    const cached = loadFromLocalStorage(branchId);
+    currentData.current = cached;
+    setYearDataListState(cached);
+    ready.current = !isRemoteEnabled;
+    hasReceivedInitialRemoteData.current = !isRemoteEnabled;
+    setInitialSyncComplete(!isRemoteEnabled);
+    remoteHashRef.current = null;
+    lastPushedHashRef.current = null;
+    pendingPushRef.current = null;
+  }, [branchId, isRemoteEnabled]);
   useEffect(() => {
     if (!isRemoteEnabled) {
       return;
@@ -72,19 +94,26 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
 
     const start = async () => {
       try {
-        setStatus(prev => (prev === 'offline' ? 'connecting' : prev));
+        setStatus((prev) => (prev === 'offline' ? 'connecting' : prev));
         await ensureSharedUser();
         if (cancelled) {
           return;
         }
 
         unsubscribe = subscribeToRemoteYearData(
-          payload => {
+          (payload) => {
             // Debug: incoming remote payload
             // eslint-disable-next-line no-console
-            console.debug('[sync] remote payload received', { yearsCount: payload.data?.length ?? 0, updatedAt: payload.updatedAt });
-            remoteHashRef.current = computeYearDataHash(payload.data);
+            console.debug('[sync] remote payload received', {
+              yearsCount: payload.data?.length ?? 0,
+              updatedAt: payload.updatedAt,
+            });
+            const canonical = canonicalizeYearData(payload.data);
+            const isInitialDownload = !hasReceivedInitialRemoteData.current;
+            hasReceivedInitialRemoteData.current = true;
+            remoteHashRef.current = computeYearDataHash(canonical);
             lastPushedHashRef.current = remoteHashRef.current;
+            ready.current = true;
             setInitialSyncComplete(true);
             setStatus('online');
             if (payload.updatedAt) {
@@ -92,34 +121,38 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
             }
             setError(null);
 
-            // if we have a pending push (failed earlier while offline), try to push it now that remote is reachable
+            // On initial download (e.g. fresh install / new device):
+            // Always prioritize and display downloaded server data first.
+            // Clear any pending push that may have been triggered before downloading.
+            if (isInitialDownload) {
+              pendingPushRef.current = null;
+              currentData.current = canonical;
+              persistToLocalStorage(branchId, canonical);
+              setYearDataListState(canonical);
+              return;
+            }
+
+            // If we have a pending push from user edits made after initial sync:
             if (pendingPushRef.current) {
               const p = pendingPushRef.current;
               // eslint-disable-next-line no-console
               console.debug('[sync] remote available - attempting pending push', { hash: p.hash });
-              void pushRemote(p.data, p.hash);
-            }
-
-            setYearDataListState(prev => {
-              const canonical = canonicalizeYearData(payload.data);
-              const incomingHash = computeYearDataHash(canonical);
-              const previousHash = computeYearDataHash(prev);
-              if (incomingHash === previousHash) {
-                return prev;
+              void pushLatest.current(p.data, p.hash);
+            } else if (!isSyncingRef.current) {
+              if (computeYearDataHash(currentData.current) !== computeYearDataHash(canonical)) {
+                currentData.current = canonical;
+                persistToLocalStorage(branchId, canonical);
+                setYearDataListState(canonical);
               }
-              // Debug: remote -> local update
-              // eslint-disable-next-line no-console
-              console.debug('[sync] applying remote -> local update', { incomingHash, previousHash });
-              persistToLocalStorage(canonical);
-              return canonical;
-            });
+            }
           },
-          listenerError => {
+          (listenerError) => {
             // eslint-disable-next-line no-console
             console.error('Remote sync listener error', listenerError);
             setError(listenerError);
             setStatus('error');
           },
+          branchId,
         );
       } catch (authError) {
         if (cancelled) {
@@ -138,28 +171,43 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [isRemoteEnabled]);
+  }, [isRemoteEnabled, branchId]);
 
   const pushRemote = useCallback(
     async (data: YearData[], hash: string) => {
-      if (!isRemoteEnabled || !isInitialSyncComplete) {
+      if (!isRemoteEnabled) return;
+      // Never push to server until initial download from server is complete
+      if (!hasReceivedInitialRemoteData.current) {
+        // eslint-disable-next-line no-console
+        console.debug('[sync] pushRemote blocked: waiting for initial server download');
+        return;
+      }
+      if (!ready.current || isSyncingRef.current) {
+        pendingPushRef.current = { data, hash };
         return;
       }
       // Debug: check why we might skip pushing
       // eslint-disable-next-line no-console
-      console.debug('[sync] pushRemote called', { hash, remoteHash: remoteHashRef.current, lastPushedHash: lastPushedHashRef.current });
+      console.debug('[sync] pushRemote called', {
+        hash,
+        remoteHash: remoteHashRef.current,
+        lastPushedHash: lastPushedHashRef.current,
+      });
       if (hash === remoteHashRef.current || hash === lastPushedHashRef.current) {
+        if (pendingPushRef.current?.hash === hash) pendingPushRef.current = null;
         // eslint-disable-next-line no-console
         console.debug('[sync] pushRemote skipped: hash matches remote/lastPushed', { hash });
         return;
       }
+      let succeeded = false;
       try {
         isSyncingRef.current = true;
-        setStatus(prev => (prev === 'online' ? 'syncing' : prev));
+        setStatus((prev) => (prev === 'online' ? 'syncing' : prev));
         // Debug: starting upload
         // eslint-disable-next-line no-console
         console.debug('[sync] uploading remote year data', { yearsCount: data?.length ?? 0 });
-        await uploadRemoteYearData(data);
+        await uploadRemoteYearData(data, branchId);
+        succeeded = true;
         lastPushedHashRef.current = hash;
         // clear any pending push that matches what we just pushed
         if (pendingPushRef.current && pendingPushRef.current.hash === hash) {
@@ -176,15 +224,22 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
         // mark offline so UI shows not-connected state and store pending push for retry
         setStatus('offline');
         lastPushedHashRef.current = null;
-        pendingPushRef.current = { data, hash };
+        // Preserve a more recent edit queued while this request was in flight.
+        pendingPushRef.current ??= { data, hash };
         // eslint-disable-next-line no-console
         console.error('[sync] upload failed', normalized);
       } finally {
         isSyncingRef.current = false;
+        if (succeeded && pendingPushRef.current && pendingPushRef.current.hash !== hash) {
+          const pending = pendingPushRef.current;
+          void pushLatest.current(pending.data, pending.hash);
+        }
       }
     },
-    [isRemoteEnabled, isInitialSyncComplete],
+    [isRemoteEnabled, isInitialSyncComplete, branchId],
   );
+
+  pushLatest.current = pushRemote;
 
   // when the browser/device regains network connectivity, try to push any pending changes
   useEffect(() => {
@@ -221,25 +276,17 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
 
   const setYearDataList = useCallback(
     (value: YearData[] | ((prev: YearData[]) => YearData[])) => {
-      let canonicalForPush: YearData[] | null = null;
-      let hashForPush: string | null = null;
-
-      setYearDataListState(prev => {
-        const nextValue = typeof value === 'function' ? (value as (current: YearData[]) => YearData[])(prev) : value;
-        const canonical = canonicalizeYearData(nextValue);
-        persistToLocalStorage(canonical);
-        canonicalForPush = canonical;
-        hashForPush = computeYearDataHash(canonical);
-        // eslint-disable-next-line no-console
-        console.debug('[sync] setYearDataList local update', { hashForPush, yearsCount: canonical?.length ?? 0 });
-        return canonical;
-      });
-
-      if (canonicalForPush && hashForPush) {
-        void pushRemote(canonicalForPush, hashForPush);
-      }
+      const previous = currentData.current;
+      const next = typeof value === 'function' ? value(previous) : value;
+      const canonical = canonicalizeYearData(next);
+      const hash = computeYearDataHash(canonical);
+      if (hash === computeYearDataHash(previous)) return;
+      currentData.current = canonical;
+      persistToLocalStorage(branchId, canonical);
+      setYearDataListState(canonical);
+      void pushRemote(canonical, hash);
     },
-    [pushRemote],
+    [pushRemote, branchId],
   );
 
   const triggerSync = useCallback(async () => {
@@ -249,14 +296,14 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
     if (isSyncingRef.current) {
       return;
     }
-    const canonical = canonicalizeYearData(yearDataList);
+    const canonical = canonicalizeYearData(currentData.current);
     const hash = computeYearDataHash(canonical);
     await pushRemote(canonical, hash);
   }, [isRemoteEnabled, pushRemote, yearDataList]);
 
   useEffect(() => {
-    persistToLocalStorage(yearDataList);
-  }, [yearDataList]);
+    persistToLocalStorage(branchId, yearDataList);
+  }, [branchId, yearDataList]);
 
   useEffect(() => {
     if (!isRemoteEnabled) {
@@ -276,9 +323,9 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
     refreshFromRemote: async () => {
       if (!isRemoteEnabled) return;
       try {
-        setStatus(prev => (prev === 'offline' ? 'connecting' : prev));
+        setStatus((prev) => (prev === 'offline' ? 'connecting' : prev));
         // fetch remote snapshot once
-        const payload = await fetchRemoteYearData();
+        const payload = await fetchRemoteYearData(branchId);
         if (!payload) {
           // nothing available remotely
           setInitialSyncComplete(true);
@@ -290,10 +337,10 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
         remoteHashRef.current = computeYearDataHash(canonical);
         lastPushedHashRef.current = remoteHashRef.current;
         pendingPushRef.current = null;
-        setYearDataListState(() => {
-          persistToLocalStorage(canonical);
-          return canonical;
-        });
+        currentData.current = canonical;
+        ready.current = true;
+        persistToLocalStorage(branchId, canonical);
+        setYearDataListState(canonical);
         setInitialSyncComplete(true);
         setStatus('online');
         if (payload.updatedAt) setLastSyncedAt(payload.updatedAt);
@@ -306,3 +353,6 @@ export const useYearDataSync = (): UseYearDataSyncResult => {
     },
   };
 };
+
+
+1008154
