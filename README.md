@@ -13,20 +13,20 @@
   </tr>
 </table>
 
-# Shreenath Auto (v4.5.0)
+# Shreenath Auto (v5.0.0)
 
 **Dual-Branch Vehicle Insurance, Compliance & Automated Gujarati Reminder Platform**
 *Windows 10/11 (x64) • Windows 7 (32-bit `ia32`) • Android (`com.shreenath.auto`) • Web*
 
-[![Version](https://img.shields.io/badge/version-4.5.0-007AFF?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-5.0.0-007AFF?style=flat-square)](#)
 [![Desktop](https://img.shields.io/badge/Desktop-Electron%2033%20%7C%20Win7%2022-1D1D1F?style=flat-square)](#windows-7-32-bit--windows-1011-x64-architecture)
 [![Android](https://img.shields.io/badge/Android-Capacitor%206-34C759?style=flat-square)](#project-structure)
 [![WhatsApp](https://img.shields.io/badge/Automation-Embedded%20OpenWA-25D366?style=flat-square)](#3-zero-config-embedded-openwa--automated-messaging)
 [![Support](https://img.shields.io/badge/Support-%2B91%2098245%2066262-FF9500?style=flat-square)](#support--contact)
 
-[Overview](#overview) • [Visual Showcase](#visual-showcase) • [Fluid Blur & Gestures](#custom-6px-frosted-blur--gesture-physics) • [Core Features](#core-features) • [Architecture](#system-architecture) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
+[Overview](#overview) • [Visual Showcase](#visual-showcase) • [120Hz Motion & Blur](#custom-6px-frosted-blur--gesture-physics) • [Core Features](#core-features) • [Architecture & DFDs](./Project-Diagrams/README.md) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
 
-> 📊 **Launch Presentation Included:** Open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx) for the animated Gujarati-English launch showcase.
+> 📊 **Launch Presentation & Diagrams:** Open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx) for the animated Gujarati-English keynote deck, or browse [Project-Diagrams/](./Project-Diagrams/README.md) for complete DFDs, architecture maps, codebase line metrics, Indian pricing, and the [v5.0.0 GitHub Release Guide](./Project-Diagrams/11-GitHub-Release-And-Update-Guide.md).
 
 </div>
 
@@ -38,8 +38,8 @@
 
 It tracks five compliance categories (**Insurance**, **PUC**, **Fitness**, **Registration**, and **Pending Fees**), extracts details directly from policy PDFs, synchronizes branch data in real time across PC and Android via Firebase Firestore, backs up daily at **5:00 PM**, and dispatches personalized Gujarati WhatsApp and SMS renewal alerts through a **zero-config embedded OpenWA engine** — including full native support on legacy **Windows 7 32-bit** branch machines.
 
-### Highlights in v4.5.0
-- **Unified `6px` Frosted Backdrop Blur & Spring Gestures**: Consistent `0px ↔ 6px` synchronized blur across desktop modals, mobile action sheets, drag-to-dismiss popups, and swipe-right mobile sidebar navigation ([`src/utils/motion.ts`](./src/utils/motion.ts), [`src/hooks/useSyncedOverlay.ts`](./src/hooks/useSyncedOverlay.ts)).
+### Highlights in v5.0.0
+- **Zero-Jitter 120Hz Compositor Motion & `6px` Frosted Blur**: Cold-frame synchronized rAF entrance timing, fixed GPU `6px` frosted backdrop scrim with 1:1 drag-to-dismiss opacity ramp, idle route chunk preloading, and single-pass `RecordFormModal` state initialization ([`src/utils/motion.ts`](./src/utils/motion.ts), [`src/hooks/useSyncedOverlay.ts`](./src/hooks/useSyncedOverlay.ts)).
 - **First-Class Windows 7 (32-bit / `ia32`) Native OpenWA**: Custom Electron 22.3.27 entry ([`electron/main-win7.cjs`](./electron/main-win7.cjs)) + Node Web-API polyfill runner ([`electron/win7-openwa-runner.cjs`](./electron/win7-openwa-runner.cjs)) + Chromium browser host ([`electron/win7-browser-host.cjs`](./electron/win7-browser-host.cjs)) so OpenWA Dashboard and QR code generation work locally on Windows 7 without an external server.
 - **Zero-Config OpenWA Setup & Persistent Sessions**: Auto-generates local API credentials ([`electron/device-api-manager.cjs`](./electron/device-api-manager.cjs)), detects system Chrome/Edge/Brave automatically, and preserves WhatsApp sessions across updates.
 - **Platform-Native App Icons**: Dedicated [PC Icon](./App%20Icon/PC%20Icon.png) and [Mobile Icon](./App%20Icon/Mobile%20Icon.png) integrated across Desktop installers, app header, Settings, and Android adaptive launcher icons.
@@ -286,8 +286,9 @@ V2/
 ├── capacitor.config.ts                 # Capacitor 6 configuration
 ├── electron-builder-win7.json          # Windows 7 32-bit NSIS installer config
 ├── firestore.rules                     # Firebase Firestore branch shard security rules
+├── Project-Diagrams/                   # System Architecture, DFD L0-L2, Code Metrics, Indian Pricing & Release Guide
 ├── Shreenath-Auto-v4.5.0-Launch.pptx   # Gujarati-English launch presentation
-└── package.json                        # App manifest (v4.5.0) & npm scripts
+└── package.json                        # App manifest (v5.0.0) & npm scripts
 ```
 
 > **Ignored folders & build outputs (`.gitignore`):** `node_modules/`, `OpenWA/node_modules/`, `OpenWA/dashboard/node_modules/`, `dist/`, `release/`, `Installers/`, `*.apk`, `OpenWA/dist/`, `OpenWA/dashboard/dist/`, `OpenWA/.wwebjs_cache/`, `OpenWA/data/`, `OpenWA/sdk/java/target/`, `build/OpenWA*.zip`, `build/cache/`, `android/.gradle/`, `android/app/build/`, `*.log`, and temporary tool caches are excluded from Git so only source code, configuration, assets, and documentation are pushed.
@@ -349,9 +350,9 @@ node scripts/check-notification-fixtures.cjs
 
 | Target Platform | Command | Output Artifact |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 4.5.0-x64.exe` |
-| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 4.5.0-ia32-win7.exe` |
-| **Android Mobile (`.apk`)** | `npm run build:web && npm run android` | Opens Android Studio for signed `.apk` build (`versionCode 45`) |
+| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.0.0-x64.exe` |
+| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.0.0-ia32-win7.exe` |
+| **Android Mobile (`.apk`)** | `npm run build:web && npm run android` | Opens Android Studio / Gradle for signed `.apk` build (`versionCode 50`) |
 
 > Note: `npm run build:desktop-win7` automatically switches `package.json` main to `electron/main-win7.cjs`, packages `OpenWA-win7.zip`, builds the `ia32` NSIS installer via [`electron-builder-win7.json`](./electron-builder-win7.json), and restores `electron/main.cjs`.
 
@@ -383,7 +384,7 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
   - Verify **Google Chrome** or **Microsoft Edge** is installed (`electron/openwa-lifecycle.cjs` resolves standard Chrome/Edge/Brave paths automatically).
   - Open the **OpenWA** tab and click **Retry** after cold startup if port `2785` is still initializing.
 - **Windows 7 (32-bit) PC issues**:
-  - Ensure the **`Shreenath Auto Setup 4.5.0-ia32-win7.exe`** installer is installed (not the `x64` installer) along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
+  - Ensure the **`Shreenath Auto Setup 5.0.0-ia32-win7.exe`** installer is installed (not the `x64` installer) along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
 - **Automatic reminders paused**:
   - Check **Dashboard -> Auto Reminder** toggle and confirm the **OpenWA** session status shows **Connected** (`ready`).
   - Clients whose phone numbers lack WhatsApp appear in **Follow-up Calls** (`failed_no_whatsapp`) so staff can contact them by phone.
@@ -402,5 +403,5 @@ For technical help, branch onboarding, installation assistance, backups, or upda
 ---
 
 <div align="center">
-  <sub>Built by <b>Shreenath Developers</b> · v4.5.0 · Jamkandorna &amp; Dhoraji</sub>
+  <sub>Built by <b>Shreenath Developers</b> · v5.0.0 · Jamkandorna &amp; Dhoraji</sub>
 </div>

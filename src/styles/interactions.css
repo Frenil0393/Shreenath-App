@@ -50,8 +50,10 @@
   inset: 0;
   pointer-events: auto;
   background: var(--apple-overlay);
-  will-change: opacity, backdrop-filter;
+  will-change: opacity;
   transform: translateZ(0);
+  backface-visibility: hidden;
+  contain: strict;
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .modal-scrim {
@@ -84,6 +86,9 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 .alert-surface {
   width: min(100%, 360px);

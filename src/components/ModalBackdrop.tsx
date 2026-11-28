@@ -10,7 +10,7 @@ import {
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { useSyncedScrim } from '../hooks/useSyncedOverlay';
-import { appleCloseTransition, appleUnitSpring, clamp01 } from '../utils/motion';
+import { appleCloseTransition, appleUnitSpring, clamp01, scheduleAfterColdFrame } from '../utils/motion';
 
 type Props = HTMLAttributes<HTMLDivElement> & { dialogRef?: RefObject<HTMLElement> };
 
@@ -65,30 +65,36 @@ export default function ModalBackdrop({ children, className = '', dialogRef, ...
     const unsubscribe = progress.on('change', (v) => applyPanelFrame(v, false));
 
     let cancelled = false;
+    let control: AnimationPlaybackControlsWithThen | null = null;
     const transition = reducedMotion
       ? { duration: 0.08 }
       : present
         ? appleUnitSpring
         : appleCloseTransition;
-    const control: AnimationPlaybackControlsWithThen = animate(progress, present ? 1 : 0, transition);
+    const coldOpen = present && progress.get() < 0.02;
 
-    control.then(
-      () => {
-        if (cancelled) return;
-        applyPanelFrame(present ? 1 : 0, true);
-        if (!presentRef.current) {
-          remove.current?.();
-        }
-      },
-      () => {
-        /* Interrupted by reopen or unmount; live MotionValue value is preserved automatically. */
-      },
-    );
+    const cancelColdSchedule = scheduleAfterColdFrame(coldOpen, () => {
+      if (cancelled) return;
+      control = animate(progress, present ? 1 : 0, transition);
+      control.then(
+        () => {
+          if (cancelled) return;
+          applyPanelFrame(present ? 1 : 0, true);
+          if (!presentRef.current) {
+            remove.current?.();
+          }
+        },
+        () => {
+          /* Interrupted by reopen or unmount; live MotionValue value is preserved automatically. */
+        },
+      );
+    });
 
     return () => {
       cancelled = true;
+      cancelColdSchedule();
       unsubscribe();
-      control.stop();
+      control?.stop();
     };
   }, [present, reducedMotion, progress]);
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const isOpenWABrowserHost = process.argv.includes('--openwa-browser');
@@ -432,9 +432,11 @@ ipcMain.handle('sessions:status', async (_event, sessionId) => {
 // ========== End Device API Handlers ==========
 
 function createWindow() {
+  Menu.setApplicationMenu(null);
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'dist', 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -442,6 +444,11 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+
+  win.setMenuBarVisibility(false);
+  if (typeof win.removeMenu === 'function') {
+    win.removeMenu();
+  }
 
   configureWindowLinks(win, shell);
 
@@ -483,7 +490,14 @@ if (isOpenWABrowserHost) {
       ensureDirectorySync(logFileDir);
       const logFilePath = path.join(logFileDir, 'openwa.log');
 
-      const alreadyRunning = await isOpenWAHealthy(2785, 1000);
+      const { resolveReusableOrRestartOpenWA } = require('./openwa-health.cjs');
+      const alreadyRunning = await resolveReusableOrRestartOpenWA({
+        port: 2785,
+        isHealthyFn: isOpenWAHealthy,
+        stopFn: stopOpenWAServerGracefully,
+        apiKey: OPENWA_API_KEY,
+        logPrefix: '[Electron Win7]',
+      });
 
       if (alreadyRunning) {
         console.log('[Electron Win7] Reusing existing healthy OpenWA server on port 2785.');

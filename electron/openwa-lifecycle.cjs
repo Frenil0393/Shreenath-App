@@ -308,57 +308,108 @@ function finalizeOpenWAExtraction(zip, destOpenWAFolder, serverScript, hashFile,
   }
 }
 
+function hasCompleteOpenWAExtraction(baseFolder) {
+  const markers = [
+    path.join(baseFolder, 'dist', 'main.js'),
+    path.join(baseFolder, 'dashboard', 'dist', 'index.html'),
+    path.join(baseFolder, 'node_modules', 'dotenv', 'package.json'),
+    path.join(baseFolder, 'node_modules', 'archiver', 'package.json'),
+    path.join(baseFolder, 'node_modules', 'better-sqlite3', 'package.json'),
+  ];
+  return markers.every((p) => fs.existsSync(p));
+}
+
+function tryExtractWithNativeTarAsync(zipPath, stagingFolder) {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') {
+      resolve(false);
+      return;
+    }
+    const { execFile } = require('child_process');
+    execFile(
+      'tar.exe',
+      ['-xf', zipPath, '-C', stagingFolder],
+      { timeout: 60000, windowsHide: true },
+      (err) => {
+        resolve(!err && hasCompleteOpenWAExtraction(stagingFolder));
+      },
+    );
+  });
+}
+
 async function extractOpenWAArchiveAsync({ zipPath, destOpenWAFolder, config }) {
   const { serverScript, hashFile, zipHash, needsExtraction } = getArchiveExtractionPlan({
     zipPath,
     destOpenWAFolder,
     config,
   });
-  if (!needsExtraction) return serverScript;
+  if (!needsExtraction && hasCompleteOpenWAExtraction(destOpenWAFolder)) {
+    return serverScript;
+  }
 
-  console.log('[Electron] Extracting OpenWA.zip to AppData...');
+  console.log('[Electron] Extracting OpenWA.zip to staging folder...');
   const startedAt = Date.now();
+  const stagingFolder = `${destOpenWAFolder}.staging`;
+  const backupFolder = `${destOpenWAFolder}.old`;
   try {
-    if (fs.existsSync(destOpenWAFolder)) {
-      await fs.promises.rm(destOpenWAFolder, { recursive: true, force: true });
-    }
-    await fs.promises.mkdir(destOpenWAFolder, { recursive: true });
+    await fs.promises.rm(stagingFolder, { recursive: true, force: true });
+    await fs.promises.rm(backupFolder, { recursive: true, force: true });
+    await fs.promises.mkdir(stagingFolder, { recursive: true });
 
     const AdmZip = require('adm-zip');
     const zip = new AdmZip(zipPath);
-    const entries = zip.getEntries();
-    const resolvedRoot = path.resolve(destOpenWAFolder);
-    const createdDirs = new Set([resolvedRoot]);
-    const ensureDir = (dirPath) => {
-      if (!createdDirs.has(dirPath)) {
-        fs.mkdirSync(dirPath, { recursive: true });
-        createdDirs.add(dirPath);
-      }
-    };
 
-    const BATCH_SIZE = 48;
-    for (let i = 0; i < entries.length; i += BATCH_SIZE) {
-      const slice = entries.slice(i, i + BATCH_SIZE);
-      for (const entry of slice) {
-        const destPath = path.resolve(resolvedRoot, entry.entryName);
-        if (!destPath.startsWith(resolvedRoot + path.sep) && destPath !== resolvedRoot) continue;
-        if (entry.isDirectory) {
-          ensureDir(destPath);
-        } else {
-          ensureDir(path.dirname(destPath));
-          const data = entry.getData();
-          if (data) {
-            fs.writeFileSync(destPath, data);
+    const extractedByTar = await tryExtractWithNativeTarAsync(zipPath, stagingFolder);
+    if (!extractedByTar) {
+      await fs.promises.rm(stagingFolder, { recursive: true, force: true });
+      await fs.promises.mkdir(stagingFolder, { recursive: true });
+      const entries = zip.getEntries();
+      const resolvedRoot = path.resolve(stagingFolder);
+      const createdDirs = new Set([resolvedRoot]);
+      const ensureDir = (dirPath) => {
+        if (!createdDirs.has(dirPath)) {
+          fs.mkdirSync(dirPath, { recursive: true });
+          createdDirs.add(dirPath);
+        }
+      };
+
+      const BATCH_SIZE = 48;
+      for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+        const slice = entries.slice(i, i + BATCH_SIZE);
+        for (const entry of slice) {
+          const destPath = path.resolve(resolvedRoot, entry.entryName);
+          if (!destPath.startsWith(resolvedRoot + path.sep) && destPath !== resolvedRoot) continue;
+          if (entry.isDirectory) {
+            ensureDir(destPath);
+          } else {
+            ensureDir(path.dirname(destPath));
+            const data = entry.getData();
+            if (data) {
+              fs.writeFileSync(destPath, data);
+            }
           }
         }
+        await new Promise((resolve) => setImmediate(resolve));
       }
-      await new Promise((resolve) => setImmediate(resolve));
     }
 
-    finalizeOpenWAExtraction(zip, destOpenWAFolder, serverScript, hashFile, zipHash);
+    const stagingServer = path.join(stagingFolder, 'dist', 'main.js');
+    const stagingHash = path.join(stagingFolder, 'OpenWA.zip.hash');
+    finalizeOpenWAExtraction(zip, stagingFolder, stagingServer, stagingHash, zipHash);
+
+    if (fs.existsSync(destOpenWAFolder)) {
+      await fs.promises.rename(destOpenWAFolder, backupFolder);
+    }
+    await fs.promises.rename(stagingFolder, destOpenWAFolder);
+    await fs.promises.rm(backupFolder, { recursive: true, force: true }).catch(() => {});
+
     console.log(`[Electron] OpenWA.zip extraction completed in ${((Date.now() - startedAt) / 1000).toFixed(1)}s.`);
   } catch (err) {
     console.error('[Electron] Failed to extract OpenWA.zip:', err);
+    if (!fs.existsSync(destOpenWAFolder) && fs.existsSync(backupFolder)) {
+      await fs.promises.rename(backupFolder, destOpenWAFolder).catch(() => {});
+    }
+    await fs.promises.rm(stagingFolder, { recursive: true, force: true }).catch(() => {});
   }
   return serverScript;
 }

@@ -3,7 +3,7 @@ import RecordEditor from './desktop/RecordEditor';
 import MobileRecordEditor from './mobile/MobileRecordEditor';
 import MobileDialog from './mobile/MobileDialog';
 import { useDesktopLayout } from '../hooks/useDesktopLayout';
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useId } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
 import { RecordType } from '../types';
@@ -49,82 +49,116 @@ const createEmptyForm = (): RecordFormData => ({
   notes: '',
 });
 
-const RecordFormModal: React.FC<RecordFormModalProps> = ({
-  isOpen,
-  onClose,
-  onSave,
-  title,
-  activeTab,
-  insuranceCompanies,
-  initialData,
-  onQuickWhatsApp,
-  onQuickSms,
-  onDeleteRequest,
-  isEditing = false,
-}) => {
-  const isDesktop = useDesktopLayout();
-  const formId = useId();
+const RecordFormModal: React.FC<RecordFormModalProps> = (props) => {
   const [portalNode, setPortalNode] = useState<HTMLElement | null>(null);
-  const [formData, setFormData] = useState<RecordFormData>(createEmptyForm());
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
-  const [formErrors, setFormErrors] = useState<FormErrors>({});
-  const [insuranceInputMode, setInsuranceInputMode] = useState<'list' | 'custom'>(() =>
-    insuranceCompanies?.length ? 'list' : 'custom',
-  );
-  const initialSnapshotRef = useRef<RecordFormData>(createEmptyForm());
-  const normalizedCompanies = useMemo(
-    () => insuranceCompanies.map((company) => company.trim()).filter(Boolean),
-    [insuranceCompanies],
-  );
-  const insuranceOptions = useMemo<IosSelectOption[]>(() => {
-    if (!normalizedCompanies.length) {
-      return [];
-    }
-    return [
-      ...normalizedCompanies.map((company) => ({ value: company, label: company })),
-      { value: '__custom', label: 'Other (type manually)' },
-    ];
-  }, [normalizedCompanies]);
+  const openCountRef = useRef(0);
+  const wasOpenRef = useRef(false);
+  if (props.isOpen && !wasOpenRef.current) {
+    openCountRef.current += 1;
+  }
+  wasOpenRef.current = props.isOpen;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-
     const node = document.createElement('div');
     node.className = 'record-form-modal-portal';
     document.body.appendChild(node);
     setPortalNode(node);
-
     return () => {
       document.body.removeChild(node);
       setPortalNode(null);
     };
   }, []);
 
-  const wasOpen = useRef(false);
-  useLayoutEffect(() => {
-    if (!isOpen) {
-      wasOpen.current = false;
-      return;
+  const closeDiscardAndParent = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
     }
-    if (wasOpen.current) return;
-    wasOpen.current = true;
-    const nextData = initialData ? { ...createEmptyForm(), ...initialData } : createEmptyForm();
-    initialSnapshotRef.current = nextData;
-    setFormData(nextData);
-    setFormErrors({});
     setShowDiscardConfirm(false);
-    const normalizedInitialCompany = initialData?.insuranceCompany?.trim() ?? '';
-    const desiredMode = !normalizedCompanies.length
-      ? 'custom'
-      : normalizedInitialCompany && !normalizedCompanies.includes(normalizedInitialCompany)
-        ? 'custom'
-        : 'list';
-    setInsuranceInputMode((previous) => (previous === desiredMode ? previous : desiredMode));
-  }, [isOpen, normalizedCompanies, initialData]);
+    props.onClose();
+  }, [props]);
 
-  const hasChanges = useMemo(() => {
-    return JSON.stringify(formData) !== JSON.stringify(initialSnapshotRef.current);
-  }, [formData]);
+  if (!portalNode) return null;
+
+  return createPortal(
+    <>
+      <AnimatePresence>
+        {props.isOpen && (
+          <RecordFormSession
+            key={`form-session-${openCountRef.current}`}
+            {...props}
+            onRequestDiscard={() => setShowDiscardConfirm(true)}
+            onCloseClean={closeDiscardAndParent}
+          />
+        )}
+      </AnimatePresence>
+
+      <IosDialog
+        isOpen={showDiscardConfirm}
+        onClose={() => setShowDiscardConfirm(false)}
+        onConfirm={closeDiscardAndParent}
+        title="Discard changes?"
+        message="You have unsaved edits. Are you sure you want to close without saving?"
+        type="confirm"
+        confirmText="Discard"
+        cancelText="Keep Editing"
+      />
+    </>,
+    portalNode,
+  );
+};
+
+interface RecordFormSessionProps extends RecordFormModalProps {
+  onRequestDiscard: () => void;
+  onCloseClean: () => void;
+}
+
+const RecordFormSession: React.FC<RecordFormSessionProps> = ({
+  title,
+  activeTab,
+  insuranceCompanies,
+  initialData,
+  onSave,
+  onQuickWhatsApp,
+  onQuickSms,
+  onDeleteRequest,
+  isEditing = false,
+  onRequestDiscard,
+  onCloseClean,
+}) => {
+  const isDesktop = useDesktopLayout();
+  const formId = useId();
+  const initialSnapshot = useMemo(
+    () => (initialData ? { ...createEmptyForm(), ...initialData } : createEmptyForm()),
+    // Snapshot initial form data once when the modal session mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const normalizedCompanies = useMemo(
+    () => insuranceCompanies.map((company) => company.trim()).filter(Boolean),
+    [insuranceCompanies],
+  );
+  const insuranceOptions = useMemo<IosSelectOption[]>(() => {
+    if (!normalizedCompanies.length) return [];
+    return [
+      ...normalizedCompanies.map((company) => ({ value: company, label: company })),
+      { value: '__custom', label: 'Other (type manually)' },
+    ];
+  }, [normalizedCompanies]);
+
+  const [formData, setFormData] = useState<RecordFormData>(initialSnapshot);
+  const [formErrors, setFormErrors] = useState<FormErrors>({});
+  const [insuranceInputMode, setInsuranceInputMode] = useState<'list' | 'custom'>(() => {
+    const initCo = initialSnapshot.insuranceCompany.trim();
+    if (!normalizedCompanies.length) return 'custom';
+    return initCo && !normalizedCompanies.includes(initCo) ? 'custom' : 'list';
+  });
+
+  const hasChanges = useMemo(
+    () => JSON.stringify(formData) !== JSON.stringify(initialSnapshot),
+    [formData, initialSnapshot],
+  );
 
   const todayISO = useMemo(() => {
     const today = new Date();
@@ -143,32 +177,20 @@ const RecordFormModal: React.FC<RecordFormModalProps> = ({
     const trimmedAmount = formData.amount.trim();
     const trimmedNotes = formData.notes.trim();
 
-    if (!trimmedVehicle) {
-      errors.vehicleNumber = 'Enter a vehicle number';
-    }
-
-    if (!trimmedName) {
-      errors.clientName = 'Enter the client name';
-    }
-
-    if (numericPhone.length !== 10) {
-      errors.phoneNumber = 'Enter 10-digit number';
-    }
-
+    if (!trimmedVehicle) errors.vehicleNumber = 'Enter a vehicle number';
+    if (!trimmedName) errors.clientName = 'Enter the client name';
+    if (numericPhone.length !== 10) errors.phoneNumber = 'Enter 10-digit number';
     if (!trimmedDate) {
       errors.expiryDate = activeTab === 'pending' ? 'Due date required' : 'Expiry date required';
     } else if (activeTab === 'pending' && trimmedDate > todayISO) {
       errors.expiryDate = 'Use today or earlier';
     }
-
-    if (activeTab === 'pending' && !trimmedAmount) {
-      errors.amount = 'Amount required';
-    }
+    if (activeTab === 'pending' && !trimmedAmount) errors.amount = 'Amount required';
 
     setFormErrors(errors);
     if (Object.keys(errors).length) {
       requestAnimationFrame(() =>
-        portalNode?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus({ preventScroll: isDesktop }),
+        document.querySelector<HTMLElement>('.record-form-modal-portal [aria-invalid="true"]')?.focus({ preventScroll: isDesktop }),
       );
       return null;
     }
@@ -183,29 +205,23 @@ const RecordFormModal: React.FC<RecordFormModalProps> = ({
       vehicleDetails: formData.vehicleDetails.trim(),
       notes: trimmedNotes,
     };
-  }, [activeTab, formData, todayISO, portalNode, isDesktop]);
+  }, [activeTab, formData, todayISO, isDesktop]);
 
   const handleSave = useCallback(() => {
     const validated = validateForm();
-    if (!validated) {
-      return;
-    }
+    if (!validated) return;
     onSave(validated);
   }, [onSave, validateForm]);
 
-  const closeWithoutPrompt = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
+  const handleRequestClose = useCallback(() => {
+    if (hasChanges) {
+      onRequestDiscard();
+    } else {
+      onCloseClean();
     }
-    setShowDiscardConfirm(false);
-    onClose();
-  }, [onClose]);
+  }, [hasChanges, onCloseClean, onRequestDiscard]);
 
   useEffect(() => {
-    if (!isOpen) {
-      return undefined;
-    }
-
     const handleKeydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing) return;
       if (!isDesktop && document.querySelector('.anchored-popover,.m-calendar-dialog')) return;
@@ -221,122 +237,79 @@ const RecordFormModal: React.FC<RecordFormModalProps> = ({
 
       if (!isModifierPressed && !event.altKey && key === 'escape') {
         event.preventDefault();
-        if (hasChanges) {
-          setShowDiscardConfirm(true);
-        } else {
-          closeWithoutPrompt();
-        }
+        handleRequestClose();
       }
     };
 
     window.addEventListener('keydown', handleKeydown);
     return () => window.removeEventListener('keydown', handleKeydown);
-  }, [closeWithoutPrompt, handleSave, hasChanges, isOpen, isDesktop]);
-
+  }, [handleRequestClose, handleSave, isDesktop]);
 
   const clearError = (field: FormField) => {
     setFormErrors((previous) => {
-      if (!previous[field]) {
-        return previous;
-      }
+      if (!previous[field]) return previous;
       const next = { ...previous };
       delete next[field];
       return next;
     });
   };
 
-  const handleDiscardConfirmed = () => {
-    setFormData(initialSnapshotRef.current);
-    closeWithoutPrompt();
-  };
-
-  const handleRequestClose = () => {
-    if (hasChanges) {
-      setShowDiscardConfirm(true);
-    } else {
-      closeWithoutPrompt();
-    }
-  };
-
-
-  if (!portalNode) {
-    return null;
-  }
-
   const Editor = isDesktop ? RecordEditor : MobileRecordEditor;
   const editorContent = (
-                <Editor
-                  title={title}
-                  titleId={formId + '-title'}
-                  type={activeTab}
-                  value={formData}
-                  errors={formErrors}
-                  onField={(key, value) => {
-                    setFormData((previous) => ({ ...previous, [key]: value }));
-                    if (
-                      key === 'vehicleNumber' ||
-                      key === 'clientName' ||
-                      key === 'phoneNumber' ||
-                      key === 'expiryDate' ||
-                      key === 'amount'
-                    )
-                      clearError(key);
-                  }}
-                  onClose={handleRequestClose}
-                  onSave={handleSave}
-                  editing={isEditing}
-                  today={todayISO}
-                  companyMode={insuranceInputMode}
-                  companies={insuranceOptions}
-                  onCompanyMode={setInsuranceInputMode}
-                  onWhatsApp={onQuickWhatsApp}
-                  onSms={onQuickSms}
-                  onDelete={onDeleteRequest}
-                />
+    <Editor
+      title={title}
+      titleId={formId + '-title'}
+      type={activeTab}
+      value={formData}
+      errors={formErrors}
+      onField={(key, value) => {
+        setFormData((previous) => ({ ...previous, [key]: value }));
+        if (
+          key === 'vehicleNumber' ||
+          key === 'clientName' ||
+          key === 'phoneNumber' ||
+          key === 'expiryDate' ||
+          key === 'amount'
+        ) {
+          clearError(key);
+        }
+      }}
+      onClose={handleRequestClose}
+      onSave={handleSave}
+      editing={isEditing}
+      today={todayISO}
+      companyMode={insuranceInputMode}
+      companies={insuranceOptions}
+      onCompanyMode={setInsuranceInputMode}
+      onWhatsApp={onQuickWhatsApp}
+      onSms={onQuickSms}
+      onDelete={onDeleteRequest}
+    />
   );
 
-  return createPortal(
-    <>
-      <AnimatePresence mode="wait">
-        {isOpen && (isDesktop ? (
-          <ModalBackdrop
-            className="desktop-form-backdrop fixed inset-0 z-[110] flex items-center justify-center px-4"
-            onClick={handleRequestClose}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={`${formId}-title`}
-              className="desktop-form-panel w-full max-w-md lg:max-w-4xl overflow-hidden rounded-3xl border border-black/5 bg-white/95 shadow-2xl dark:border-white/10 dark:bg-[rgba(28,28,30,0.95)]"
-            >
-
-              {editorContent}
-            </div>
-          </ModalBackdrop>
-        ) : (
-          <MobileDialog
-            labelledBy={formId + '-title'}
-            onClose={handleRequestClose}
-            origin={isEditing ? 'center' : 'fab'}
-          >
-            {editorContent}
-          </MobileDialog>
-        ))}
-      </AnimatePresence>
-
-      <IosDialog
-        isOpen={showDiscardConfirm}
-        onClose={() => setShowDiscardConfirm(false)}
-        onConfirm={handleDiscardConfirmed}
-        title="Discard changes?"
-        message="You have unsaved edits. Are you sure you want to close without saving?"
-        type="confirm"
-        confirmText="Discard"
-        cancelText="Keep Editing"
-      />
-    </>,
-    portalNode,
+  return isDesktop ? (
+    <ModalBackdrop
+      className="desktop-form-backdrop fixed inset-0 z-[110] flex items-center justify-center px-4"
+      onClick={handleRequestClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${formId}-title`}
+        className="desktop-form-panel w-full max-w-md lg:max-w-4xl overflow-hidden rounded-3xl border border-black/5 bg-white/95 shadow-2xl dark:border-white/10 dark:bg-[rgba(28,28,30,0.95)]"
+      >
+        {editorContent}
+      </div>
+    </ModalBackdrop>
+  ) : (
+    <MobileDialog
+      labelledBy={formId + '-title'}
+      onClose={handleRequestClose}
+      origin={isEditing ? 'center' : 'fab'}
+    >
+      {editorContent}
+    </MobileDialog>
   );
 };
 

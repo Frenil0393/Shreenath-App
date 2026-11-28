@@ -23,6 +23,7 @@ import {
   mobileDialogSpring,
   mobileExitEase,
   mobileIosEase,
+  scheduleAfterColdFrame,
 } from "../../utils/motion";
 import { useSyncedScrim } from "../../hooks/useSyncedOverlay";
 import type { NotificationListItem } from "../NotificationItem";
@@ -141,22 +142,27 @@ function SortBackdrop({ onClose }: { onClose: () => void }) {
 
   useLayoutEffect(() => {
     let cancelled = false;
-    const control = animate(
-      progress,
-      present ? 1 : 0,
-      reduced ? { duration: 0.08 } : present ? appleUnitSpring : appleCloseTransition,
-    );
-    control.then(
-      () => {
-        if (!cancelled && !presentRef.current) safeRemoveRef.current?.();
-      },
-      () => {
-        /* Interrupted cleanly */
-      },
-    );
+    let control: ReturnType<typeof animate> | null = null;
+    const cancelSchedule = scheduleAfterColdFrame(present && progress.get() < 0.02, () => {
+      if (cancelled) return;
+      control = animate(
+        progress,
+        present ? 1 : 0,
+        reduced ? { duration: 0.08 } : present ? appleUnitSpring : appleCloseTransition,
+      );
+      control.then(
+        () => {
+          if (!cancelled && !presentRef.current) safeRemoveRef.current?.();
+        },
+        () => {
+          /* Interrupted cleanly */
+        },
+      );
+    });
     return () => {
       cancelled = true;
-      control.stop();
+      cancelSchedule();
+      control?.stop();
     };
   }, [present, reduced, progress]);
 

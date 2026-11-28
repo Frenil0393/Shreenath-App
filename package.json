@@ -1,7 +1,7 @@
 {
   "name": "shreenath-auto",
   "productName": "Shreenath Auto",
-  "version": "4.5.0",
+  "version": "5.0.0",
   "description": "Shreenath Auto - Client Record & Messaging App",
   "type": "module",
   "main": "electron/main.cjs",
@@ -69,6 +69,9 @@
     "productName": "Shreenath Auto",
     "npmRebuild": false,
     "asar": true,
+    "asarUnpack": [
+      "electron/openwa-runner.cjs"
+    ],
     "files": [
       "dist/**/*",
       "electron/**/*",
@@ -106,7 +109,10 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "${productName} Setup ${version}-${arch}.${ext}"
+      "artifactName": "${productName} Setup ${version}-${arch}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     }
   }
 }

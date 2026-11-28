@@ -33,10 +33,23 @@ export default function RecordEditor(p: Props) {
   const editor = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prior = document.activeElement as HTMLElement | null;
-    // Keep the software keyboard closed until a mobile user chooses a field.
-    if (window.matchMedia('(min-width: 1024px)').matches) first.current?.focus({ preventScroll: true });
-    else editor.current?.focus({ preventScroll: true });
-    return () => prior?.focus({ preventScroll: true });
+    let frame = 0;
+    let innerFrame = 0;
+    // Keep the software keyboard closed on mobile and defer desktop input focus past Frame-0 mount so first open stays jitter-free.
+    if (window.matchMedia('(min-width: 1024px)').matches) {
+      frame = requestAnimationFrame(() => {
+        innerFrame = requestAnimationFrame(() => {
+          first.current?.focus({ preventScroll: true });
+        });
+      });
+    } else {
+      editor.current?.focus({ preventScroll: true });
+    }
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      if (innerFrame) cancelAnimationFrame(innerFrame);
+      prior?.focus({ preventScroll: true });
+    };
   }, []);
   const field = (key: keyof RecordFormData, label: string, placeholder: string, kind = 'text', required = false) => (
     <div className="glass-field">

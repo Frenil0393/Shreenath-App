@@ -438,6 +438,28 @@ const App: React.FC = () => {
     return () => document.removeEventListener('DOMContentLoaded', ready);
   }, [isBooting]);
 
+  // Warm-preload lazy workspace views on idle after boot so first navigation has zero chunk jitter
+  useEffect(() => {
+    if (isBooting) return;
+    const warmChunks = () => {
+      void import('./components/ClientRecordPage');
+      void import('./components/InstantMessagePage');
+      void import('./components/DesktopDashboard');
+      void import('./components/desktop/DesktopPendingView');
+      void import('./components/mobile/MobilePendingView');
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warmChunks, { timeout: 1200 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warmChunks, 350);
+    return () => window.clearTimeout(timer);
+  }, [isBooting]);
+
   const [activeBranch, setActiveBranch] = useLocalStorage<BranchId>('activeBranch', 'jamkandorna');
   const activeSignature = useMemo(() => getBranchSignature(activeBranch), [activeBranch]);
   const effectiveSettings = useMemo(

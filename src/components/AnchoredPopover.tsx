@@ -259,9 +259,15 @@ function PopoverSurface({ anchor, onClose, label, width, className = '', childre
         pointerEvents: present ? 'auto' : 'none',
         visibility: position.ready ? 'visible' : 'hidden',
         transformOrigin: position.above ? 'bottom left' : 'top left',
+        willChange: 'transform, opacity',
+        transform: 'translateZ(0)',
       }}
       initial={{ opacity: 0, scale: reduced ? 1 : 0.96, y: reduced ? 0 : (position.above ? 4 : -4) }}
-      animate={{ opacity: position.ready ? 1 : 0, scale: 1, y: 0 }}
+      animate={
+        position.ready
+          ? { opacity: 1, scale: 1, y: 0 }
+          : { opacity: 0, scale: reduced ? 1 : 0.96, y: reduced ? 0 : (position.above ? 4 : -4) }
+      }
       exit={{ opacity: 0, scale: reduced ? 1 : 0.97, y: reduced ? 0 : (position.above ? 3 : -3), transition: { duration: reduced ? 0 : 0.15, ease: APPLE_IOS_EASE } }}
       transition={{ duration: reduced ? 0 : 0.2, ease: APPLE_IOS_EASE }}
       onClick={(event) => event.stopPropagation()}

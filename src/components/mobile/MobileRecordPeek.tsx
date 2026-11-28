@@ -12,7 +12,7 @@ import { useModalScrollLock } from "../../hooks/useModalScrollLock";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useSyncedScrim } from "../../hooks/useSyncedOverlay";
 import { parseCalendarDate } from "../../utils/calendar";
-import { appleCloseTransition, appleUnitSpring, clamp01 } from "../../utils/motion";
+import { appleCloseTransition, appleUnitSpring, clamp01, scheduleAfterColdFrame } from "../../utils/motion";
 
 type RecordRow = RecordsViewProps["records"][number];
 export type RecordPeek = { record: RecordRow; anchor: DOMRect };
@@ -87,24 +87,29 @@ export default function MobileRecordPeek({
   useLayoutEffect(() => {
     if (!position && present) return;
     let cancelled = false;
-    const control = animate(
-      progress,
-      present ? 1 : 0,
-      reduced ? { duration: 0.08 } : present ? appleUnitSpring : appleCloseTransition,
-    );
-    control.then(
-      () => {
-        if (!cancelled && !presentRef.current) {
-          safeRemoveRef.current?.();
-        }
-      },
-      () => {
-        /* Interrupted cleanly */
-      },
-    );
+    let control: ReturnType<typeof animate> | null = null;
+    const cancelSchedule = scheduleAfterColdFrame(present && progress.get() < 0.02, () => {
+      if (cancelled) return;
+      control = animate(
+        progress,
+        present ? 1 : 0,
+        reduced ? { duration: 0.08 } : present ? appleUnitSpring : appleCloseTransition,
+      );
+      control.then(
+        () => {
+          if (!cancelled && !presentRef.current) {
+            safeRemoveRef.current?.();
+          }
+        },
+        () => {
+          /* Interrupted cleanly */
+        },
+      );
+    });
     return () => {
       cancelled = true;
-      control.stop();
+      cancelSchedule();
+      control?.stop();
     };
   }, [present, position, reduced, progress]);
 

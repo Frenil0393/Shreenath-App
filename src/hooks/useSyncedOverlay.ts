@@ -17,7 +17,7 @@ import {
   appleMotionSpring,
   appleUnitSpring,
   clamp01,
-  formatBackdropBlur,
+  scheduleAfterColdFrame,
   shouldDismissDrag,
 } from '../utils/motion';
 
@@ -64,17 +64,15 @@ export function useSyncedScrim(
   });
 
   const opacity = useTransform(effective, (value) => clamp01(value));
-  const backdropFilter = useTransform(effective, (value) =>
-    reducedTransparency ? 'none' : formatBackdropBlur(value, APPLE_BACKDROP_MAX_BLUR),
-  );
+  const fixedBackdropBlur = reducedTransparency || APPLE_BACKDROP_MAX_BLUR <= 0 ? 'none' : `blur(${APPLE_BACKDROP_MAX_BLUR}px)`;
 
   return {
     effective,
     reducedTransparency,
     scrimStyle: {
       opacity,
-      backdropFilter,
-      WebkitBackdropFilter: backdropFilter,
+      backdropFilter: fixedBackdropBlur,
+      WebkitBackdropFilter: fixedBackdropBlur,
     },
   };
 }
@@ -144,22 +142,28 @@ export function useDraggableSheetPresence({
       recoveryFrame.current = 0;
     }
 
+    let cancelColdSchedule = () => {};
+
     if (present) {
       dragCommitted.current = false;
-      const controls = reduced
-        ? [
-            animate(progress, 1, { duration: 0.1 }),
-            animate(offset, 0, { duration: 0.1 }),
-            animate(scale, 1, { duration: 0.1 }),
-            animate(opacity, 1, { duration: 0.1 }),
-          ]
-        : [
-            animate(progress, 1, appleUnitSpring),
-            animate(offset, 0, appleMotionSpring),
-            animate(scale, 1, appleUnitSpring),
-            animate(opacity, 1, { duration: 0.2, ease: appleCloseTransition.ease }),
-          ];
-      activeAnims.current = controls;
+      const coldOpen = progress.get() < 0.02;
+      cancelColdSchedule = scheduleAfterColdFrame(coldOpen, () => {
+        if (cancelled) return;
+        const controls = reduced
+          ? [
+              animate(progress, 1, { duration: 0.1 }),
+              animate(offset, 0, { duration: 0.1 }),
+              animate(scale, 1, { duration: 0.1 }),
+              animate(opacity, 1, { duration: 0.1 }),
+            ]
+          : [
+              animate(progress, 1, appleUnitSpring),
+              animate(offset, 0, appleMotionSpring),
+              animate(scale, 1, appleUnitSpring),
+              animate(opacity, 1, { duration: 0.2, ease: appleCloseTransition.ease }),
+            ];
+        activeAnims.current = controls;
+      });
     } else {
       const fromDrag = dragCommitted.current && offset.get() > 12;
       const vel = fromDrag ? Math.max(0, dragVelocity.current) : 0;
@@ -212,6 +216,7 @@ export function useDraggableSheetPresence({
 
     return () => {
       cancelled = true;
+      cancelColdSchedule();
       stopAll();
       if (recoveryFrame.current) {
         cancelAnimationFrame(recoveryFrame.current);

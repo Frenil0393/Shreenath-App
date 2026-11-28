@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, utilityProcess, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, utilityProcess, dialog, shell, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
@@ -408,9 +408,11 @@ ipcMain.handle('sessions:status', async (_event, sessionId) => {
 // ========== End Device API Handlers ==========
 
 function createWindow() {
+  Menu.setApplicationMenu(null);
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'dist', 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -418,6 +420,11 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+
+  win.setMenuBarVisibility(false);
+  if (typeof win.removeMenu === 'function') {
+    win.removeMenu();
+  }
 
   configureWindowLinks(win, shell);
 
@@ -447,7 +454,14 @@ app.whenReady().then(async () => {
   try {
     const destOpenWAFolder = path.join(app.getPath('userData'), 'OpenWA');
     const fsLib = require('fs');
-    const alreadyRunning = await isOpenWAHealthy(2785, 1000);
+    const { resolveReusableOrRestartOpenWA } = require('./openwa-health.cjs');
+    const alreadyRunning = await resolveReusableOrRestartOpenWA({
+      port: 2785,
+      isHealthyFn: isOpenWAHealthy,
+      stopFn: stopOpenWAServerGracefully,
+      apiKey: OPENWA_API_KEY,
+      logPrefix: '[Electron]',
+    });
 
     if (alreadyRunning) {
       console.log('[Electron] Reusing existing healthy OpenWA server on port 2785.');
@@ -468,7 +482,17 @@ app.whenReady().then(async () => {
       console.log('[Electron] Starting local WhatsApp OpenWA server at:', waServerPath);
       console.log('[Electron] OpenWA Data Folder:', dataFolder);
 
-      const childEnv = buildOpenWAEnv({ dataFolder, apiKey: OPENWA_API_KEY, port: '2785' });
+      const runnerCandidates = [
+        app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'electron', 'openwa-runner.cjs') : '',
+        path.join(__dirname, 'openwa-runner.cjs'),
+      ].filter(Boolean);
+      const runnerPath = runnerCandidates.find((p) => fsLib.existsSync(p));
+      const forkTarget = runnerPath || waServerPath;
+
+      const childEnv = {
+        ...buildOpenWAEnv({ dataFolder, apiKey: OPENWA_API_KEY, port: '2785' }),
+        OPENWA_ENTRY_PATH: waServerPath,
+      };
 
       const logFileDir = path.join(app.getPath('userData'), 'logs');
       if (!fsLib.existsSync(logFileDir)) {
@@ -479,7 +503,7 @@ app.whenReady().then(async () => {
         fsLib.writeFileSync(logFilePath, '');
       } catch (e) {}
 
-      waServerProcess = utilityProcess.fork(waServerPath, [], {
+      waServerProcess = utilityProcess.fork(forkTarget, [], {
         stdio: 'pipe',
         env: childEnv,
         cwd: app.isPackaged ? destOpenWAFolder : targetCwd,

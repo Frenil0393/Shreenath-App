@@ -59,6 +59,29 @@ export function formatBackdropBlur(progress: number, maxBlur = APPLE_BACKDROP_MA
   return quantized <= 0 ? 'blur(0px)' : `blur(${quantized.toFixed(1)}px)`;
 }
 
+/**
+ * Defers cold initial entrance animations until Chromium completes Frame-0 layout, focus setup,
+ * and GPU layer promotion, preventing Frame-1 jumps while preserving exact spring timings (60Hz/120Hz).
+ */
+export function scheduleAfterColdFrame(waitForFirstPaint: boolean, onStart: () => void): () => void {
+  if (!waitForFirstPaint || typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') {
+    onStart();
+    return () => {};
+  }
+  let frame = 0;
+  let cancelled = false;
+  frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!cancelled) onStart();
+    });
+  });
+  return () => {
+    cancelled = true;
+    if (frame) cancelAnimationFrame(frame);
+  };
+}
+
 /** Apple Designing Fluid Interfaces exponential deceleration projection. */
 export function projectMomentum(position: number, velocity: number, decelerationRate = 0.993): number {
   return position + ((velocity / 1000) * decelerationRate) / (1 - decelerationRate);

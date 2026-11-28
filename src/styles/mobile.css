@@ -1732,8 +1732,10 @@
     inset: 0;
     background: var(--apple-overlay);
     touch-action: none;
-    will-change: opacity, backdrop-filter;
+    will-change: opacity;
     transform: translateZ(0);
+    backface-visibility: hidden;
+    contain: strict;
   }
   .m-dialog-layer {
     top: var(--m-visible-top, 0px);
@@ -1755,8 +1757,10 @@
     border-radius: 28px;
     overflow: hidden;
     outline: none;
-    will-change: transform, opacity, box-shadow;
+    will-change: transform, opacity;
     transform: translateZ(0);
+    backface-visibility: hidden;
+    contain: layout style;
     background: #ffffff;
     border: 1px solid rgba(0, 0, 0, 0.08);
   }
