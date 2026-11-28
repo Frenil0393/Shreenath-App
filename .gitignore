@@ -1,16 +1,27 @@
 # Dependencies
 node_modules/
 OpenWA/node_modules/
+OpenWA/dashboard/node_modules/
 
-# Production builds & installers
+# Production builds, caches & installers
 dist/
 release/
 Installers/
 *.apk
+OpenWA/dist/
+OpenWA/dashboard/dist/
+OpenWA/.wwebjs_cache/
+OpenWA/data/
+OpenWA/sdk/java/target/
+OpenWA/.env
 build/OpenWA.zip
 build/OpenWA-win7.zip
 build/cache/
 _IGNORE_SHREENATH_AUTO_PROD/
+
+# Local AI / upgrade scratch
+.github/java-upgrade/
+.github/modernize/
 
 # Environment variables & secrets
 .env
