@@ -111,16 +111,19 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
 
       const iconBuf = await sharp(srcIcon).resize(size, size, { fit: 'cover' }).png().toBuffer();
       fs.writeFileSync(path.join(outDir, 'ic_launcher.png'), iconBuf);
+      fs.writeFileSync(path.join(outDir, 'ic_launcher_brand.png'), iconBuf);
 
       const roundMask = Buffer.from(
         `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${size / 2}" fill="#fff"/></svg>`,
       );
       const roundBuf = await sharp(iconBuf).composite([{ input: roundMask, blend: 'dest-in' }]).png().toBuffer();
       fs.writeFileSync(path.join(outDir, 'ic_launcher_round.png'), roundBuf);
+      fs.writeFileSync(path.join(outDir, 'ic_launcher_brand_round.png'), roundBuf);
 
       const adSize = adaptiveSizes[folder];
       const bgBuf = await buildGradientBackgroundBuffer(srcIcon, adSize);
       fs.writeFileSync(path.join(outDir, 'ic_launcher_background.png'), bgBuf);
+      fs.writeFileSync(path.join(outDir, 'ic_launcher_brand_background.png'), bgBuf);
 
       const emblemSize = Math.round(adSize * 0.84);
       const emblemPad = Math.floor((adSize - emblemSize) / 2);
@@ -135,6 +138,7 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
         .png()
         .toBuffer();
       fs.writeFileSync(path.join(outDir, 'ic_launcher_foreground.png'), fgBuf);
+      fs.writeFileSync(path.join(outDir, 'ic_launcher_brand_foreground.png'), fgBuf);
       console.log('Generated Android icons in', outDir);
 
       if (folder === 'mipmap-xxxhdpi') {
