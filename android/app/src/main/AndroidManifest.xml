@@ -19,21 +19,12 @@
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask"
-            android:exported="true" />
-
-        <activity-alias
-            android:name=".ShreenathLauncher"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_brand"
-            android:roundIcon="@mipmap/ic_launcher_brand_round"
-            android:label="@string/title_activity_main"
-            android:targetActivity=".MainActivity">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -12,10 +12,10 @@ async function buildGradientBackgroundBuffer(srcIcon, size) {
   const h = meta.height || 512;
   const col = await sharp(srcIcon)
     .extract({ left: 0, top: 0, width: 1, height: h })
-    .ensureAlpha()
+    .removeAlpha()
     .png()
     .toBuffer();
-  return sharp(col).resize(size, size, { fit: 'fill' }).png().toBuffer();
+  return sharp(col).resize(size, size, { fit: 'fill' }).removeAlpha().png().toBuffer();
 }
 
 /**
@@ -104,6 +104,8 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
     fs.mkdirSync(resourcesIconDir, { recursive: true });
 
     const fgMasterBuf = await buildAdaptiveForegroundMaster(srcIcon);
+    const monoSrc = path.join(repoRoot, 'App Icon', 'Small PC - Light.png');
+    const monoMasterBuf = fs.existsSync(monoSrc) ? fs.readFileSync(monoSrc) : fgMasterBuf;
 
     for (const [folder, size] of Object.entries(legacyMipmaps)) {
       const outDir = path.join(androidRes, folder);
@@ -125,7 +127,7 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
       fs.writeFileSync(path.join(outDir, 'ic_launcher_background.png'), bgBuf);
       fs.writeFileSync(path.join(outDir, 'ic_launcher_brand_background.png'), bgBuf);
 
-      const emblemSize = Math.round(adSize * 0.84);
+      const emblemSize = Math.round(adSize * 0.78);
       const emblemPad = Math.floor((adSize - emblemSize) / 2);
       const scaledFg = await sharp(fgMasterBuf)
         .resize(emblemSize, emblemSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
@@ -139,6 +141,20 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
         .toBuffer();
       fs.writeFileSync(path.join(outDir, 'ic_launcher_foreground.png'), fgBuf);
       fs.writeFileSync(path.join(outDir, 'ic_launcher_brand_foreground.png'), fgBuf);
+
+      const monoSize = Math.round(adSize * 0.56);
+      const scaledMono = await sharp(monoMasterBuf)
+        .resize(monoSize, monoSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .png()
+        .toBuffer();
+      const monoBuf = await sharp({
+        create: { width: adSize, height: adSize, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+      })
+        .composite([{ input: scaledMono, gravity: 'centre' }])
+        .png()
+        .toBuffer();
+      fs.writeFileSync(path.join(outDir, 'ic_launcher_monochrome.png'), monoBuf);
+      fs.writeFileSync(path.join(outDir, 'ic_launcher_brand_monochrome.png'), monoBuf);
       console.log('Generated Android icons in', outDir);
 
       if (folder === 'mipmap-xxxhdpi') {
