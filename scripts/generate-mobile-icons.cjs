@@ -111,7 +111,17 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
       const outDir = path.join(androidRes, folder);
       fs.mkdirSync(outDir, { recursive: true });
 
-      const iconBuf = await sharp(srcIcon).resize(size, size, { fit: 'cover' }).png().toBuffer();
+      // Scale emblem to ~59% visual width on full-bleed legacy & circular launcher icons so tips never clip
+      const legacyBg = await buildGradientBackgroundBuffer(srcIcon, size);
+      const legacyEmblemSize = Math.round(size * 0.74);
+      const scaledLegacyFg = await sharp(fgMasterBuf)
+        .resize(legacyEmblemSize, legacyEmblemSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .png()
+        .toBuffer();
+      const iconBuf = await sharp(legacyBg)
+        .composite([{ input: scaledLegacyFg, gravity: 'centre' }])
+        .png()
+        .toBuffer();
       fs.writeFileSync(path.join(outDir, 'ic_launcher.png'), iconBuf);
       fs.writeFileSync(path.join(outDir, 'ic_launcher_brand.png'), iconBuf);
 
@@ -127,8 +137,8 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
       fs.writeFileSync(path.join(outDir, 'ic_launcher_background.png'), bgBuf);
       fs.writeFileSync(path.join(outDir, 'ic_launcher_brand_background.png'), bgBuf);
 
-      const emblemSize = Math.round(adSize * 0.78);
-      const emblemPad = Math.floor((adSize - emblemSize) / 2);
+      // Android adaptive aperture shows center 66.7% (72/108dp); 0.55 * 0.793 = 43.6% canvas width keeps tips inside safe zone
+      const emblemSize = Math.round(adSize * 0.55);
       const scaledFg = await sharp(fgMasterBuf)
         .resize(emblemSize, emblemSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
         .png()
@@ -136,13 +146,13 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
       const fgBuf = await sharp({
         create: { width: adSize, height: adSize, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
       })
-        .composite([{ input: scaledFg, top: emblemPad, left: emblemPad }])
+        .composite([{ input: scaledFg, gravity: 'centre' }])
         .png()
         .toBuffer();
       fs.writeFileSync(path.join(outDir, 'ic_launcher_foreground.png'), fgBuf);
       fs.writeFileSync(path.join(outDir, 'ic_launcher_brand_foreground.png'), fgBuf);
 
-      const monoSize = Math.round(adSize * 0.56);
+      const monoSize = Math.round(adSize * 0.46);
       const scaledMono = await sharp(monoMasterBuf)
         .resize(monoSize, monoSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
         .png()
