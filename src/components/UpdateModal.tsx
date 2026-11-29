@@ -295,7 +295,7 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
                   <div className="pt-1 pb-1">
                     <div className="flex items-center justify-between text-[12.5px] font-medium text-gray-700 dark:text-gray-200 mb-1.5">
                       <span className="flex items-center gap-2">
-                        <IosSpinner size={13} className="text-[#007aff]" />
+                        <IosSpinner size={14} />
                         <span>Downloading update...</span>
                       </span>
                       <span className="font-semibold text-[#007aff] tabular-nums">{progress.percent}%</span>

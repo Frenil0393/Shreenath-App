@@ -18,7 +18,7 @@ import {
   setIntakeFolderPath,
   promptIntakeFolder,
   isElectronPDFIntakeAvailable,
-  scanIntakeFolder,
+  scanIntakeFolderDetailed,
   FolderScanProgress,
 } from '../../services/pdfFolderWatcher';
 
@@ -92,7 +92,7 @@ export default function DesktopPendingView({
     });
   }, [pendingRecords, activeBranch, activeYear, search]);
 
-  const handleManualScan = async () => {
+  const handleManualScan = async (forceRescan = false) => {
     let currentFolder = getIntakeFolderPath(activeBranch, activeYear);
     if (!currentFolder) {
       if (!isElectronPDFIntakeAvailable() && typeof window !== 'undefined' && 'showDirectoryPicker' in window) {
@@ -112,7 +112,7 @@ export default function DesktopPendingView({
     setIsScanning(true);
     setScanProgress(null);
     try {
-      const scanned = await scanIntakeFolder(
+      const scanResult = await scanIntakeFolderDetailed(
         currentFolder,
         activeYear,
         activeBranch,
@@ -120,33 +120,49 @@ export default function DesktopPendingView({
           setScanProgress(prog);
         },
         insuranceCompanies,
+        { forceRescan },
       );
-      const res = await onAddPendingRecords(scanned);
+
+      if (scanResult.totalFiles === 0) {
+        showStatus('No policy PDFs found in selected folder.', 4500);
+        return;
+      }
+
+      if (!forceRescan && scanResult.newFilesCount === 0) {
+        showStatus(`All ${scanResult.totalFiles} PDFs already scanned — no new files.`, 4500);
+        return;
+      }
+
+      const res = await onAddPendingRecords(scanResult.records);
       const autoApproved = typeof res === 'object' ? res.autoApproved : 0;
       const added = typeof res === 'object' ? res.addedToPending : res;
+      const label = forceRescan ? `Re-scanned ${scanResult.newFilesCount}` : `Scanned ${scanResult.newFilesCount} new`;
 
       if (autoApproved > 0 && added > 0) {
         showStatus(
-          `Scanned ${scanned.length} PDFs — Auto-approved ${autoApproved} renewals to ${activeYear}, added ${added} new to Pending!`,
+          `${label} PDFs — Auto-approved ${autoApproved} renewals to ${activeYear}, added ${added} new to Pending!`,
           5500,
         );
       } else if (autoApproved > 0) {
         showStatus(
-          `Scanned ${scanned.length} PDFs — All ${autoApproved} renewals auto-added to ${activeYear}!`,
+          `${label} PDFs — All ${autoApproved} renewals auto-added to ${activeYear}!`,
           5000,
         );
       } else if (added > 0) {
         showStatus(
-          `Scanned ${scanned.length} PDFs — Added ${added} new pending records!`,
+          `${label} PDFs — Added ${added} new pending records!`,
           5000,
         );
-      } else if (scanned.length > 0) {
+      } else if (scanResult.records.length > 0) {
         showStatus(
-          `Scanned ${scanned.length} PDFs — All already up to date in ${activeYear}.`,
+          `${label} PDFs — All already up to date in ${activeYear}.`,
           4500,
         );
       } else {
-        showStatus(`No policy PDFs found in selected folder.`, 4500);
+        showStatus(
+          `${label} PDFs — No new matching insurance policies found.`,
+          4500,
+        );
       }
     } catch (err) {
       console.error('Scan error:', err);
@@ -249,7 +265,7 @@ export default function DesktopPendingView({
                 transition={{ type: 'spring', stiffness: 420, damping: 26 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#007aff]/10 dark:bg-[#007aff]/15 text-[#007aff] dark:text-[#0a84ff] border border-[#007aff]/20 shadow-xs whitespace-nowrap"
               >
-                <IosSpinner size={12} className="flex-none text-[#007aff]" />
+                <IosSpinner size={13} className="flex-none" />
                 <span>
                   {scanProgress
                     ? `Scanning ${scanProgress.current}/${scanProgress.total}...`
@@ -276,7 +292,7 @@ export default function DesktopPendingView({
               onClick={handleBatchApprove}
               disabled={isBatchApproving}
             >
-              <Check size={13} strokeWidth={2.5} />
+              {isBatchApproving ? <IosSpinner size={13} /> : <Check size={13} strokeWidth={2.5} />}
               <span>{isBatchApproving ? 'Approving...' : `Approve All (${validApprovedItems.length})`}</span>
             </button>
           )}
@@ -285,7 +301,7 @@ export default function DesktopPendingView({
             type="button"
             data-tour-id="tour-pending-scan"
             className="glass-button primary flex items-center gap-1.5 text-xs py-2 px-3.5 rounded-full"
-            onClick={handleManualScan}
+            onClick={() => void handleManualScan(false)}
             disabled={isScanning}
           >
             {isScanning ? (
@@ -453,14 +469,24 @@ export default function DesktopPendingView({
             <p className="text-xs max-w-sm mt-1 leading-relaxed">
               New policy PDFs placed into your linked folder will be scanned and appear here automatically.
             </p>
-            <button
-              type="button"
-              className="mt-4 px-4 py-1.5 rounded-full text-xs font-semibold text-[#007aff] bg-[#007aff]/10 hover:bg-[#007aff]/15 transition-all"
-              onClick={handleManualScan}
-              disabled={isScanning}
-            >
-              Scan folder again
-            </button>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                className="px-4 py-1.5 rounded-full text-xs font-semibold text-[#007aff] bg-[#007aff]/10 hover:bg-[#007aff]/15 transition-all"
+                onClick={() => void handleManualScan(false)}
+                disabled={isScanning}
+              >
+                Scan for new PDFs
+              </button>
+              <button
+                type="button"
+                className="px-3 py-1.5 rounded-full text-xs font-medium text-[#8e8e93] hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-all"
+                onClick={() => void handleManualScan(true)}
+                disabled={isScanning}
+              >
+                Re-scan all
+              </button>
+            </div>
           </div>
         )}
 

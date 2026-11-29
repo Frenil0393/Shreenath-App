@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence } from 'motion/react';
 import AppleModalSurface from './AppleModalSurface';
+import IosSpinner from './icons/IosSpinner';
 import {
   Shield,
   FileText,
@@ -324,7 +325,11 @@ export default function ExportPdfModal({
                 disabled={targetRecords.length === 0 || isExporting}
                 className="w-full h-10 sm:h-11 px-3 sm:px-4 rounded-full text-[14px] sm:text-[15px] font-semibold text-white bg-[#007aff] hover:bg-[#0071e3] active:bg-[#005bb5] active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none transition-all flex items-center justify-center gap-1.5 sm:gap-2 shadow-sm"
               >
-                <Download size={15} strokeWidth={2.2} className={isExporting ? 'animate-bounce' : ''} />
+                {isExporting ? (
+                  <IosSpinner size={15} color="#ffffff" />
+                ) : (
+                  <Download size={15} strokeWidth={2.2} />
+                )}
                 <span>{isExporting ? 'Preparing...' : 'Export PDF'}</span>
               </button>
             </div>

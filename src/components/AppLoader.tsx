@@ -20,7 +20,7 @@ export default function AppLoader({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
         >
-          <IosSpinner size={32} className="text-[#007aff] dark:text-[#0a84ff]" />
+          <IosSpinner size={30} />
           <span>{message}</span>
         </motion.div>
       )}

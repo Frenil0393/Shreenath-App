@@ -1,6 +1,7 @@
 {
   "appId": "com.shreenath.auto.desktop",
   "productName": "Shreenath Auto",
+  "copyright": "Copyright © 2026 Shreenath Developers",
   "npmRebuild": false,
   "asar": true,
   "asarUnpack": [
@@ -44,15 +45,22 @@
   },
   "nsis": {
     "oneClick": false,
+    "perMachine": false,
+    "allowElevation": true,
     "allowToChangeInstallationDirectory": true,
     "runAfterFinish": true,
-    "uninstallDisplayName": "Shreenath Auto Uninstaller",
+    "license": "build/LICENSE.txt",
+    "include": "build/installer.nsh",
+    "installerHeader": "build/installerHeader.bmp",
+    "installerSidebar": "build/installerSidebar.bmp",
+    "uninstallerSidebar": "build/installerSidebar.bmp",
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "shortcutName": "Shreenath Auto",
+    "uninstallDisplayName": "Shreenath Auto",
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "deleteAppDataOnUninstall": false,
-    "artifactName": "${productName} Setup ${version}-${arch}-win7.${ext}",
-    "installerIcon": "build/icon.ico",
-    "uninstallerIcon": "build/icon.ico",
-    "installerHeaderIcon": "build/icon.ico"
+    "artifactName": "${productName} Setup ${version}-${arch}-win7.${ext}"
   }
 }

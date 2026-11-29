@@ -563,13 +563,13 @@ select.ios-input::-ms-expand {
     width: 4px;
     height: 10px;
     border-radius: 999px;
-    background: linear-gradient(180deg, #5ac8fa 0%, #3684f6 100%);
+    background: var(--ios-spinner-grey, #8e8e93);
     transform-origin: center;
     animation: ios-spinner-fade 1s linear infinite;
   }
 
   .dark .ios-spinner-line {
-    background: linear-gradient(180deg, rgba(117, 205, 255, 0.95) 0%, rgba(86, 161, 246, 0.95) 100%);
+    background: var(--ios-spinner-grey, #aeaeb2);
   }
 
   .ios-activity-indicator {
@@ -584,6 +584,21 @@ select.ios-input::-ms-expand {
     }
     100% {
       transform: rotate(360deg);
+    }
+  }
+
+  @keyframes ios-spinner-reduced-pulse {
+    0%, 100% {
+      opacity: 0.9;
+    }
+    50% {
+      opacity: 0.42;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ios-activity-indicator {
+      animation: ios-spinner-reduced-pulse 1.5s ease-in-out infinite;
     }
   }
 

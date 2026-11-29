@@ -18,7 +18,7 @@ export default function MobileLoader({ visible }: { visible: boolean }) {
           <div className="m-loader-card">
             <img src={AppLogo} alt="" />
             <strong>Shreenath Auto</strong>
-            <IosSpinner size={22} className="text-[#007aff]" />
+            <IosSpinner size={24} />
             <span>Loading</span>
             <ProgressBar label="Loading workspace" />
           </div>

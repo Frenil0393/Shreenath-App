@@ -67,6 +67,39 @@ function SettingsSection({
 
 export default function SettingsView(p: Props) {
   const branch = p.activeBranch || 'jamkandorna';
+  const [desktopBgSettings, setDesktopBgSettings] = useState<{
+    openAtLogin: boolean;
+    runInBackground: boolean;
+    isPackaged: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const bgApi = typeof window !== 'undefined' ? window.electronAPI?.background : undefined;
+    if (!bgApi) return;
+    let disposed = false;
+    void bgApi.getSettings().then((res) => {
+      if (!disposed) setDesktopBgSettings(res);
+    }).catch(() => {});
+    const unsubscribe = bgApi.onSettingsChanged?.((next) => {
+      if (!disposed) setDesktopBgSettings(next);
+    });
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, []);
+
+  const updateDesktopBgSetting = async (partial: { openAtLogin?: boolean; runInBackground?: boolean }) => {
+    const bgApi = typeof window !== 'undefined' ? window.electronAPI?.background : undefined;
+    if (!bgApi) return;
+    try {
+      const updated = await bgApi.setSettings(partial);
+      setDesktopBgSettings(updated);
+    } catch (err) {
+      console.warn('[Settings] Failed to update background settings:', err);
+    }
+  };
+
   const [folderMap, setFolderMap] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
     p.years.forEach((y) => {
@@ -269,6 +302,54 @@ export default function SettingsView(p: Props) {
             </label>
           </div>
         </SettingsSection>
+        {desktopBgSettings && (
+          <SettingsSection
+            title="Windows startup & background"
+            description="Keep automatic WhatsApp reminders, PDF scanning, and daily 5:00 PM backups active even when the window is closed."
+          >
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between p-3.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/10">
+                <div className="pr-4">
+                  <strong className="text-sm font-semibold text-black dark:text-white block">
+                    Start automatically with Windows
+                  </strong>
+                  <small className="text-xs text-[#8e8e93] block mt-0.5">
+                    Launches quietly into the Windows system tray on boot (Windows 7, 10, and 11).
+                    {!desktopBgSettings.isPackaged ? ' Takes effect in installed desktop builds.' : ''}
+                  </small>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer flex-none">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={desktopBgSettings.openAtLogin}
+                    onChange={(e) => void updateDesktopBgSetting({ openAtLogin: e.target.checked })}
+                  />
+                  <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#007aff]"></div>
+                </label>
+              </div>
+              <div className="flex items-center justify-between p-3.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/10">
+                <div className="pr-4">
+                  <strong className="text-sm font-semibold text-black dark:text-white block">
+                    Keep running in background when closed
+                  </strong>
+                  <small className="text-xs text-[#8e8e93] block mt-0.5">
+                    Closing the window minimizes Shreenath Auto to the system tray instead of exiting.
+                  </small>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer flex-none">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={desktopBgSettings.runInBackground}
+                    onChange={(e) => void updateDesktopBgSetting({ runInBackground: e.target.checked })}
+                  />
+                  <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#007aff]"></div>
+                </label>
+              </div>
+            </div>
+          </SettingsSection>
+        )}
         <SettingsSection
           tourId="tour-settings-companies"
           title="Insurance companies"
@@ -319,7 +400,7 @@ export default function SettingsView(p: Props) {
               <Download size={18} />
               <span>
                 Back up records
-                <small>Choose location to save backup file (Auto-backups saved daily at 5:00 PM in Documents/Shreenath Auto)</small>
+                <small>Choose location to save backup file (Auto-backups saved daily at 5:00 PM in Documents/Shreenath Auto; past 7 days kept &amp; older deleted automatically)</small>
               </span>
               <ChevronRight size={16} />
             </button>
@@ -400,7 +481,7 @@ export default function SettingsView(p: Props) {
                   >
                     {p.checkingUpdates ? (
                       <>
-                        <IosSpinner size={13} className="text-[#007aff]" />
+                        <IosSpinner size={14} />
                         <span>Checking...</span>
                       </>
                     ) : (

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const isOpenWABrowserHost = process.argv.includes('--openwa-browser');
@@ -16,36 +16,67 @@ const {
   stopOpenWAServerGracefully,
   extractOpenWAArchiveAsync,
 } = require('./openwa-lifecycle.cjs');
+const { createPdfIntakeService } = require('./pdf-intake-service.cjs');
+const {
+  getDocumentsShreenathFolder,
+  pruneOldBackups,
+  registerBackupAndExportIpc,
+  applyBackgroundCommandLineSwitches,
+  isStartupHiddenLaunch,
+  createBackgroundService,
+} = require('./background-service.cjs');
 
 let config = null;
 let deviceApiManager = null;
 let OPENWA_API_KEY = '';
+let backgroundService = null;
+let pdfIntakeService = null;
+let gotSingleInstanceLock = true;
+
 if (!isOpenWABrowserHost) {
+  applyBackgroundCommandLineSwitches(app);
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('com.shreenath.auto.desktop');
+  }
+  gotSingleInstanceLock = app.requestSingleInstanceLock();
+  if (!gotSingleInstanceLock) {
+    app.quit();
+  }
+}
+
+if (!isOpenWABrowserHost && gotSingleInstanceLock) {
   config = new SecureConfig();
   deviceApiManager = new DeviceAPIManager();
+  backgroundService = createBackgroundService({
+    app,
+    ipcMain,
+    BrowserWindow,
+    Tray,
+    Menu,
+    nativeImage,
+    baseDir: __dirname,
+  });
+  pdfIntakeService = createPdfIntakeService({ ipcMain, dialog, BrowserWindow });
+
   OPENWA_API_KEY = resolveOpenWAKey(deviceApiManager);
   process.env.OPENWA_API_KEY = OPENWA_API_KEY;
   registerRuntimeIpc(ipcMain, { getApiKey: () => OPENWA_API_KEY });
+  backgroundService.registerIpc();
+  pdfIntakeService.registerIpc();
   registerUpdateIpc(ipcMain, {
     app,
     shell,
-    stopServer: () => stopLocalOpenWAServer(),
+    stopServer: async () => {
+      backgroundService.markQuitting();
+      pdfIntakeService.stopWatcher();
+      await stopLocalOpenWAServer();
+    },
   });
 }
 
 const DESKTOP_EXPORT_ROOT = path.join('D:\\', 'Shreenath Files');
 const DESKTOP_PDF_FOLDER = path.join(DESKTOP_EXPORT_ROOT, 'Pdf');
 const DESKTOP_BACKUP_FOLDER = path.join(DESKTOP_EXPORT_ROOT, 'Backup');
-
-// Automatic Documents/Shreenath Auto Backup Folder
-function getDocumentsShreenathFolder() {
-  try {
-    const docPath = app.getPath('documents');
-    return path.join(docPath, 'Shreenath Auto');
-  } catch (err) {
-    return path.join(process.env.USERPROFILE || 'C:\\', 'Documents', 'Shreenath Auto');
-  }
-}
 
 let waServerProcess = null;
 let waShuttingDown = false;
@@ -66,334 +97,38 @@ function ensureDirectorySync(directoryPath) {
   }
 }
 
-/**
- * Retains only the most recent 7 days of backups in the folder, deleting older backups automatically.
- */
-function pruneOldBackupsSync(folderPath, maxDays = 7) {
-  try {
-    if (!fs.existsSync(folderPath)) return 0;
-    const entries = fs.readdirSync(folderPath, { withFileTypes: true });
-    const backupFiles = [];
-    const now = Date.now();
-    const maxAgeMs = maxDays * 24 * 60 * 60 * 1000;
+if (!isOpenWABrowserHost && gotSingleInstanceLock) {
+  ipcMain.handle('app:install-update', async (_event, { fileName, buffer }) =>
+    installDownloadedUpdate({
+      fileName,
+      buffer,
+      app,
+      shell,
+      stopServer: async () => {
+        backgroundService.markQuitting();
+        pdfIntakeService.stopWatcher();
+        await stopLocalOpenWAServer();
+      },
+    }),
+  );
 
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue;
-      const fullPath = path.join(folderPath, entry.name);
-      try {
-        const stat = fs.statSync(fullPath);
-        const dateMatch = entry.name.match(/(\d{4}-\d{2}-\d{2})/);
-        let fileTime = stat.mtimeMs;
-        if (dateMatch) {
-          const parsed = new Date(dateMatch[1]).getTime();
-          if (!isNaN(parsed)) fileTime = parsed;
-        }
-        backupFiles.push({
-          name: entry.name,
-          fullPath,
-          time: fileTime,
-        });
-      } catch (e) {}
-    }
+  ipcMain.handle('app:quit', () => {
+    backgroundService.markQuitting();
+    app.quit();
+  });
 
-    backupFiles.sort((a, b) => b.time - a.time);
-
-    let deletedCount = 0;
-    for (let i = 0; i < backupFiles.length; i++) {
-      const file = backupFiles[i];
-      const age = now - file.time;
-      if (i >= maxDays || age > maxAgeMs) {
-        try {
-          fs.unlinkSync(file.fullPath);
-          deletedCount++;
-        } catch (delErr) {
-          console.warn('[Electron Backup Win7] Could not delete old backup file:', file.name, delErr);
-        }
-      }
-    }
-    return deletedCount;
-  } catch (err) {
-    console.error('[Electron Backup Win7] Error pruning old backups:', err);
-    return 0;
-  }
-}
-
-// ========== Daily Automatic & Manual Backup IPC Handlers ==========
-ipcMain.handle('app:install-update', async (_event, { fileName, buffer }) =>
-  installDownloadedUpdate({
-    fileName,
-    buffer,
+  registerBackupAndExportIpc({
+    ipcMain,
+    dialog,
+    BrowserWindow,
     app,
-    shell,
-    stopServer: stopLocalOpenWAServer,
-  }),
-);
-
-ipcMain.handle('app:quit', () => {
-  app.quit();
-});
-
-ipcMain.handle('backup:save-daily', (_event, { json }) => {
-  return new Promise((resolve, reject) => {
-    try {
-      const folder = getDocumentsShreenathFolder();
-      ensureDirectorySync(folder);
-
-      const now = new Date();
-      const yyyy = now.getFullYear();
-      const mm = String(now.getMonth() + 1).padStart(2, '0');
-      const dd = String(now.getDate()).padStart(2, '0');
-      const todayStr = `${yyyy}-${mm}-${dd}`;
-      const fileName = `shreenath-auto-backup-${todayStr}.json`;
-      const filePath = path.join(folder, fileName);
-
-      fs.writeFileSync(filePath, json, 'utf8');
-      const deletedCount = pruneOldBackupsSync(folder, 7);
-
-      resolve({
-        success: true,
-        folder,
-        filePath,
-        fileName,
-        deletedCount,
-      });
-    } catch (err) {
-      reject(err);
-    }
+    exportPaths: {
+      desktopExportRoot: DESKTOP_EXPORT_ROOT,
+      desktopPdfFolder: DESKTOP_PDF_FOLDER,
+      desktopBackupFolder: DESKTOP_BACKUP_FOLDER,
+    },
   });
-});
-
-ipcMain.handle('backup:get-auto-folder', () => {
-  const folder = getDocumentsShreenathFolder();
-  ensureDirectorySync(folder);
-  return folder;
-});
-
-ipcMain.handle('backup:prompt-save-manual', async (event, { json }) => {
-  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
-  const folder = getDocumentsShreenathFolder();
-  ensureDirectorySync(folder);
-
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  const defaultFileName = `shreenath-auto-backup-${yyyy}-${mm}-${dd}.json`;
-  const defaultPath = path.join(folder, defaultFileName);
-
-  const options = {
-    title: 'Save Shreenath Auto Backup',
-    defaultPath,
-    filters: [
-      { name: 'JSON Backup', extensions: ['json'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
-  };
-
-  const result = win && !win.isDestroyed()
-    ? await dialog.showSaveDialog(win, options)
-    : await dialog.showSaveDialog(options);
-
-  if (result.canceled || !result.filePath) {
-    return { canceled: true };
-  }
-
-  fs.writeFileSync(result.filePath, json, 'utf8');
-  return {
-    success: true,
-    filePath: result.filePath,
-    fileName: path.basename(result.filePath),
-  };
-});
-
-ipcMain.handle('backup:prompt-restore', async (event) => {
-  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
-  const folder = getDocumentsShreenathFolder();
-  ensureDirectorySync(folder);
-
-  const options = {
-    title: 'Select Shreenath Auto Backup to Restore',
-    defaultPath: folder,
-    filters: [
-      { name: 'JSON Backup', extensions: ['json'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
-    properties: ['openFile'],
-  };
-
-  const result = win && !win.isDestroyed()
-    ? await dialog.showOpenDialog(win, options)
-    : await dialog.showOpenDialog(options);
-
-  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
-    return { canceled: true };
-  }
-
-  const filePath = result.filePaths[0];
-  const json = fs.readFileSync(filePath, 'utf8');
-  return {
-    success: true,
-    json,
-    filePath,
-    fileName: path.basename(filePath),
-  };
-});
-
-ipcMain.handle('pdf:prompt-save', async (event, { fileName, data }) => {
-  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
-  const defaultPath = path.join(app.getPath('downloads'), fileName);
-  const options = {
-    title: 'Save Client Records PDF',
-    defaultPath,
-    filters: [
-      { name: 'PDF Document (*.pdf)', extensions: ['pdf'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
-  };
-
-  const result = win && !win.isDestroyed()
-    ? await dialog.showSaveDialog(win, options)
-    : await dialog.showSaveDialog(options);
-
-  if (result.canceled || !result.filePath) {
-    return { canceled: true };
-  }
-
-  const buffer = Buffer.from(data);
-  fs.writeFileSync(result.filePath, buffer);
-  return {
-    success: true,
-    filePath: result.filePath,
-    fileName: path.basename(result.filePath),
-    targetFolder: path.dirname(result.filePath),
-  };
-});
-
-ipcMain.handle('shreenath-save-files', (_event, payload) => {
-  return new Promise((resolve, reject) => {
-    try {
-      ensureDirectorySync(DESKTOP_PDF_FOLDER);
-      if (payload?.backup) {
-        ensureDirectorySync(DESKTOP_BACKUP_FOLDER);
-      }
-
-      const result = { targetFolder: DESKTOP_EXPORT_ROOT };
-
-      if (payload?.pdf?.fileName && payload.pdf.data) {
-        const pdfBuffer = Buffer.from(payload.pdf.data);
-        const pdfPath = path.join(DESKTOP_PDF_FOLDER, payload.pdf.fileName);
-        fs.writeFileSync(pdfPath, pdfBuffer);
-        result.pdfPath = pdfPath;
-      }
-
-      if (payload?.backup?.fileName && payload.backup.data) {
-        const backupBuffer = Buffer.from(payload.backup.data);
-        const backupPath = path.join(DESKTOP_BACKUP_FOLDER, payload.backup.fileName);
-        fs.writeFileSync(backupPath, backupBuffer);
-        result.backupPath = backupPath;
-      }
-
-      resolve(result);
-    } catch (err) {
-      reject(err);
-    }
-  });
-});
-
-// ========== Automated PDF Intake & Folder Watcher IPC Handlers ==========
-let pdfFolderWatcher = null;
-let currentWatchedFolder = null;
-
-ipcMain.handle('pdf-intake:select-folder', async (event) => {
-  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
-  const options = {
-    title: 'Select Insurance Policy Folder',
-    properties: ['openDirectory', 'createDirectory'],
-  };
-  const result = win && !win.isDestroyed()
-    ? await dialog.showOpenDialog(win, options)
-    : await dialog.showOpenDialog(options);
-  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
-    return null;
-  }
-  return result.filePaths[0];
-});
-
-ipcMain.handle('pdf-intake:scan-folder', async (_event, folderPath) => {
-  if (!folderPath || !fs.existsSync(folderPath)) return [];
-  try {
-    const fileNames = fs.readdirSync(folderPath);
-    const pdfFiles = fileNames.filter(name => name.toLowerCase().endsWith('.pdf'));
-    const results = [];
-    for (const name of pdfFiles) {
-      const fullPath = path.join(folderPath, name);
-      try {
-        const buffer = fs.readFileSync(fullPath);
-        results.push({
-          name,
-          fullPath,
-          buffer: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength),
-        });
-      } catch (err) {
-        console.error('[Electron Win7] Failed to read PDF file:', name, err);
-      }
-    }
-    return results;
-  } catch (err) {
-    console.error('[Electron Win7] Failed to scan folder:', folderPath, err);
-    return [];
-  }
-});
-
-ipcMain.handle('pdf-intake:start-watcher', async (event, folderPath) => {
-  if (pdfFolderWatcher) {
-    try {
-      pdfFolderWatcher.close();
-    } catch (e) {}
-    pdfFolderWatcher = null;
-  }
-  if (!folderPath || !fs.existsSync(folderPath)) return false;
-  currentWatchedFolder = folderPath;
-  const win = BrowserWindow.fromWebContents(event.sender);
-
-  try {
-    pdfFolderWatcher = fs.watch(folderPath, (_eventType, filename) => {
-      if (filename && filename.toLowerCase().endsWith('.pdf')) {
-        const fullPath = path.join(folderPath, filename);
-        setTimeout(() => {
-          if (!fs.existsSync(fullPath)) return;
-          try {
-            const buffer = fs.readFileSync(fullPath);
-            if (win && !win.isDestroyed()) {
-              win.webContents.send('pdf-intake:new-file', {
-                name: filename,
-                fullPath,
-                buffer: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength),
-              });
-            }
-          } catch (readErr) {
-            console.error('[Electron Win7 Watcher] Error reading new PDF:', filename, readErr);
-          }
-        }, 800);
-      }
-    });
-    return true;
-  } catch (err) {
-    console.error('[Electron Win7] Failed to start folder watcher:', err);
-    return false;
-  }
-});
-
-ipcMain.handle('pdf-intake:stop-watcher', async () => {
-  if (pdfFolderWatcher) {
-    try {
-      pdfFolderWatcher.close();
-    } catch (e) {}
-    pdfFolderWatcher = null;
-    currentWatchedFolder = null;
-  }
-  return true;
-});
+}
 
 // ========== Device API & Session Management IPC Handlers ==========
 
@@ -438,17 +173,19 @@ ipcMain.handle('sessions:status', async (_event, sessionId) => {
 
 // ========== End Device API Handlers ==========
 
-function createWindow() {
+function createWindow({ show = true } = {}) {
   Menu.setApplicationMenu(null);
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    show,
     autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'dist', 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
     },
   });
 
@@ -458,22 +195,26 @@ function createWindow() {
   }
 
   configureWindowLinks(win, shell);
-
-  win.on('closed', () => {
-    if (process.platform !== 'darwin') {
-      app.quit();
-    }
-  });
+  backgroundService.attachWindow(win);
 
   const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
   win.loadFile(indexPath).catch((err) => {
     console.error('Failed to load index.html', err);
   });
+
+  return win;
 }
 
 if (isOpenWABrowserHost) {
   require('./win7-browser-host.cjs').runBrowserHost();
-} else {
+} else if (gotSingleInstanceLock) {
+  app.on('second-instance', (_event, argv) => {
+    if (isStartupHiddenLaunch(argv, app)) return;
+    if (!backgroundService.showMainWindow()) {
+      createWindow({ show: true });
+    }
+  });
+
   app.on('ready', async () => {
     // Verify app integrity before starting
     const distPath = path.join(__dirname, '..', 'dist');
@@ -481,10 +222,17 @@ if (isOpenWABrowserHost) {
       console.error('[Electron] App integrity verification failed - corrupted installation');
     }
 
-    createWindow();
+    backgroundService.syncSettingsFromOS();
+    backgroundService.ensureTray();
+    void pruneOldBackups(getDocumentsShreenathFolder(app), 7);
+
+    const startHidden =
+      isStartupHiddenLaunch(process.argv, app) && backgroundService.getPublicSettings().runInBackground;
+    createWindow({ show: !startHidden });
 
     app.on('activate', function () {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) createWindow({ show: true });
+      else backgroundService.showMainWindow();
     });
 
     try {
@@ -621,15 +369,22 @@ if (isOpenWABrowserHost) {
   });
 
   app.on('before-quit', function (event) {
-    if (!waServerProcess || waShuttingDown) return;
+    backgroundService.markQuitting();
+    pdfIntakeService.stopWatcher();
+    if (!waServerProcess || waShuttingDown) {
+      backgroundService.destroyTray();
+      return;
+    }
     event.preventDefault();
     console.log('[Electron Win7] Gracefully shutting down local WhatsApp server...');
     stopLocalOpenWAServer().finally(() => {
+      backgroundService.destroyTray();
       app.quit();
     });
   });
 
   app.on('window-all-closed', function () {
+    if (backgroundService.shouldKeepAliveInBackground()) return;
     if (process.platform !== 'darwin') app.quit();
   });
 }

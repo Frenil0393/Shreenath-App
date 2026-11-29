@@ -278,7 +278,11 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
                     disabled={busy}
                     onClick={p.onSync}
                   >
-                    <UploadCloud size={15} />
+                    {p.accountAction === "sync" ? (
+                      <IosSpinner size={15} color="#ffffff" />
+                    ) : (
+                      <UploadCloud size={15} />
+                    )}
                     <span>{p.accountAction === "sync" ? "Syncing…" : "Sync"}</span>
                   </button>
                   <button
@@ -300,7 +304,11 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
                     disabled={busy}
                     onClick={p.onSignOut}
                   >
-                    <LogOut size={15} />
+                    {p.accountAction === "sign-out" ? (
+                      <IosSpinner size={15} />
+                    ) : (
+                      <LogOut size={15} />
+                    )}
                     <span>{p.accountAction === "sign-out" ? "Signing out…" : "Sign out"}</span>
                   </button>
                 </>
@@ -311,7 +319,11 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
                   disabled={busy}
                   onClick={p.onSignIn}
                 >
-                  <UserRound size={17} className="mr-2" />
+                  {p.accountAction === "sign-in" ? (
+                    <IosSpinner size={16} color="#ffffff" className="mr-2" />
+                  ) : (
+                    <UserRound size={17} className="mr-2" />
+                  )}
                   {p.accountAction === "sign-in"
                     ? "Connecting…"
                     : "Sign in with Google"}
@@ -674,7 +686,7 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
             subtitle={p.checkingUpdates ? "Checking GitHub releases..." : "Current version v" + p.version}
             trailing={
               p.checkingUpdates ? (
-                <IosSpinner size={17} className="text-[#007aff]" />
+                <IosSpinner size={18} />
               ) : (
                 <ChevronRight size={17} className="text-[#c7c7cc]" />
               )

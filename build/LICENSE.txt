@@ -1,0 +1,51 @@
+SHREENATH AUTO DESKTOP SUITE - END-USER LICENSE AGREEMENT (EULA)
+Version 5.1.0 | Copyright (c) 2026 Shreenath Developers. All rights reserved.
+
+IMPORTANT - READ CAREFULLY BEFORE INSTALLING OR USING THIS SOFTWARE:
+
+By clicking "I Agree", installing, copying, or otherwise using Shreenath Auto
+("Software"), you agree to be bound by the terms and conditions of this
+Agreement. If you do not agree to these terms, click "Cancel" and do not
+install or use the Software.
+
+1. GRANT OF LICENSE
+Shreenath Developers grants authorized offices and branch operators of
+Shreenath Auto Advisor ("Licensee") a non-exclusive, non-transferable license
+to install and run this Software on authorized Windows desktop computers and
+companion mobile devices for managing client insurance/RTO records, document
+expiry tracking, PDF policy intake, and customer renewal reminders.
+
+2. AUTOMATED MESSAGING & LOCAL SERVICES
+- The Software includes an integrated WhatsApp messaging service (OpenWA) that
+  operates locally on your computer. Users are solely responsible for ensuring
+  all WhatsApp messages and renewal reminders comply with applicable messaging
+  laws, customer consent expectations, and WhatsApp Terms of Service.
+- When enabled, the Software launches cleanly at Windows startup and runs in the
+  system tray so automated reminders, incremental PDF folder scanning, and
+  daily 5:00 PM backups continue reliably in the background.
+
+3. DATA STORAGE, CLOUD SYNC & BACKUPS
+- Daily automated JSON backups are saved at 5:00 PM into your
+  Documents\Shreenath Auto folder, retaining the most recent 7 days of snapshots
+  and automatically removing older daily files beyond 7 days.
+- Optional cloud sync stores encrypted transport data in your configured
+  Firebase project. You remain responsible for safeguarding your account
+  credentials, keystore files, and periodic offline backups.
+
+4. SOFTWARE UPDATES
+- The Software periodically checks official GitHub Releases
+  (Frenil0393/Shreenath-App) for new versions and downloads verified updates
+  when authorized by the operator.
+
+5. RESTRICTIONS & DISCLAIMER OF WARRANTY
+- You may not redistribute, decompile, reverse-engineer, or resell this Software
+  as your own commercial product without written consent from Shreenath Developers.
+- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, SHREENATH
+  DEVELOPERS SHALL NOT BE LIABLE FOR DATA LOSS, NETWORK INTERRUPTIONS, THIRD-
+  PARTY SERVICE CHANGES, OR CONSEQUENTIAL DAMAGES ARISING FROM USE OR INABILITY TO
+  USE THIS SOFTWARE.
+
+6. SUPPORT & CONTACT
+Shreenath Developers
+Support Phone: +91 98245 66262

@@ -16,6 +16,7 @@ function getTodayLocalDateString(): string {
  */
 export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () => void {
   let timerId: ReturnType<typeof setTimeout> | null = null;
+  let catchUpTimerId: ReturnType<typeof setTimeout> | null = null;
   let intervalId: ReturnType<typeof setInterval> | null = null;
   let isRunning = false;
 
@@ -62,6 +63,19 @@ export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () 
     }
   };
 
+  const runMissedBackupIfDue = () => {
+    const now = new Date();
+    const todayStr = getTodayLocalDateString();
+    const lastBackupDate =
+      typeof window !== 'undefined'
+        ? window.localStorage.getItem(STORAGE_LAST_BACKUP_DATE_KEY)
+        : null;
+
+    if (now.getHours() >= 17 && lastBackupDate !== todayStr) {
+      void performDailyBackup();
+    }
+  };
+
   const checkAndRunSchedule = () => {
     const now = new Date();
     const todayStr = getTodayLocalDateString();
@@ -70,9 +84,13 @@ export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () 
         ? window.localStorage.getItem(STORAGE_LAST_BACKUP_DATE_KEY)
         : null;
 
-    // If it's already 5:00 PM (17:00) or later today, and we haven't backed up today yet:
+    // If launched after 5:00 PM (17:00) and today hasn't backed up yet, wait briefly for cloud sync before writing snapshot
     if (now.getHours() >= 17 && lastBackupDate !== todayStr) {
-      void performDailyBackup();
+      if (catchUpTimerId) clearTimeout(catchUpTimerId);
+      catchUpTimerId = setTimeout(() => {
+        catchUpTimerId = null;
+        runMissedBackupIfDue();
+      }, 12000);
     }
 
     // Schedule next 5:00 PM
@@ -95,22 +113,20 @@ export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () 
   // Run initial check on app startup
   checkAndRunSchedule();
 
-  // Periodic safety check every 15 minutes (in case system was sleeping or hibernating during 5:00 PM)
-  intervalId = setInterval(() => {
-    const now = new Date();
-    const todayStr = getTodayLocalDateString();
-    const lastBackupDate =
-      typeof window !== 'undefined'
-        ? window.localStorage.getItem(STORAGE_LAST_BACKUP_DATE_KEY)
-        : null;
-
-    if (now.getHours() >= 17 && lastBackupDate !== todayStr) {
-      void performDailyBackup();
-    }
-  }, 15 * 60 * 1000);
+  // Periodic safety check every 15 minutes and on window focus/resume
+  intervalId = setInterval(runMissedBackupIfDue, 15 * 60 * 1000);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', runMissedBackupIfDue);
+    window.addEventListener('online', runMissedBackupIfDue);
+  }
 
   return () => {
     if (timerId) clearTimeout(timerId);
+    if (catchUpTimerId) clearTimeout(catchUpTimerId);
     if (intervalId) clearInterval(intervalId);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('focus', runMissedBackupIfDue);
+      window.removeEventListener('online', runMissedBackupIfDue);
+    }
   };
 }

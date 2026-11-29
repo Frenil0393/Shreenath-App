@@ -119,7 +119,7 @@ export default function OpenWAPage({ settings }: OpenWAPageProps) {
           <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-500 mb-2">
             <Server size={28} strokeWidth={1.5} />
           </span>
-          <IosSpinner size={24} className="text-[#007aff] mb-2" />
+          <IosSpinner size={26} className="mb-2" />
           <ProgressBar className="openwa-progress" label={ready ? 'Opening dashboard' : 'Connecting to OpenWA'} />
           <h1>
             {frameSlow

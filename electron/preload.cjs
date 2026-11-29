@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   promptSavePdf: (fileName, data) => ipcRenderer.invoke('pdf:prompt-save', { fileName, data }),
   pdfIntake: {
     selectFolder: () => ipcRenderer.invoke('pdf-intake:select-folder'),
+    listFolder: (folderPath) => ipcRenderer.invoke('pdf-intake:list-folder', folderPath),
+    readFile: (fullPath) => ipcRenderer.invoke('pdf-intake:read-file', fullPath),
     scanFolder: (folderPath) => ipcRenderer.invoke('pdf-intake:scan-folder', folderPath),
     startWatcher: (folderPath) => ipcRenderer.invoke('pdf-intake:start-watcher', folderPath),
     stopWatcher: () => ipcRenderer.invoke('pdf-intake:stop-watcher'),
@@ -40,6 +42,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getAutoFolder: () => ipcRenderer.invoke('backup:get-auto-folder'),
     promptSaveManual: (json) => ipcRenderer.invoke('backup:prompt-save-manual', { json }),
     promptRestore: () => ipcRenderer.invoke('backup:prompt-restore'),
+  },
+  background: {
+    getSettings: () => ipcRenderer.invoke('background:get-settings'),
+    setSettings: (partial) => ipcRenderer.invoke('background:set-settings', partial),
+    onSettingsChanged: (callback) => {
+      const handler = (_event, settings) => callback(settings);
+      ipcRenderer.on('background:settings-changed', handler);
+      return () => ipcRenderer.removeListener('background:settings-changed', handler);
+    },
   },
   openwaConfig: {
     apiKey: OPENWA_API_KEY,

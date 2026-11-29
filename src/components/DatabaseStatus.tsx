@@ -29,7 +29,7 @@ export default function DatabaseStatus({ status, enabled }: { status?: SyncStatu
       title={details.help}
     >
       {state === 'syncing' || state === 'connecting' ? (
-        <IosSpinner size={14} className="text-[#007aff]" />
+        <IosSpinner size={13} />
       ) : (
         <details.Icon size={14} />
       )}

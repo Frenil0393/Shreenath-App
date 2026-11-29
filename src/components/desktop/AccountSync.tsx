@@ -95,7 +95,7 @@ export default function AccountSync({ account: a, action, error, onSignIn, onSig
             {signedIn ? (
               <>
                 <button className="glass-button primary" disabled={busy} onClick={onSync}>
-                  <UploadCloud size={16} />
+                  {action === 'sync' ? <IosSpinner size={15} color="#ffffff" /> : <UploadCloud size={16} />}
                   {action === 'sync' ? 'Syncing…' : 'Sync now'}
                 </button>
                 <button className="glass-button secondary" disabled={busy} onClick={onRefresh}>
@@ -103,12 +103,13 @@ export default function AccountSync({ account: a, action, error, onSignIn, onSig
                   {action === 'refresh' ? 'Refreshing…' : 'Refresh'}
                 </button>
                 <button className="glass-button secondary" disabled={busy} onClick={onSignOut}>
-                  <LogOut size={16} />
+                  {action === 'sign-out' ? <IosSpinner size={16} /> : <LogOut size={16} />}
                   {action === 'sign-out' ? 'Signing out…' : 'Sign out'}
                 </button>
               </>
             ) : (
               <button className="glass-button primary" disabled={busy} onClick={onSignIn}>
+                {action === 'sign-in' && <IosSpinner size={15} color="#ffffff" />}
                 {action === 'sign-in' ? 'Connecting…' : 'Sign in with Google'}
               </button>
             )}

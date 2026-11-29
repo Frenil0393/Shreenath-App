@@ -16,18 +16,39 @@ type ElectronBackupResult = {
 	canceled?: boolean;
 };
 
+type ElectronPdfMeta = {
+	name: string;
+	fullPath: string;
+	size: number;
+	mtimeMs: number;
+};
+
+type ElectronPdfFile = ElectronPdfMeta & {
+	buffer: ArrayBuffer;
+};
+
 interface Window {
 	electronAPI?: {
 		platform?: string;
+		systemInfo?: {
+			platform: string;
+			arch: string;
+			osRelease: string;
+			electronVersion: string;
+			isWin7: boolean;
+			supportsLocalOpenWA: boolean;
+		};
 		saveShreenathFiles?: (payload: unknown) => Promise<unknown>;
 		promptSavePdf?: (fileName: string, data: number[]) => Promise<{ success?: boolean; filePath?: string; fileName?: string; targetFolder?: string; canceled?: boolean }>;
 		openwaConfig?: ElectronOpenWAConfig;
 		pdfIntake?: {
 			selectFolder: () => Promise<string | null>;
-			scanFolder: (folderPath: string) => Promise<{ name: string; fullPath: string; buffer: ArrayBuffer }[]>;
+			listFolder?: (folderPath: string) => Promise<ElectronPdfMeta[]>;
+			readFile?: (fullPath: string) => Promise<ElectronPdfFile | null>;
+			scanFolder: (folderPath: string) => Promise<ElectronPdfFile[]>;
 			startWatcher: (folderPath: string) => Promise<boolean>;
 			stopWatcher: () => Promise<boolean>;
-			onNewFile: (callback: (file: { name: string; fullPath: string; buffer: ArrayBuffer }) => void) => () => void;
+			onNewFile: (callback: (file: ElectronPdfFile) => void) => () => void;
 		};
 		backup?: {
 			saveDaily: (json: string) => Promise<ElectronBackupResult>;
@@ -35,6 +56,17 @@ interface Window {
 			promptSaveManual: (json: string) => Promise<ElectronBackupResult>;
 			promptRestore: () => Promise<ElectronBackupResult>;
 		};
+		background?: {
+			getSettings: () => Promise<{ openAtLogin: boolean; runInBackground: boolean; isPackaged: boolean }>;
+			setSettings: (partial: { openAtLogin?: boolean; runInBackground?: boolean }) => Promise<{ openAtLogin: boolean; runInBackground: boolean; isPackaged: boolean }>;
+			onSettingsChanged?: (callback: (settings: { openAtLogin: boolean; runInBackground: boolean; isPackaged: boolean }) => void) => () => void;
+		};
+		saveAndLaunchInstaller?: (payload: { fileName: string; buffer: ArrayBuffer }) => Promise<{ success: boolean; error?: string }>;
+		downloadAndInstallUpdate?: (payload: { url: string; fileName: string }) => Promise<{ success: boolean; aborted?: boolean; filePath?: string; error?: string }>;
+		cancelUpdateDownload?: () => Promise<{ success: boolean }>;
+		onUpdateProgress?: (callback: (progress: { receivedBytes: number; totalBytes: number; percent: number }) => void) => () => void;
+		openExternal?: (url: string) => Promise<{ success: boolean; error?: string }>;
+		quitApp?: () => Promise<void>;
 	};
 }
 

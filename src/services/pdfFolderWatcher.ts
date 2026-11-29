@@ -1,6 +1,8 @@
 import { BranchId, PendingInsuranceRecord } from '../types';
 import { parseInsurancePDF } from '../utils/pdfInsuranceParser';
 
+export const INTAKE_FOLDER_CHANGED_EVENT = 'shreenath-intake-folder-changed';
+
 // ============================================================================
 // IndexedDB Directory Handle Persistence (for Web Browser / localhost mode)
 // ============================================================================
@@ -57,29 +59,88 @@ export async function getDirectoryHandle(
 }
 
 // ============================================================================
-// Scanned Files History
+// Incremental Scanned File Fingerprint History
 // ============================================================================
 const getScannedHistoryKey = (branchId: BranchId, year: string) =>
   `pdf_scanned_files_${branchId}_${year}`;
 
-export const getScannedFiles = (branchId: BranchId, year: string): Set<string> => {
-  if (typeof window === 'undefined') return new Set();
+const buildFileSignature = (size?: number, mtimeMs?: number): string => {
+  if (typeof size === 'number' && typeof mtimeMs === 'number' && Number.isFinite(size) && Number.isFinite(mtimeMs)) {
+    return `${size}:${Math.round(mtimeMs)}`;
+  }
+  return '*';
+};
+
+export const getScannedFileMap = (branchId: BranchId, year: string): Record<string, string> => {
+  if (typeof window === 'undefined') return {};
   try {
     const raw = window.localStorage.getItem(getScannedHistoryKey(branchId, year));
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw);
-    return new Set(Array.isArray(arr) ? arr : []);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      // Migrate legacy filename-only list without re-scanning old PDFs
+      const map: Record<string, string> = {};
+      for (const name of parsed) {
+        if (typeof name === 'string' && name.trim()) {
+          map[name.toLowerCase()] = '*';
+        }
+      }
+      return map;
+    }
+    if (parsed && typeof parsed === 'object') {
+      const map: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string') {
+          map[k.toLowerCase()] = v;
+        }
+      }
+      return map;
+    }
+    return {};
   } catch {
-    return new Set();
+    return {};
   }
 };
 
-export const markFilesScanned = (branchId: BranchId, year: string, fileNames: string[]) => {
-  if (typeof window === 'undefined') return;
+export const getScannedFiles = (branchId: BranchId, year: string): Set<string> => {
+  return new Set(Object.keys(getScannedFileMap(branchId, year)));
+};
+
+export const isFileAlreadyScanned = (
+  scannedMap: Record<string, string>,
+  fileName: string,
+  size?: number,
+  mtimeMs?: number,
+): boolean => {
+  const existingSig = scannedMap[fileName.toLowerCase()];
+  if (!existingSig) return false;
+  if (existingSig === '*') return true;
+  if (size === undefined || mtimeMs === undefined) return true;
+  return existingSig === buildFileSignature(size, mtimeMs);
+};
+
+export interface ScannedFileMarker {
+  name: string;
+  size?: number;
+  mtimeMs?: number;
+}
+
+export const markFilesScanned = (
+  branchId: BranchId,
+  year: string,
+  files: Array<string | ScannedFileMarker>,
+) => {
+  if (typeof window === 'undefined' || files.length === 0) return;
   try {
-    const existing = getScannedFiles(branchId, year);
-    fileNames.forEach((f) => existing.add(f));
-    window.localStorage.setItem(getScannedHistoryKey(branchId, year), JSON.stringify([...existing]));
+    const map = getScannedFileMap(branchId, year);
+    for (const item of files) {
+      if (typeof item === 'string') {
+        map[item.toLowerCase()] = map[item.toLowerCase()] || '*';
+      } else if (item?.name) {
+        map[item.name.toLowerCase()] = buildFileSignature(item.size, item.mtimeMs);
+      }
+    }
+    window.localStorage.setItem(getScannedHistoryKey(branchId, year), JSON.stringify(map));
   } catch (err) {
     console.error('Failed to save scanned file history:', err);
   }
@@ -92,8 +153,8 @@ export const isElectronPDFIntakeAvailable = (): boolean => {
 export const selectIntakeFolder = async (): Promise<string | null> => {
   if (isElectronPDFIntakeAvailable()) {
     try {
-      const path = await window.electronAPI!.pdfIntake!.selectFolder();
-      if (path) return path;
+      const folderPath = await window.electronAPI!.pdfIntake!.selectFolder();
+      if (folderPath) return folderPath;
     } catch (err) {
       console.warn('[PDFIntake] Native folder selection error:', err);
     }
@@ -109,7 +170,6 @@ export const promptIntakeFolder = async (
   year?: string,
   currentPath = '',
 ): Promise<string | null> => {
-  // 1. Try native folder selector first if running in Electron
   if (isElectronPDFIntakeAvailable()) {
     try {
       const nativeSelected = await window.electronAPI!.pdfIntake!.selectFolder();
@@ -119,26 +179,22 @@ export const promptIntakeFolder = async (
     }
   }
 
-  // 2. Browser mode with File System Access API (Chromium / Windows)
   if (typeof window !== 'undefined' && 'showDirectoryPicker' in window) {
     try {
       const dirHandle = await (window as any).showDirectoryPicker();
       if (dirHandle && dirHandle.name) {
-        // Save handle to IndexedDB for this branch & year so we can read all PDFs directly
         if (branchId && year) {
           await saveDirectoryHandle(branchId, year, dirHandle);
           setIntakeFolderPath(branchId, year, dirHandle.name);
         }
-        // Return folder name immediately - NO SECOND POPUP OR PROMPT!
         return dirHandle.name;
       }
     } catch (err: any) {
-      if (err?.name === 'AbortError') return null; // user clicked Cancel
+      if (err?.name === 'AbortError') return null;
       console.warn('[PDFIntake] showDirectoryPicker error:', err);
     }
   }
 
-  // 3. Fallback prompt only for browsers without File System Access API
   if (typeof window !== 'undefined') {
     const entered = window.prompt(
       'Enter or paste the folder path for policy PDFs on this computer (e.g. D:\\Insurance\\2027):',
@@ -158,33 +214,76 @@ export interface FolderScanProgress {
   fileName: string;
 }
 
+export interface FolderScanDetailedResult {
+  records: PendingInsuranceRecord[];
+  totalFiles: number;
+  newFilesCount: number;
+  skippedCount: number;
+}
+
+interface PendingPdfCandidate {
+  name: string;
+  fullPath?: string;
+  size?: number;
+  mtimeMs?: number;
+  readBuffer: () => Promise<ArrayBuffer | null>;
+}
+
 /**
- * Scans insurance folder and parses all policy PDFs.
- * Works seamlessly in BOTH Electron desktop and Web Browser (localhost / Chrome / Windows).
+ * Incrementally scans an insurance folder and parses ONLY new or modified PDFs.
+ * Already-scanned PDFs are skipped at metadata check time before reading file bytes.
  */
-export const scanIntakeFolder = async (
+export const scanIntakeFolderDetailed = async (
   folderPath: string,
   year: string,
   branchId: BranchId,
   onProgress?: (progress: FolderScanProgress) => void,
   userCompanies?: string[],
-): Promise<PendingInsuranceRecord[]> => {
-  let pdfFiles: { name: string; fullPath?: string; buffer: ArrayBuffer }[] = [];
+  options?: { forceRescan?: boolean },
+): Promise<FolderScanDetailedResult> => {
+  const forceRescan = Boolean(options?.forceRescan);
+  const candidates: PendingPdfCandidate[] = [];
 
-  // Path A: Running inside Electron
-  if (isElectronPDFIntakeAvailable() && folderPath.trim()) {
+  // Path A: Running inside Electron — use lightweight listFolder + on-demand readFile
+  const electronPdf = isElectronPDFIntakeAvailable() ? window.electronAPI?.pdfIntake : undefined;
+  if (electronPdf && folderPath.trim()) {
+    const trimmed = folderPath.trim();
     try {
-      pdfFiles = await window.electronAPI!.pdfIntake!.scanFolder(folderPath.trim());
+      if (typeof electronPdf.listFolder === 'function' && typeof electronPdf.readFile === 'function') {
+        const metaList = await electronPdf.listFolder(trimmed);
+        for (const meta of metaList) {
+          candidates.push({
+            name: meta.name,
+            fullPath: meta.fullPath,
+            size: meta.size,
+            mtimeMs: meta.mtimeMs,
+            readBuffer: async () => {
+              const fileData = await electronPdf.readFile!(meta.fullPath);
+              return fileData?.buffer ?? null;
+            },
+          });
+        }
+      } else {
+        const rawFiles = await electronPdf.scanFolder(trimmed);
+        for (const f of rawFiles) {
+          candidates.push({
+            name: f.name,
+            fullPath: f.fullPath,
+            size: f.size,
+            mtimeMs: f.mtimeMs,
+            readBuffer: async () => f.buffer,
+          });
+        }
+      }
     } catch (err) {
       console.error('[PDFIntake] Electron scan error:', err);
     }
   }
 
-  // Path B: Running in Web Browser (localhost:3000 / Chrome on Windows)
-  if (pdfFiles.length === 0 && typeof window !== 'undefined' && 'showDirectoryPicker' in window) {
+  // Path B: Web Browser (File System Access API) — check file size & lastModified before arrayBuffer()
+  if (candidates.length === 0 && typeof window !== 'undefined' && 'showDirectoryPicker' in window) {
     let handle = await getDirectoryHandle(branchId, year);
     if (!handle) {
-      // If handle is not saved yet, prompt Windows Explorer to choose folder
       try {
         handle = await (window as any).showDirectoryPicker();
         if (handle) {
@@ -192,38 +291,37 @@ export const scanIntakeFolder = async (
           setIntakeFolderPath(branchId, year, handle.name);
         }
       } catch (err: any) {
-        if (err?.name === 'AbortError') return [];
+        if (err?.name === 'AbortError') {
+          return { records: [], totalFiles: 0, newFilesCount: 0, skippedCount: 0 };
+        }
         console.warn('[PDFIntake] Folder selection cancelled:', err);
-        return [];
+        return { records: [], totalFiles: 0, newFilesCount: 0, skippedCount: 0 };
       }
     }
 
     if (handle) {
       try {
-        // Query / Request read permission
         let perm = await (handle as any).queryPermission({ mode: 'read' });
         if (perm !== 'granted') {
           perm = await (handle as any).requestPermission({ mode: 'read' });
         }
-
         if (perm === 'granted') {
           for await (const entry of (handle as any).values()) {
             if (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.pdf')) {
               try {
-                const file = await entry.getFile();
-                const buffer = await file.arrayBuffer();
-                pdfFiles.push({
+                const file: File = await entry.getFile();
+                candidates.push({
                   name: entry.name,
                   fullPath: `${handle.name}/${entry.name}`,
-                  buffer,
+                  size: file.size,
+                  mtimeMs: file.lastModified,
+                  readBuffer: () => file.arrayBuffer(),
                 });
               } catch (fileErr) {
-                console.warn('[PDFIntake] Error reading file entry:', entry.name, fileErr);
+                console.warn('[PDFIntake] Error inspecting file entry:', entry.name, fileErr);
               }
             }
           }
-        } else {
-          console.warn('[PDFIntake] Folder permission was not granted by user.');
         }
       } catch (handleErr) {
         console.error('[PDFIntake] Error iterating directory handle:', handleErr);
@@ -231,37 +329,74 @@ export const scanIntakeFolder = async (
     }
   }
 
-  if (!pdfFiles || pdfFiles.length === 0) {
-    return [];
+  if (candidates.length === 0) {
+    return { records: [], totalFiles: 0, newFilesCount: 0, skippedCount: 0 };
+  }
+
+  const scannedMap = forceRescan ? {} : getScannedFileMap(branchId, year);
+  const filesToProcess = forceRescan
+    ? candidates
+    : candidates.filter((item) => !isFileAlreadyScanned(scannedMap, item.name, item.size, item.mtimeMs));
+
+  const skippedCount = candidates.length - filesToProcess.length;
+  if (filesToProcess.length === 0) {
+    return {
+      records: [],
+      totalFiles: candidates.length,
+      newFilesCount: 0,
+      skippedCount,
+    };
   }
 
   const parsedRecords: PendingInsuranceRecord[] = [];
-  const newlyScannedNames: string[] = [];
+  const checkedMarkers: ScannedFileMarker[] = [];
 
-  for (let i = 0; i < pdfFiles.length; i++) {
-    const file = pdfFiles[i];
+  for (let i = 0; i < filesToProcess.length; i++) {
+    const file = filesToProcess[i];
     onProgress?.({
-      total: pdfFiles.length,
+      total: filesToProcess.length,
       current: i + 1,
       fileName: file.name,
     });
 
     try {
-      const record = await parseInsurancePDF(file.buffer, year, branchId, file.name, userCompanies);
+      const buffer = await file.readBuffer();
+      if (!buffer) continue;
+      const record = await parseInsurancePDF(buffer, year, branchId, file.name, userCompanies);
       if (record) {
         parsedRecords.push(record);
-        newlyScannedNames.push(file.name);
       }
+      checkedMarkers.push({
+        name: file.name,
+        size: file.size,
+        mtimeMs: file.mtimeMs,
+      });
     } catch (err) {
       console.error('[PDF Intake] Error parsing file:', file.name, err);
     }
   }
 
-  if (newlyScannedNames.length > 0) {
-    markFilesScanned(branchId, year, newlyScannedNames);
+  if (checkedMarkers.length > 0) {
+    markFilesScanned(branchId, year, checkedMarkers);
   }
 
-  return parsedRecords;
+  return {
+    records: parsedRecords,
+    totalFiles: candidates.length,
+    newFilesCount: filesToProcess.length,
+    skippedCount,
+  };
+};
+
+export const scanIntakeFolder = async (
+  folderPath: string,
+  year: string,
+  branchId: BranchId,
+  onProgress?: (progress: FolderScanProgress) => void,
+  userCompanies?: string[],
+): Promise<PendingInsuranceRecord[]> => {
+  const result = await scanIntakeFolderDetailed(folderPath, year, branchId, onProgress, userCompanies);
+  return result.records;
 };
 
 export const getIntakeFolderPath = (branchId: BranchId, year: string): string => {
@@ -277,39 +412,83 @@ export const setIntakeFolderPath = (branchId: BranchId, year: string, folderPath
   } else {
     window.localStorage.setItem(key, folderPath.trim());
   }
+  window.dispatchEvent(
+    new CustomEvent(INTAKE_FOLDER_CHANGED_EVENT, {
+      detail: { branchId, year, folderPath: folderPath.trim() },
+    }),
+  );
 };
 
 export const startFolderAutoWatch = (
   folderPath: string,
   year: string,
   branchId: BranchId,
-  onNewRecord: (record: PendingInsuranceRecord) => void,
-  userCompanies?: string[],
+  onNewRecords: (records: PendingInsuranceRecord[]) => void,
+  getUserCompanies?: () => string[],
 ): (() => void) => {
   if (!isElectronPDFIntakeAvailable() || !folderPath.trim()) {
     return () => {};
   }
 
-  // Start native watcher
-  void window.electronAPI!.pdfIntake!.startWatcher(folderPath.trim());
+  let disposed = false;
+  const inFlightKeys = new Set<string>();
+  const trimmedFolder = folderPath.trim();
 
-  // Listen to new file events
+  // Start native watcher that emits ONLY newly added/modified PDFs
+  void window.electronAPI!.pdfIntake!.startWatcher(trimmedFolder);
+
+  // One lightweight metadata catch-up for PDFs added while app was closed (skips all previously scanned PDFs)
+  void scanIntakeFolderDetailed(
+    trimmedFolder,
+    year,
+    branchId,
+    undefined,
+    getUserCompanies?.() ?? [],
+  ).then((res) => {
+    if (!disposed && res.records.length > 0) {
+      onNewRecords(res.records);
+    }
+  });
+
+  // Listen directly to single new/modified PDFs pushed by main process watcher
   const unsubscribe = window.electronAPI!.pdfIntake!.onNewFile(async (file) => {
-    const alreadyScanned = getScannedFiles(branchId, year);
-    if (alreadyScanned.has(file.name)) return;
+    if (disposed || !file?.name) return;
+    const key = file.name.toLowerCase();
+    if (inFlightKeys.has(key)) return;
 
+    const scannedMap = getScannedFileMap(branchId, year);
+    if (isFileAlreadyScanned(scannedMap, file.name, file.size, file.mtimeMs)) {
+      return;
+    }
+
+    inFlightKeys.add(key);
     try {
-      const record = await parseInsurancePDF(file.buffer, year, branchId, file.name, userCompanies);
-      if (record) {
-        markFilesScanned(branchId, year, [file.name]);
-        onNewRecord(record);
+      const record = await parseInsurancePDF(
+        file.buffer,
+        year,
+        branchId,
+        file.name,
+        getUserCompanies?.() ?? [],
+      );
+      if (!disposed) {
+        markFilesScanned(branchId, year, [{
+          name: file.name,
+          size: file.size,
+          mtimeMs: file.mtimeMs,
+        }]);
+        if (record) {
+          onNewRecords([record]);
+        }
       }
     } catch (err) {
       console.error('[PDF Intake Watcher] Error parsing new file:', file.name, err);
+    } finally {
+      inFlightKeys.delete(key);
     }
   });
 
   return () => {
+    disposed = true;
     unsubscribe();
     void window.electronAPI?.pdfIntake?.stopWatcher();
   };

@@ -45,7 +45,7 @@ import { useYearDataSync, type SyncStatus } from './hooks/useYearDataSync';
 import { usePendingInsuranceSync } from './hooks/usePendingInsuranceSync';
 import { estimateYearDataCloudBytes } from './services/yearDataRemote';
 import { getCloudStorageMode, onCloudStorageModeChange, type CloudStorageMode } from './services/firestoreShards';
-import { getIntakeFolderPath, startFolderAutoWatch } from './services/pdfFolderWatcher';
+import { getIntakeFolderPath, INTAKE_FOLDER_CHANGED_EVENT, startFolderAutoWatch } from './services/pdfFolderWatcher';
 import { startDesktopAutoBackup } from './services/desktopAutoBackup';
 import { buildFullAppBackup } from './utils/backupPayload';
 import { processScannedPolicies } from './utils/renewalMatcher';
@@ -664,9 +664,25 @@ const App: React.FC = () => {
     [settings.activeYear, setYearDataList, removePendingRecords],
   );
 
-  // Automatic PDF Intake Watcher on Desktop (Electron)
+  const handleProcessScannedRef = useRef(handleProcessScannedRecords);
+  handleProcessScannedRef.current = handleProcessScannedRecords;
+  const insuranceCompaniesRef = useRef(settings.insuranceCompanies ?? []);
+  insuranceCompaniesRef.current = settings.insuranceCompanies ?? [];
+  const backupBuilderRef = useRef(() => buildFullAppBackup(activeBranch, settings, yearDataList));
+  backupBuilderRef.current = () => buildFullAppBackup(activeBranch, settings, yearDataList);
+  const [intakeFolderVersion, setIntakeFolderVersion] = useState(0);
+
   useEffect(() => {
-    if (!isDesktopLayout || !settings.activeYear) return;
+    const onFolderChange = () => setIntakeFolderVersion((v) => v + 1);
+    window.addEventListener(INTAKE_FOLDER_CHANGED_EVENT, onFolderChange);
+    return () => window.removeEventListener(INTAKE_FOLDER_CHANGED_EVENT, onFolderChange);
+  }, []);
+
+  const hasElectronDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI);
+
+  // Automatic PDF Intake Watcher on Desktop (Electron) — stays active across tray/background mode
+  useEffect(() => {
+    if ((!isDesktopLayout && !hasElectronDesktop) || !settings.activeYear) return;
     const folder = getIntakeFolderPath(activeBranch, settings.activeYear);
     if (!folder) return;
 
@@ -674,27 +690,25 @@ const App: React.FC = () => {
       folder,
       settings.activeYear,
       activeBranch,
-      (newRecord) => {
-        void handleProcessScannedRecords([newRecord]);
+      (newRecords) => {
+        void handleProcessScannedRef.current(newRecords);
       },
-      settings.insuranceCompanies ?? [],
+      () => insuranceCompaniesRef.current,
     );
 
     return () => {
       stopWatcher();
     };
-  }, [isDesktopLayout, activeBranch, settings.activeYear, settings.insuranceCompanies, handleProcessScannedRecords]);
+  }, [isDesktopLayout, hasElectronDesktop, activeBranch, settings.activeYear, intakeFolderVersion]);
 
   // Daily Automated 5:00 PM Backup in Documents/Shreenath Auto (7-day retention)
   useEffect(() => {
-    if (!isDesktopLayout && !(typeof window !== 'undefined' && window.electronAPI)) return;
-    const stopAutoBackup = startDesktopAutoBackup(() => {
-      return buildFullAppBackup(activeBranch, settings, yearDataList);
-    });
+    if (!isDesktopLayout && !hasElectronDesktop) return;
+    const stopAutoBackup = startDesktopAutoBackup(() => backupBuilderRef.current());
     return () => {
       stopAutoBackup();
     };
-  }, [isDesktopLayout, activeBranch, settings, yearDataList]);
+  }, [isDesktopLayout, hasElectronDesktop]);
 
   // Handle approving a pending insurance record into active client records
   const handleApprovePendingRecord = useCallback(
@@ -776,9 +790,9 @@ const App: React.FC = () => {
     if (next !== yearDataList) setYearDataList((current) => dismissHandledReminders(current, sentReminders));
   }, [yearDataList, sentReminders, setYearDataList, isYearDataRemoteEnabled, isYearDataInitialSyncComplete]);
 
-  // Trigger background automated reminders scanner and sender
+  // Trigger background automated reminders scanner and sender (stays active in desktop tray/background mode)
   useAutoReminders(
-    isDesktopLayout && supportsOpenWA() && (effectiveSettings.autoReminderEnabled ?? false),
+    (hasElectronDesktop || (isDesktopLayout && supportsOpenWA())) && (effectiveSettings.autoReminderEnabled ?? false),
     expiringNotifications,
     sentReminders,
     setSentReminders,
