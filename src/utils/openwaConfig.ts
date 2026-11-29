@@ -1,6 +1,6 @@
 export const DEFAULT_OPENWA_SERVER_URL = 'http://localhost:2785';
 export const DEFAULT_DEV_OPENWA_API_KEY =
-  (process.env.OPENWA_API_KEY || '');
+  (import.meta as any).env?.VITE_OPENWA_API_KEY || '';
 
 export interface OpenWAConfigSnapshot {
   apiKey: string;

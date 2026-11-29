@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
 android {
     namespace "com.shreenath.auto"
     compileSdk rootProject.ext.compileSdkVersion
@@ -18,15 +24,24 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file('shreenath-auto-release-key.keystore')
-            storePassword (System.getenv('SHREENATH_KEYSTORE_PASSWORD') ?: '')
-            keyAlias 'Shreenath Auto'
-            keyPassword (System.getenv('SHREENATH_KEYSTORE_PASSWORD') ?: '')
+            def ksPath = keystoreProperties.getProperty('storeFile') ?: System.getenv('SHREENATH_KEYSTORE_FILE') ?: 'shreenath-auto-release-key.keystore'
+            def ksFile = file(ksPath)
+            def ksStorePass = keystoreProperties.getProperty('storePassword') ?: System.getenv('SHREENATH_KEYSTORE_PASSWORD')
+            def ksAlias = keystoreProperties.getProperty('keyAlias') ?: System.getenv('SHREENATH_KEY_ALIAS') ?: 'Shreenath Auto'
+            def ksKeyPass = keystoreProperties.getProperty('keyPassword') ?: System.getenv('SHREENATH_KEY_PASSWORD')
+            if (ksFile.exists() && ksStorePass && ksKeyPass) {
+                storeFile ksFile
+                storePassword ksStorePass
+                keyAlias ksAlias
+                keyPassword ksKeyPass
+            }
         }
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

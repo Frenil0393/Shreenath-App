@@ -1,12 +1,30 @@
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const DEFAULT_FALLBACK_API_KEY =
-  (process.env.OPENWA_API_KEY || '');
 const PINNED_WWEBJS_WEB_VERSION = '2.3000.1054710185-alpha';
+
+function readOpenWADiskApiKey(candidateDirs = []) {
+  for (const dir of candidateDirs) {
+    if (!dir) continue;
+    for (const filePath of [path.join(dir, 'OpenWA_Data', 'data', '.api-key'), path.join(dir, 'data', '.api-key')]) {
+      try {
+        if (fs.existsSync(filePath)) {
+          const val = fs.readFileSync(filePath, 'utf8').trim();
+          if (val) return val;
+        }
+      } catch {}
+    }
+  }
+  return '';
+}
+
+function generateLocalOpenWAKey() {
+  return `owa_k1_${crypto.randomBytes(32).toString('hex')}`;
+}
 
 function getSystemRuntimeInfo() {
   const electronVer = process.versions.electron || '';
@@ -69,11 +87,228 @@ function registerRuntimeIpc(ipcMain, { getApiKey }) {
     event.returnValue = {
       systemInfo: getSystemRuntimeInfo(),
       openwaConfig: {
-        apiKey: getApiKey() || DEFAULT_FALLBACK_API_KEY,
+        apiKey: getApiKey() || '',
         serverUrl: 'http://localhost:2785',
         sessionId: 'default',
       },
     };
+  });
+}
+
+let activeUpdateAbort = null;
+
+function isAllowedExternalUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function downloadFileFollowingRedirects(targetUrl, destPath, { onProgress, signal, redirectDepth = 0 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (redirectDepth > 10) {
+      reject(new Error('Too many redirects while downloading update.'));
+      return;
+    }
+    if (signal?.aborted) {
+      reject(Object.assign(new Error('Update download cancelled.'), { name: 'AbortError' }));
+      return;
+    }
+
+    let parsed;
+    try {
+      parsed = new URL(targetUrl);
+    } catch {
+      reject(new Error('Invalid update download URL.'));
+      return;
+    }
+
+    const client = parsed.protocol === 'http:' ? http : https;
+    const req = client.get(
+      targetUrl,
+      {
+        headers: {
+          'User-Agent': 'Shreenath-Auto-Updater/5.0',
+          Accept: 'application/octet-stream, */*',
+        },
+        timeout: 30000,
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        const location = res.headers.location;
+        if (status >= 300 && status < 400 && location) {
+          res.resume();
+          const nextUrl = new URL(location, targetUrl).toString();
+          if (!isAllowedExternalUrl(nextUrl)) {
+            reject(new Error('Blocked unsafe redirect while downloading update.'));
+            return;
+          }
+          downloadFileFollowingRedirects(nextUrl, destPath, {
+            onProgress,
+            signal,
+            redirectDepth: redirectDepth + 1,
+          }).then(resolve, reject);
+          return;
+        }
+
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`Download failed with HTTP ${status}.`));
+          return;
+        }
+
+        const totalBytes = Number(res.headers['content-length'] || 0) || 0;
+        const partPath = `${destPath}.part`;
+        const out = fs.createWriteStream(partPath);
+        let receivedBytes = 0;
+        let lastEmitAt = 0;
+        let settled = false;
+
+        const fail = (err) => {
+          if (settled) return;
+          settled = true;
+          try {
+            out.destroy();
+          } catch {}
+          try {
+            fs.rmSync(partPath, { force: true });
+          } catch {}
+          reject(err);
+        };
+
+        const onAbort = () => {
+          req.destroy();
+          fail(Object.assign(new Error('Update download cancelled.'), { name: 'AbortError' }));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        res.on('data', (chunk) => {
+          receivedBytes += chunk.length;
+          const now = Date.now();
+          if (typeof onProgress === 'function' && (now - lastEmitAt >= 120 || receivedBytes === totalBytes)) {
+            lastEmitAt = now;
+            const totalMB = totalBytes > 0 ? parseFloat((totalBytes / (1024 * 1024)).toFixed(1)) : 0;
+            const receivedMB = parseFloat((receivedBytes / (1024 * 1024)).toFixed(1));
+            const percent = totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : 0;
+            onProgress({ percent, receivedMB, totalMB });
+          }
+        });
+
+        res.on('error', fail);
+        out.on('error', fail);
+        out.on('finish', () => {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          if (receivedBytes < 100 * 1024) {
+            try {
+              fs.rmSync(partPath, { force: true });
+            } catch {}
+            reject(new Error('Downloaded installer file is incomplete or invalid.'));
+            return;
+          }
+          try {
+            if (fs.existsSync(destPath)) fs.rmSync(destPath, { force: true });
+            fs.renameSync(partPath, destPath);
+            if (typeof onProgress === 'function') {
+              const finalMB = parseFloat((receivedBytes / (1024 * 1024)).toFixed(1));
+              onProgress({ percent: 100, receivedMB: finalMB, totalMB: finalMB });
+            }
+            resolve(destPath);
+          } catch (renameErr) {
+            reject(renameErr);
+          }
+        });
+
+        res.pipe(out);
+      },
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error('Download connection timed out.'));
+    });
+    req.on('error', (err) => {
+      reject(err);
+    });
+  });
+}
+
+async function launchInstallerExecutable({ filePath, app, shell, stopServer }) {
+  if (typeof stopServer === 'function') {
+    await stopServer().catch(() => {});
+  }
+  const { spawn } = require('child_process');
+  let launched = false;
+  if (shell && typeof shell.openPath === 'function') {
+    const openErr = await shell.openPath(filePath);
+    launched = openErr === '';
+  }
+  if (!launched) {
+    spawn(filePath, [], { detached: true, stdio: 'ignore' }).unref();
+  }
+  setTimeout(() => {
+    app.quit();
+  }, 600);
+}
+
+function registerUpdateIpc(ipcMain, { app, shell, stopServer }) {
+  ipcMain.handle('app:open-external', async (_event, url) => {
+    if (!isAllowedExternalUrl(url)) {
+      return { success: false, error: 'Blocked unsafe URL.' };
+    }
+    try {
+      await shell.openExternal(url);
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Could not open external browser.' };
+    }
+  });
+
+  ipcMain.handle('app:cancel-update-download', () => {
+    if (activeUpdateAbort) {
+      activeUpdateAbort.abort();
+      activeUpdateAbort = null;
+    }
+    return { success: true };
+  });
+
+  ipcMain.handle('app:download-install-update', async (event, { url, fileName }) => {
+    if (!isAllowedExternalUrl(url)) {
+      return { success: false, error: 'Invalid update URL.' };
+    }
+    if (activeUpdateAbort) {
+      activeUpdateAbort.abort();
+    }
+    const controller = new AbortController();
+    activeUpdateAbort = controller;
+    try {
+      const safeName = path.basename(fileName || 'Shreenath-Auto-Setup.exe') || 'Shreenath-Auto-Setup.exe';
+      const destPath = path.join(os.tmpdir(), safeName);
+      await downloadFileFollowingRedirects(url, destPath, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          try {
+            if (!event.sender.isDestroyed()) {
+              event.sender.send('app:update-progress', progress);
+            }
+          } catch {}
+        },
+      });
+      await launchInstallerExecutable({ filePath: destPath, app, shell, stopServer });
+      return { success: true, filePath: destPath };
+    } catch (err) {
+      return {
+        success: false,
+        aborted: err?.name === 'AbortError',
+        error: err?.message || 'Failed to download and launch installer.',
+      };
+    } finally {
+      if (activeUpdateAbort === controller) {
+        activeUpdateAbort = null;
+      }
+    }
   });
 }
 
@@ -94,42 +329,48 @@ function configureWindowLinks(win, shell) {
   });
 }
 
-async function installDownloadedUpdate({ fileName, buffer, app, stopServer }) {
+async function installDownloadedUpdate({ fileName, buffer, app, shell, stopServer }) {
   try {
-    const { spawn } = require('child_process');
     const safeName = path.basename(fileName || 'Shreenath-Auto-Update.exe') || 'Shreenath-Auto-Update.exe';
     const filePath = path.join(os.tmpdir(), safeName);
     fs.writeFileSync(filePath, Buffer.from(buffer));
-    if (typeof stopServer === 'function') {
-      await stopServer().catch(() => {});
-    }
-    spawn(filePath, [], { detached: true, stdio: 'ignore' }).unref();
-    setTimeout(() => {
-      app.quit();
-    }, 500);
+    await launchInstallerExecutable({ filePath, app, shell, stopServer });
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
   }
 }
 
-function resolveOpenWAKey(deviceApiManager) {
+function resolveOpenWAKey(deviceApiManager, userDataDir = '') {
   if (process.env.OPENWA_API_KEY) {
     return process.env.OPENWA_API_KEY;
   }
   try {
-    const status = deviceApiManager.getAPIKeyStatus();
-    if (status?.hasAPIKey) {
-      return deviceApiManager.getDeviceInfo().apiKey || DEFAULT_FALLBACK_API_KEY;
+    const device = deviceApiManager.getDeviceInfo();
+    if (device?.apiKey) {
+      return device.apiKey;
     }
+    const existingDiskKey = readOpenWADiskApiKey([
+      userDataDir,
+      path.join(process.env.APPDATA || '', 'Shreenath Auto'),
+      path.join(__dirname, '..', 'OpenWA'),
+    ]);
+    const key = existingDiskKey || generateLocalOpenWAKey();
+    if (device && typeof deviceApiManager.saveDeviceInfo === 'function') {
+      device.apiKey = key;
+      device.apiKeyStatus = existingDiskKey ? 'recovered' : 'generated';
+      deviceApiManager.saveDeviceInfo(device);
+    }
+    return key;
   } catch (err) {
     console.error('[Electron] Config Error:', err.message);
   }
-  return DEFAULT_FALLBACK_API_KEY;
+  return generateLocalOpenWAKey();
 }
 
 function buildOpenWAEnv({ dataFolder, apiKey, port = '2785', detectBrowser = true }) {
   const detectedBrowser = detectBrowser ? resolvePuppeteerExecutablePath() : undefined;
+  const effectiveKey = apiKey || process.env.OPENWA_API_KEY || '';
   const env = Object.assign({}, process.env, {
     PORT: String(port),
     // Keep development CORS wildcard & HTTP local dashboard loading active for file:// Electron origins
@@ -151,7 +392,7 @@ function buildOpenWAEnv({ dataFolder, apiKey, port = '2785', detectBrowser = tru
     REDIS_ENABLED: 'false',
     QUEUE_ENABLED: 'false',
     CACHE_ENABLED: 'false',
-    API_MASTER_KEY: apiKey || DEFAULT_FALLBACK_API_KEY,
+    ...(effectiveKey ? { API_MASTER_KEY: effectiveKey } : {}),
     ALLOW_DEV_API_KEY: 'true',
     SERVE_DASHBOARD: 'true',
     CORS_ORIGINS: '*',
@@ -216,11 +457,15 @@ async function isOpenWAHealthy(port = 2785, timeoutMs = 2000) {
 }
 
 async function requestGracefulOpenWAShutdown(port = 2785, apiKey, timeoutMs = 1500) {
+  const resolvedKey =
+    apiKey ||
+    process.env.OPENWA_API_KEY ||
+    readOpenWADiskApiKey([path.join(process.env.APPDATA || '', 'Shreenath Auto')]);
   const res = await localHttpRequest({
     port,
     method: 'POST',
     pathName: '/api/infra/restart',
-    apiKey: apiKey || DEFAULT_FALLBACK_API_KEY,
+    apiKey: resolvedKey,
     body: '{}',
     timeoutMs,
   });
@@ -232,7 +477,10 @@ async function requestGracefulOpenWAShutdown(port = 2785, apiKey, timeoutMs = 15
  * before falling back to SIGTERM/TerminateProcess if the child process does not exit in time.
  */
 async function stopOpenWAServerGracefully(proc, { port = 2785, apiKey, timeoutMs = 4500 } = {}) {
-  if (!proc) return;
+  if (!proc) {
+    await requestGracefulOpenWAShutdown(port, apiKey, Math.min(timeoutMs, 1500)).catch(() => false);
+    return;
+  }
   await new Promise((resolve) => {
     let settled = false;
     let forceTimer = null;
@@ -440,11 +688,11 @@ function extractOpenWAArchive({ zipPath, destOpenWAFolder, config }) {
 }
 
 module.exports = {
-  DEFAULT_FALLBACK_API_KEY,
   PINNED_WWEBJS_WEB_VERSION,
   getSystemRuntimeInfo,
   resolvePuppeteerExecutablePath,
   registerRuntimeIpc,
+  registerUpdateIpc,
   configureWindowLinks,
   installDownloadedUpdate,
   resolveOpenWAKey,

@@ -23,10 +23,22 @@ _IGNORE_SHREENATH_AUTO_PROD/
 .github/java-upgrade/
 .github/modernize/
 
-# Environment variables & secrets
+# Environment variables, credentials & signing keys
 .env
-.env.local
+.env.*
+!.env.example
 .config
+*.keystore
+*.jks
+*.p12
+*.pem
+android/keystore.properties
+android/app/google-services.json
+google-services.json
+data/
+
+# Local archive / legacy media (keep on local disk, exclude from public Git)
+Other/
 
 # Logs
 *.log

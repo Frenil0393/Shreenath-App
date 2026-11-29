@@ -277,6 +277,209 @@ export async function downloadUpdateWithProgress(
   return new Blob(chunks as BlobPart[]);
 }
 
+interface ElectronUpdateBridge {
+  saveAndLaunchInstaller?: (payload: { fileName: string; buffer: ArrayBuffer }) => Promise<{ success: boolean; error?: string }>;
+  downloadAndInstallUpdate?: (payload: { url: string; fileName: string }) => Promise<{ success: boolean; aborted?: boolean; error?: string }>;
+  cancelUpdateDownload?: () => Promise<{ success: boolean }>;
+  onUpdateProgress?: (callback: (progress: DownloadProgress) => void) => () => void;
+  openExternal?: (url: string) => Promise<{ success: boolean; error?: string }>;
+  quitApp?: () => Promise<void>;
+}
+
+interface AndroidNativeUpdateBridge {
+  downloadAndInstallApk?: (url: string, fileName: string) => void;
+  installDownloadedApk?: (fileName: string) => boolean;
+  canInstallPackages?: () => boolean;
+  openInstallPermissionSettings?: () => void;
+  cancelUpdateDownload?: () => void;
+  openExternalUrl?: (url: string) => void;
+  installApk: (pathOrUrl: string) => void;
+}
+
+export interface NativeUpdateResult {
+  success: boolean;
+  aborted?: boolean;
+  needsAndroidPermission?: boolean;
+  pendingFileName?: string;
+  message?: string;
+}
+
+function getElectronBridge(): ElectronUpdateBridge | undefined {
+  return (window as unknown as { electronAPI?: ElectronUpdateBridge }).electronAPI;
+}
+
+function getAndroidBridge(): AndroidNativeUpdateBridge | undefined {
+  return (window as unknown as { AndroidUpdateBridge?: AndroidNativeUpdateBridge }).AndroidUpdateBridge;
+}
+
+/**
+ * Opens an update URL in the system browser as an explicit fallback when direct install cannot run.
+ */
+export async function openExternalUpdateUrl(url: string): Promise<boolean> {
+  if (!url) return false;
+  const electron = getElectronBridge();
+  if (electron?.openExternal) {
+    const res = await electron.openExternal(url).catch(() => ({ success: false }));
+    return Boolean(res?.success);
+  }
+  const android = getAndroidBridge();
+  if (android?.openExternalUrl) {
+    android.openExternalUrl(url);
+    return true;
+  }
+  const opened = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!opened) {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  }
+  return true;
+}
+
+export function canAndroidInstallPackages(): boolean {
+  const android = getAndroidBridge();
+  if (!android?.canInstallPackages) return true;
+  try {
+    return Boolean(android.canInstallPackages());
+  } catch {
+    return true;
+  }
+}
+
+export function openAndroidInstallPermissionSettings(): void {
+  getAndroidBridge()?.openInstallPermissionSettings?.();
+}
+
+export function installDownloadedAndroidApk(fileName: string): boolean {
+  const android = getAndroidBridge();
+  if (!android?.installDownloadedApk) return false;
+  return Boolean(android.installDownloadedApk(fileName));
+}
+
+/**
+ * Downloads and launches the native installer directly on Desktop (Electron main process)
+ * and Android (MainActivity HttpURLConnection + FileProvider), bypassing WebView/CORS blocks.
+ */
+export async function downloadAndInstallAppUpdate({
+  url,
+  fileName,
+  onProgress,
+  signal,
+}: {
+  url: string;
+  fileName: string;
+  onProgress: (progress: DownloadProgress) => void;
+  signal?: AbortSignal;
+}): Promise<NativeUpdateResult> {
+  const electron = getElectronBridge();
+  if (electron?.downloadAndInstallUpdate) {
+    const unsubscribe = electron.onUpdateProgress?.((prog) => onProgress(prog));
+    const onAbort = () => {
+      void electron.cancelUpdateDownload?.();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const res = await electron.downloadAndInstallUpdate({ url, fileName });
+      if (res?.aborted || signal?.aborted) {
+        return { success: false, aborted: true, message: 'Download cancelled.' };
+      }
+      if (!res?.success) {
+        return { success: false, message: res?.error || 'Could not download and launch installer.' };
+      }
+      return { success: true };
+    } catch (err: unknown) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Failed to start desktop installer.',
+      };
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      unsubscribe?.();
+    }
+  }
+
+  const android = getAndroidBridge();
+  if (android?.downloadAndInstallApk) {
+    return await new Promise<NativeUpdateResult>((resolve) => {
+      let settled = false;
+      const cleanup = () => {
+        window.removeEventListener('android-update-progress', handleProgress as EventListener);
+        window.removeEventListener('android-update-complete', handleComplete as EventListener);
+        window.removeEventListener('android-update-needs-permission', handleNeedsPerm as EventListener);
+        window.removeEventListener('android-update-error', handleError as EventListener);
+        signal?.removeEventListener('abort', handleAbort);
+      };
+      const finish = (result: NativeUpdateResult) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(result);
+      };
+      const handleProgress = (evt: Event) => {
+        const detail = (evt as CustomEvent<DownloadProgress>).detail;
+        if (detail) onProgress(detail);
+      };
+      const handleComplete = () => {
+        finish({ success: true });
+      };
+      const handleNeedsPerm = (evt: Event) => {
+        const detail = (evt as CustomEvent<{ fileName?: string }>).detail;
+        finish({
+          success: false,
+          needsAndroidPermission: true,
+          pendingFileName: detail?.fileName || fileName,
+          message: 'Allow installing apps from Shreenath Auto in Android Settings, then tap Install Update.',
+        });
+      };
+      const handleError = (evt: Event) => {
+        const detail = (evt as CustomEvent<{ aborted?: boolean; message?: string }>).detail;
+        finish({
+          success: false,
+          aborted: Boolean(detail?.aborted),
+          message: detail?.message || 'Could not download APK update.',
+        });
+      };
+      const handleAbort = () => {
+        android.cancelUpdateDownload?.();
+        finish({ success: false, aborted: true, message: 'Download cancelled.' });
+      };
+
+      window.addEventListener('android-update-progress', handleProgress as EventListener);
+      window.addEventListener('android-update-complete', handleComplete as EventListener);
+      window.addEventListener('android-update-needs-permission', handleNeedsPerm as EventListener);
+      window.addEventListener('android-update-error', handleError as EventListener);
+      signal?.addEventListener('abort', handleAbort, { once: true });
+
+      try {
+        android.downloadAndInstallApk!(url, fileName);
+      } catch (err: unknown) {
+        finish({
+          success: false,
+          message: err instanceof Error ? err.message : 'Failed to invoke Android updater.',
+        });
+      }
+    });
+  }
+
+  // Web browser fallback (outside Electron and Android APK)
+  try {
+    const blob = await downloadUpdateWithProgress(url, onProgress, signal);
+    return await launchAppUpdate(blob, fileName, url);
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return { success: false, aborted: true, message: 'Download cancelled.' };
+    }
+    return {
+      success: false,
+      message: err instanceof Error ? err.message : 'Browser could not stream update directly.',
+    };
+  }
+}
+
 /**
  * Installs downloaded update package across Desktop and Android
  */
@@ -285,42 +488,25 @@ export async function launchAppUpdate(
   fileName: string,
   directUrl: string | null
 ): Promise<{ success: boolean; message?: string }> {
-  // 1. Electron Desktop Handler
-  const win = window as unknown as {
-    electronAPI?: {
-      saveAndLaunchInstaller?: (payload: { fileName: string; buffer: ArrayBuffer }) => Promise<{ success: boolean; error?: string }>;
-      openExternal?: (url: string) => Promise<void>;
-      quitApp?: () => Promise<void>;
-    };
-  };
-
-  if (win.electronAPI?.saveAndLaunchInstaller && blob) {
+  // 1. Electron Desktop Handler (legacy blob handoff)
+  const electron = getElectronBridge();
+  if (electron?.saveAndLaunchInstaller && blob) {
     try {
       const buffer = await blob.arrayBuffer();
-      const res = await win.electronAPI.saveAndLaunchInstaller({ fileName, buffer });
+      const res = await electron.saveAndLaunchInstaller({ fileName, buffer });
       return { success: res.success, message: res.error };
     } catch (e: unknown) {
       return { success: false, message: e instanceof Error ? e.message : String(e) };
     }
   }
 
-  // 2. Android Bridge Handler (if present in MainActivity.java)
-  const androidBridge = (window as unknown as {
-    AndroidUpdateBridge?: { installApk: (pathOrUrl: string) => void };
-  }).AndroidUpdateBridge;
-
-  if (androidBridge && directUrl) {
-    androidBridge.installApk(directUrl);
-    return { success: true };
-  }
-
-  // 3. Fallback: Native Browser / Download Trigger
+  // 2. Native browser / external link handler
   if (directUrl) {
-    window.open(directUrl, '_system');
-    return { success: true };
+    const opened = await openExternalUpdateUrl(directUrl);
+    return { success: opened, message: opened ? undefined : 'Could not open download link.' };
   }
 
-  // 4. Web Blob download fallback
+  // 3. Web Blob download fallback
   if (blob) {
     const objectUrl = URL.createObjectURL(blob);
     const anchor = document.createElement('a');

@@ -6,6 +6,7 @@ const { SecureConfig } = require('./secure-config.cjs');
 const { DeviceAPIManager } = require('./device-api-manager.cjs');
 const {
   registerRuntimeIpc,
+  registerUpdateIpc,
   configureWindowLinks,
   installDownloadedUpdate,
   resolveOpenWAKey,
@@ -20,6 +21,17 @@ const deviceApiManager = new DeviceAPIManager();
 let OPENWA_API_KEY = resolveOpenWAKey(deviceApiManager);
 process.env.OPENWA_API_KEY = OPENWA_API_KEY;
 registerRuntimeIpc(ipcMain, { getApiKey: () => OPENWA_API_KEY });
+registerUpdateIpc(ipcMain, {
+  app,
+  shell,
+  stopServer: async () => {
+    if (!waServerProcess || waShuttingDown) return;
+    waShuttingDown = true;
+    const proc = waServerProcess;
+    waServerProcess = null;
+    await stopOpenWAServerGracefully(proc, { port: 2785, apiKey: OPENWA_API_KEY });
+  },
+});
 
 const DESKTOP_EXPORT_ROOT = path.join('D:\\', 'Shreenath Files');
 const DESKTOP_PDF_FOLDER = path.join(DESKTOP_EXPORT_ROOT, 'Pdf');
@@ -100,6 +112,7 @@ ipcMain.handle('app:install-update', async (_event, { fileName, buffer }) =>
     fileName,
     buffer,
     app,
+    shell,
     stopServer: async () => {
       if (!waServerProcess || waShuttingDown) return;
       waShuttingDown = true;

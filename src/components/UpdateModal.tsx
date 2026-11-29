@@ -8,13 +8,18 @@ import {
   AlertTriangle,
   X,
   Power,
+  ExternalLink,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   AppUpdateInfo,
   DownloadProgress,
-  downloadUpdateWithProgress,
-  launchAppUpdate,
+  canAndroidInstallPackages,
+  downloadAndInstallAppUpdate,
   exitApplication,
+  installDownloadedAndroidApk,
+  openAndroidInstallPermissionSettings,
+  openExternalUpdateUrl,
 } from '../services/appUpdateService';
 import IosSpinner from './icons/IosSpinner';
 import { CheckmarkCircle } from './icons/Checkmark';
@@ -25,8 +30,8 @@ interface UpdateModalProps {
   onClose: () => void;
 }
 
-/** Apple iOS / macOS style Software Update Icon — Bare iOS Blue */
-function AppleSoftwareUpdateIcon() {
+/** Software Update Circular Badge Icon */
+function SoftwareUpdateIcon() {
   return (
     <div className="shrink-0 flex items-center justify-center">
       <svg
@@ -53,6 +58,7 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
   const [progress, setProgress] = useState<DownloadProgress>({ percent: 0, receivedMB: 0, totalMB: 0 });
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [pendingAndroidApk, setPendingAndroidApk] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const isMandatory = Boolean(updateInfo?.isMandatory);
@@ -64,6 +70,7 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
       setProgress({ percent: 0, receivedMB: 0, totalMB: 0 });
       setDownloadError(null);
       setDownloadSuccess(false);
+      setPendingAndroidApk(null);
     }
     return () => {
       if (abortControllerRef.current) {
@@ -72,15 +79,45 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
     };
   }, [isOpen]);
 
+  // Auto-launch the downloaded APK when user returns from Android "Install unknown apps" settings
+  useEffect(() => {
+    if (!isOpen || !pendingAndroidApk) return;
+    const tryInstallOnResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (canAndroidInstallPackages() && installDownloadedAndroidApk(pendingAndroidApk)) {
+        setPendingAndroidApk(null);
+        setDownloadError(null);
+        setDownloadSuccess(true);
+      }
+    };
+    window.addEventListener('focus', tryInstallOnResume);
+    document.addEventListener('visibilitychange', tryInstallOnResume);
+    return () => {
+      window.removeEventListener('focus', tryInstallOnResume);
+      document.removeEventListener('visibilitychange', tryInstallOnResume);
+    };
+  }, [isOpen, pendingAndroidApk]);
+
   const handleStartUpdate = async () => {
     if (!updateInfo?.downloadUrl) {
       setDownloadError('No download link available for this release.');
       return;
     }
 
+    if (pendingAndroidApk && canAndroidInstallPackages()) {
+      const launched = installDownloadedAndroidApk(pendingAndroidApk);
+      if (launched) {
+        setPendingAndroidApk(null);
+        setDownloadError(null);
+        setDownloadSuccess(true);
+        return;
+      }
+    }
+
     setDownloading(true);
     setDownloadError(null);
     setDownloadSuccess(false);
+    setPendingAndroidApk(null);
 
     // Simulated download mode for development testing
     if (updateInfo.downloadUrl === 'simulated') {
@@ -106,53 +143,43 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
         /Android|iPhone|iPad/i.test(navigator.userAgent) ||
         Boolean((window as unknown as { Capacitor?: unknown }).Capacitor));
 
-    let resolvedExeName = `Shreenath-Auto-Setup-v${updateInfo.latestVersion}.exe`;
+    let resolvedAssetName = isMobile
+      ? `Shreenath-Auto-v${updateInfo.latestVersion}.apk`
+      : `Shreenath-Auto-Setup-v${updateInfo.latestVersion}.exe`;
     try {
       const urlPath = new URL(updateInfo.downloadUrl).pathname;
       const base = urlPath.split('/').pop();
-      if (base && base.toLowerCase().endsWith('.exe')) {
-        resolvedExeName = decodeURIComponent(base);
+      if (base && (base.toLowerCase().endsWith('.exe') || base.toLowerCase().endsWith('.apk'))) {
+        resolvedAssetName = decodeURIComponent(base);
       }
     } catch {
       /* fallback to generated filename */
     }
 
-    const fileName = isMobile
-      ? `Shreenath-Auto-v${updateInfo.latestVersion}.apk`
-      : resolvedExeName;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const result = await downloadAndInstallAppUpdate({
+      url: updateInfo.downloadUrl,
+      fileName: resolvedAssetName,
+      onProgress: (p) => setProgress(p),
+      signal: controller.signal,
+    });
 
-    // Direct download with progress
-    try {
-      abortControllerRef.current = new AbortController();
-      const blob = await downloadUpdateWithProgress(
-        updateInfo.downloadUrl,
-        (p) => setProgress(p),
-        abortControllerRef.current.signal
-      );
+    setDownloading(false);
+    if (result.aborted) return;
 
+    if (result.success) {
       setDownloadSuccess(true);
-      setDownloading(false);
-
-      // Trigger installer
-      await launchAppUpdate(blob, fileName, updateInfo.downloadUrl);
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-
-      console.warn('In-app progress download failed, falling back to direct download:', err);
-      // Fallback: direct browser/installer download
-      try {
-        await launchAppUpdate(null, fileName, updateInfo.downloadUrl);
-        setDownloadSuccess(true);
-      } catch (fallbackErr: unknown) {
-        setDownloadError(
-          fallbackErr instanceof Error
-            ? fallbackErr.message
-            : 'Download failed. Please check your internet connection.'
-        );
-      } finally {
-        setDownloading(false);
-      }
+      return;
     }
+
+    if (result.needsAndroidPermission && result.pendingFileName) {
+      setPendingAndroidApk(result.pendingFileName);
+      setDownloadError(result.message || 'Allow app installation in Android Settings to install the update.');
+      return;
+    }
+
+    setDownloadError(result.message || 'Download failed. Please check your internet connection.');
   };
 
   const handleDismiss = () => {
@@ -194,8 +221,7 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
               {/* Header with macOS / iOS Update SVG Icon & Clean Title */}
               <div onPointerDown={onHeaderPointerDown} className="flex items-start justify-between gap-3 mb-4">
                 <div className="flex items-center gap-3.5">
-                {/* Apple macOS / iOS Software Update Icon */}
-                <AppleSoftwareUpdateIcon />
+                <SoftwareUpdateIcon />
                 <div>
                   <h3 className="text-[18px] font-bold text-black dark:text-white leading-tight">
                     New Version Available
@@ -295,11 +321,35 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
               )}
             </AnimatePresence>
 
-            {/* Error Notice */}
+            {/* Error / Permission Notice */}
             {downloadError && (
-              <div className="mb-4 flex items-center gap-2 p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-[#ff3b30] text-[12.5px] font-medium">
-                <AlertTriangle size={16} className="shrink-0" />
-                <span>{downloadError}</span>
+              <div className="mb-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-[#ff3b30] text-[12.5px] font-medium p-3 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                  <span>{downloadError}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {pendingAndroidApk && (
+                    <button
+                      type="button"
+                      onClick={openAndroidInstallPermissionSettings}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#007aff] text-white text-[12px] font-semibold cursor-pointer"
+                    >
+                      <ShieldCheck size={14} />
+                      <span>Allow App Install</span>
+                    </button>
+                  )}
+                  {updateInfo.downloadUrl && updateInfo.downloadUrl !== 'simulated' && (
+                    <button
+                      type="button"
+                      onClick={() => void openExternalUpdateUrl(updateInfo.downloadUrl!)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/10 dark:bg-white/10 text-[#1d1d1f] dark:text-white text-[12px] font-semibold cursor-pointer"
+                    >
+                      <ExternalLink size={13} />
+                      <span>Open in Browser</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

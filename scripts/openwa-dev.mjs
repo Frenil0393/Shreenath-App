@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createServer, createConnection } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const upstream = resolve(root, 'OpenWA');
@@ -53,8 +53,15 @@ async function available(port) {
 const children = [];
 let stopping = false;
 let keepAlive;
-const DEFAULT_DEV_API_KEY =
-  (process.env.OPENWA_API_KEY || '');
+function readLocalDevApiKey() {
+  if (process.env.OPENWA_API_KEY) return process.env.OPENWA_API_KEY;
+  if (process.env.API_MASTER_KEY) return process.env.API_MASTER_KEY;
+  const keyFile = resolve(upstream, 'data/.api-key');
+  try {
+    if (existsSync(keyFile)) return readFileSync(keyFile, 'utf8').trim();
+  } catch {}
+  return '';
+}
 let apiChild = null;
 
 function stop(code = 0) {
@@ -88,10 +95,11 @@ function stop(code = 0) {
 
   const controller = new AbortController();
   const reqTimer = setTimeout(() => controller.abort(), 1500);
+  const devKey = readLocalDevApiKey();
   fetch('http://127.0.0.1:2785/api/infra/restart', {
     method: 'POST',
     headers: {
-      'x-api-key': process.env.API_MASTER_KEY || DEFAULT_DEV_API_KEY,
+      ...(devKey ? { 'x-api-key': devKey } : {}),
       'content-type': 'application/json',
     },
     body: '{}',

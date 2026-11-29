@@ -14,6 +14,7 @@
     "build:desktop": "node scripts/swap-electron-main.cjs modern && npm run build:web && npm run build:openwa && electron-builder --win",
     "build:desktop-win7": "node scripts/swap-electron-main.cjs win7 && npm run build:web && npm run build:openwa-win7 && electron-builder --win --config electron-builder-win7.json && node scripts/swap-electron-main.cjs modern",
     "icon:generate": "node scripts/generate-icon.cjs",
+    "icon:mobile": "node scripts/generate-mobile-icons.cjs && node scripts/generate-splash.cjs",
     "electron:dev": "electron .",
     "preview": "vite preview",
     "android": "npm run build && npx cap sync android && npx cap open android",

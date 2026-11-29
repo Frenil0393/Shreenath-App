@@ -64,10 +64,10 @@ flowchart TD
     GraceCheck -->|Under 7 Days| OptionalPrompt["Show Update Modal (Download or Later)"]
     GraceCheck -->|7+ Days| MandatoryPrompt["Enforce Mandatory Update / Exit"]
 
-    OptionalPrompt --> DownloadStream["ReadableStream Progress (% and MB)"]
+    OptionalPrompt --> DownloadStream["Native Updater Progress: Electron Main https / Android HttpURLConnection (0-100%)"]
     MandatoryPrompt --> DownloadStream
-    DownloadStream --> InstallStep["Desktop: Stop OpenWA Gracefully -> Write Temp Exe -> Launch Setup"]
+    DownloadStream --> InstallStep["Desktop: Stop OpenWA -> Launch Temp .exe | Android: FileProvider PackageInstaller"]
 ```
 
 > [!NOTE]
-> When upgrading Desktop over `app:install-update`, `openwa-lifecycle.cjs` gracefully stops the background OpenWA server before running the NSIS installer so no files stay locked on Windows.
+> Both Desktop (`app:download-install-update`) and Android (`AndroidUpdateBridge.downloadAndInstallApk`) stream updates natively outside the WebView to bypass `release-assets.githubusercontent.com` CORS blocks and invoke the OS installer directly (`openwa-lifecycle.cjs` stops background OpenWA first so no files stay locked on Windows).

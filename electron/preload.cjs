@@ -10,7 +10,7 @@ try {
 const OPENWA_API_KEY =
   runtime?.openwaConfig?.apiKey ||
   process.env.OPENWA_API_KEY ||
-  (process.env.OPENWA_API_KEY || '');
+  '';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
@@ -47,5 +47,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sessionId: runtime?.openwaConfig?.sessionId || 'default',
   },
   saveAndLaunchInstaller: (payload) => ipcRenderer.invoke('app:install-update', payload),
+  downloadAndInstallUpdate: (payload) => ipcRenderer.invoke('app:download-install-update', payload),
+  cancelUpdateDownload: () => ipcRenderer.invoke('app:cancel-update-download'),
+  onUpdateProgress: (callback) => {
+    const handler = (_event, progress) => callback(progress);
+    ipcRenderer.on('app:update-progress', handler);
+    return () => ipcRenderer.removeListener('app:update-progress', handler);
+  },
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   quitApp: () => ipcRenderer.invoke('app:quit'),
 });

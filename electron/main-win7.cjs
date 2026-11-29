@@ -7,6 +7,7 @@ const { DeviceAPIManager } = require('./device-api-manager.cjs');
 const {
   getSystemRuntimeInfo,
   registerRuntimeIpc,
+  registerUpdateIpc,
   configureWindowLinks,
   installDownloadedUpdate,
   resolveOpenWAKey,
@@ -25,6 +26,11 @@ if (!isOpenWABrowserHost) {
   OPENWA_API_KEY = resolveOpenWAKey(deviceApiManager);
   process.env.OPENWA_API_KEY = OPENWA_API_KEY;
   registerRuntimeIpc(ipcMain, { getApiKey: () => OPENWA_API_KEY });
+  registerUpdateIpc(ipcMain, {
+    app,
+    shell,
+    stopServer: () => stopLocalOpenWAServer(),
+  });
 }
 
 const DESKTOP_EXPORT_ROOT = path.join('D:\\', 'Shreenath Files');
@@ -118,6 +124,7 @@ ipcMain.handle('app:install-update', async (_event, { fileName, buffer }) =>
     fileName,
     buffer,
     app,
+    shell,
     stopServer: stopLocalOpenWAServer,
   }),
 );

@@ -30,10 +30,12 @@ class SecureConfig {
       return this.readConfigValue('openwa_key');
     }
 
-    // Priority 3: Legacy embedded key (deprecated, shows warning)
+    // Priority 3: Generate & store a fresh per-device local key
     if (process.env.ENABLE_LEGACY_KEY === 'true') {
-      console.warn('[Config] WARNING: Using legacy embedded API key. Set OPENWA_API_KEY environment variable for production.');
-      return (process.env.OPENWA_API_KEY || '');
+      const crypto = require('crypto');
+      const generated = `owa_k1_${crypto.randomBytes(32).toString('hex')}`;
+      this.writeConfigValue('openwa_key', generated);
+      return generated;
     }
 
     // No key found - security issue

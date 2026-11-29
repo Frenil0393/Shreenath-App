@@ -122,7 +122,7 @@ async function buildAdaptiveForegroundMaster(srcIcon) {
       const bgBuf = await buildGradientBackgroundBuffer(srcIcon, adSize);
       fs.writeFileSync(path.join(outDir, 'ic_launcher_background.png'), bgBuf);
 
-      const emblemSize = Math.round(adSize * 0.66);
+      const emblemSize = Math.round(adSize * 0.84);
       const emblemPad = Math.floor((adSize - emblemSize) / 2);
       const scaledFg = await sharp(fgMasterBuf)
         .resize(emblemSize, emblemSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
