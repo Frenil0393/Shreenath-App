@@ -60,6 +60,15 @@ export function useTheme() {
       root.classList.remove('light', 'dark');
       root.classList.add(mode);
       root.dataset.colorsMode = mode;
+      const faviconEl = document.getElementById('dynamic-favicon');
+      if (faviconEl) {
+        faviconEl.setAttribute('href', mode === 'dark' ? './favicon-dark.png' : './favicon-light.png');
+      }
+      try {
+        window.electronAPI?.setThemeMode?.({ theme, resolvedTheme: mode });
+      } catch {
+        // Ignore when running outside Electron
+      }
       notifyAndroid(mode);
 
       // Directly update Capacitor StatusBar text/icon appearance:

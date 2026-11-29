@@ -66,5 +66,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('app:update-progress', handler);
   },
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  setThemeMode: (payload) => ipcRenderer.send('app:set-theme-mode', payload),
   quitApp: () => ipcRenderer.invoke('app:quit'),
 });

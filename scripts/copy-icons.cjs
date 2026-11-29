@@ -2,24 +2,35 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-// Use the build folder icon (desktop) as the single source of truth for
-// packaged desktop icons. This keeps mobile (resources/android/...) icons
-// separate and avoids old icon files overwriting the installer icon.
-const src = path.join(root, 'build', 'icon.ico');
+// Copy desktop branding + small theme-aware icons from build/ into dist/ so
+// packaged Electron builds read a single source of truth from ASAR/dist.
+const buildDir = path.join(root, 'build');
 const destDir = path.join(root, 'dist');
-const dest = path.join(destDir, 'icon.ico');
+const iconFiles = [
+  'icon.ico',
+  'small-light.ico',
+  'small-dark.ico',
+  'small-light.png',
+  'small-dark.png',
+];
 
 try {
-  if (!fs.existsSync(src)) {
-    console.warn('Source icon not found at', src);
-    process.exit(0);
-  }
   if (!fs.existsSync(destDir)) {
     console.warn('dist directory not found, skipping copy');
     process.exit(0);
   }
-  fs.copyFileSync(src, dest);
-  console.log('Copied', src, '->', dest);
+  for (const fileName of iconFiles) {
+    const src = path.join(buildDir, fileName);
+    if (!fs.existsSync(src)) {
+      if (fileName === 'icon.ico') {
+        console.warn('Source icon not found at', src);
+      }
+      continue;
+    }
+    const dest = path.join(destDir, fileName);
+    fs.copyFileSync(src, dest);
+    console.log('Copied', src, '->', dest);
+  }
 } catch (err) {
   console.error('Failed to copy icon:', err);
   process.exit(1);

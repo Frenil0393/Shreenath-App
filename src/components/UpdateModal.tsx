@@ -23,6 +23,7 @@ import {
 } from '../services/appUpdateService';
 import IosSpinner from './icons/IosSpinner';
 import { CheckmarkCircle } from './icons/Checkmark';
+import ReleaseNotesMarkdown from './ReleaseNotesMarkdown';
 
 interface UpdateModalProps {
   isOpen: boolean;
@@ -276,8 +277,11 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
               <div className="text-[11px] font-bold uppercase tracking-wider text-[#8e8e93] mb-1.5 px-0.5">
                 What's New in v{updateInfo.latestVersion}
               </div>
-              <div className="max-h-[135px] overflow-y-auto rounded-2xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.06] p-3 text-[13px] text-gray-700 dark:text-gray-300 leading-relaxed font-sans whitespace-pre-wrap">
-                {formattedNotes}
+              <div className="max-h-[175px] overflow-y-auto rounded-2xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.06] p-3">
+                <ReleaseNotesMarkdown
+                  markdown={formattedNotes}
+                  onOpenLink={(url) => void openExternalUpdateUrl(url)}
+                />
               </div>
             </div>
 

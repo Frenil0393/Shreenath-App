@@ -3,6 +3,53 @@ const path = require('path');
 const sharp = require('sharp');
 const toIco = require('to-ico');
 
+/**
+ * Generates square-padded PNG and multi-resolution ICO small icons for light/dark themes.
+ */
+async function generateSmallThemeVariant(srcPng, { tone, buildDir, publicDir }) {
+  if (!fs.existsSync(srcPng)) {
+    console.warn(`Small icon source not found for ${tone} theme:`, srcPng);
+    return;
+  }
+
+  const renderSquare = async (size) => {
+    const inner = Math.max(12, Math.round(size * 0.88));
+    const innerBuf = await sharp(srcPng)
+      .resize(inner, inner, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer();
+
+    return sharp({
+      create: {
+        width: size,
+        height: size,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      },
+    })
+      .composite([{ input: innerBuf, gravity: 'centre' }])
+      .png()
+      .toBuffer();
+  };
+
+  // Multi-resolution small ICO for Electron BrowserWindow titlebar / running taskbar button.
+  const icoSizes = [48, 32, 24, 20, 16];
+  const icoBuffers = await Promise.all(icoSizes.map(renderSquare));
+  const icoDest = path.join(buildDir, `small-${tone}.ico`);
+  fs.writeFileSync(icoDest, await toIco(icoBuffers));
+  console.log('Wrote', icoDest);
+
+  // High-DPI PNG for Electron Tray / fallback small nativeImage.
+  const trayDest = path.join(buildDir, `small-${tone}.png`);
+  fs.writeFileSync(trayDest, await renderSquare(64));
+  console.log('Wrote', trayDest);
+
+  // 32x32 PNG favicon for index.html and browser/webview tab icons.
+  const faviconDest = path.join(publicDir, `favicon-${tone}.png`);
+  fs.writeFileSync(faviconDest, await renderSquare(32));
+  console.log('Wrote', faviconDest);
+}
+
 async function generateDesktopIcons() {
   const repoRoot = path.resolve(__dirname, '..');
   const appIconPc = path.join(repoRoot, 'App Icon', 'PC Icon.png');
@@ -61,6 +108,16 @@ async function generateDesktopIcons() {
   const publicIconPath = path.join(publicDir, 'icon.png');
   fs.writeFileSync(publicIconPath, webIconBuf);
   console.log('Wrote', publicIconPath);
+
+  // Generate small theme-aware icons (Small PC - Dark on light bg; Small PC - Light on dark bg).
+  const smallVariants = [
+    { tone: 'light', src: path.join(repoRoot, 'App Icon', 'Small PC - Dark.png') },
+    { tone: 'dark', src: path.join(repoRoot, 'App Icon', 'Small PC - Light.png') },
+  ];
+  for (const variant of smallVariants) {
+    await generateSmallThemeVariant(variant.src, { tone: variant.tone, buildDir, publicDir });
+  }
+
   console.log('Desktop ICO preparation complete.');
 }
 

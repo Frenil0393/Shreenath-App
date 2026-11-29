@@ -66,6 +66,7 @@ interface Window {
 		cancelUpdateDownload?: () => Promise<{ success: boolean }>;
 		onUpdateProgress?: (callback: (progress: { receivedBytes: number; totalBytes: number; percent: number }) => void) => () => void;
 		openExternal?: (url: string) => Promise<{ success: boolean; error?: string }>;
+		setThemeMode?: (payload: { theme: 'light' | 'dark' | 'system'; resolvedTheme: 'light' | 'dark' }) => void;
 		quitApp?: () => Promise<void>;
 	};
 }

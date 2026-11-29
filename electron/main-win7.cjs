@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const isOpenWABrowserHost = process.argv.includes('--openwa-browser');
@@ -54,6 +54,7 @@ if (!isOpenWABrowserHost && gotSingleInstanceLock) {
     Tray,
     Menu,
     nativeImage,
+    nativeTheme,
     baseDir: __dirname,
   });
   pdfIntakeService = createPdfIntakeService({ ipcMain, dialog, BrowserWindow });
@@ -180,7 +181,7 @@ function createWindow({ show = true } = {}) {
     height: 800,
     show,
     autoHideMenuBar: true,
-    icon: path.join(__dirname, '..', 'dist', 'icon.ico'),
+    icon: backgroundService.getWindowIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

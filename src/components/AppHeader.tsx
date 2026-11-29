@@ -4,7 +4,7 @@ import { Bell, Settings as SettingsIcon, Building2 } from 'lucide-react';
 import { DesktopView, BranchId } from '../types';
 
 type SyncStatus = 'offline' | 'connecting' | 'syncing' | 'online' | 'error';
-import AppLogo from '../../icon-pc.png';
+import { SmallAppIcon } from './SmallAppIcon';
 import DatabaseStatus from './DatabaseStatus';
 import { interfaceTransition } from '../utils/motion';
 
@@ -65,7 +65,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
       {/* Desktop navigation retains the existing views and handlers. */}
       <div className="desktop-toolbar">
         <div className="desktop-brand">
-          <img src={AppLogo} alt="" />
+          <SmallAppIcon />
           <strong>Shreenath Auto</strong>
           <div
             className="desktop-branch-badge"

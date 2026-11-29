@@ -651,3 +651,24 @@ select.ios-input::-ms-expand {
   }
 }
 
+/* Compact theme-aware brand silhouette (headers & small surfaces) */
+.small-app-icon-light {
+  display: block;
+  object-fit: contain;
+}
+
+.small-app-icon-dark {
+  display: none;
+  object-fit: contain;
+}
+
+html.dark .small-app-icon-light,
+[data-colors-mode='dark'] .small-app-icon-light {
+  display: none;
+}
+
+html.dark .small-app-icon-dark,
+[data-colors-mode='dark'] .small-app-icon-dark {
+  display: block;
+}
+

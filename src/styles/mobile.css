@@ -367,7 +367,8 @@
   .m-header-brand img {
     width: 27px;
     height: 27px;
-    border-radius: 8px;
+    object-fit: contain;
+    border-radius: 0;
     flex: none;
   }
   .m-header h1 {
@@ -2315,7 +2316,9 @@
   .m-drawer header img {
     width: 32px;
     height: 32px;
-    border-radius: 10px;
+    object-fit: contain;
+    border-radius: 0;
+    flex: none;
   }
   .m-drawer header > div {
     flex: 1;

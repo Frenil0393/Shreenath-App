@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, utilityProcess, dialog, shell, Menu, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, utilityProcess, dialog, shell, Menu, Tray, nativeImage, nativeTheme } = require('electron');
 const path = require('path');
 const fsSync = require('fs');
 const { SecureConfig } = require('./secure-config.cjs');
@@ -43,6 +43,7 @@ const backgroundService = createBackgroundService({
   Tray,
   Menu,
   nativeImage,
+  nativeTheme,
   baseDir: __dirname,
 });
 const pdfIntakeService = createPdfIntakeService({ ipcMain, dialog, BrowserWindow });
@@ -159,7 +160,7 @@ function createWindow({ show = true } = {}) {
     height: 800,
     show,
     autoHideMenuBar: true,
-    icon: path.join(__dirname, '..', 'dist', 'icon.ico'),
+    icon: backgroundService.getWindowIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

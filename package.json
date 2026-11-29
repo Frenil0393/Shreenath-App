@@ -1,7 +1,7 @@
 {
   "name": "shreenath-auto",
   "productName": "Shreenath Auto",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "description": "Shreenath Auto - Client Record & Messaging App",
   "type": "module",
   "main": "electron/main.cjs",
@@ -83,6 +83,22 @@
       {
         "from": "build/OpenWA.zip",
         "to": "OpenWA.zip"
+      },
+      {
+        "from": "build/small-light.ico",
+        "to": "small-light.ico"
+      },
+      {
+        "from": "build/small-dark.ico",
+        "to": "small-dark.ico"
+      },
+      {
+        "from": "build/small-light.png",
+        "to": "small-light.png"
+      },
+      {
+        "from": "build/small-dark.png",
+        "to": "small-dark.png"
       }
     ],
     "directories": {

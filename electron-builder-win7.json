@@ -17,6 +17,22 @@
     {
       "from": "build/OpenWA-win7.zip",
       "to": "OpenWA.zip"
+    },
+    {
+      "from": "build/small-light.ico",
+      "to": "small-light.ico"
+    },
+    {
+      "from": "build/small-dark.ico",
+      "to": "small-dark.ico"
+    },
+    {
+      "from": "build/small-light.png",
+      "to": "small-light.png"
+    },
+    {
+      "from": "build/small-dark.png",
+      "to": "small-dark.png"
     }
   ],
   "directories": {

@@ -1,6 +1,8 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const os = require('os');
+const { execFile } = require('child_process');
 
 function getDocumentsShreenathFolder(app) {
   try {
@@ -262,12 +264,30 @@ function isStartupHiddenLaunch(argv = process.argv, app) {
  * Manages Windows startup registration, system tray lifecycle, hide-to-tray behavior,
  * single-instance window focus, and clean quitting across Win 7, Win 10, and Win 11.
  */
-function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nativeImage, baseDir }) {
+function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, baseDir }) {
+  let resolvedNativeTheme = nativeTheme;
+  if (!resolvedNativeTheme) {
+    try {
+      resolvedNativeTheme = require('electron').nativeTheme;
+    } catch {
+      resolvedNativeTheme = null;
+    }
+  }
   const settingsFilePath = path.join(app.getPath('userData'), 'background-settings.json');
   let tray = null;
   let mainWindow = null;
   let quitting = false;
   let shownTrayNotice = false;
+  let currentWindowTone = resolvedNativeTheme?.shouldUseDarkColors ? 'dark' : 'light';
+  let currentTrayTone = resolveInitialTrayTone();
+
+  function resolveInitialTrayTone() {
+    // Windows 7 Aero taskbar / system tray sits on dark translucent glass
+    if (process.platform === 'win32' && String(os.release() || '').startsWith('6.1.')) {
+      return 'dark';
+    }
+    return resolvedNativeTheme?.shouldUseDarkColors ? 'dark' : 'light';
+  }
 
   const defaultSettings = {
     initialized: false,
@@ -412,37 +432,128 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
     }
   }
 
-  function resolveTrayImage() {
-    const icoCandidates = [
-      process.resourcesPath ? path.join(process.resourcesPath, 'icon.ico') : '',
-      path.join(baseDir, '..', 'dist', 'icon.ico'),
-      path.join(baseDir, '..', 'build', 'icon.ico'),
+  function resolveIconAssetPath(fileName) {
+    const candidates = [
+      process.resourcesPath ? path.join(process.resourcesPath, fileName) : '',
+      path.join(baseDir, '..', 'dist', fileName),
+      path.join(baseDir, '..', 'build', fileName),
     ].filter(Boolean);
-
-    for (const candidate of icoCandidates) {
-      if (!fs.existsSync(candidate)) continue;
-      try {
-        const img = nativeImage.createFromPath(candidate);
-        if (img && !img.isEmpty()) {
-          return img;
-        }
-      } catch {}
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
     }
+    return '';
+  }
 
-    const pngCandidates = [
-      path.join(baseDir, '..', 'dist', 'icon.png'),
-      path.join(baseDir, '..', 'build', 'icon.png'),
-    ];
-    for (const candidate of pngCandidates) {
-      if (!fs.existsSync(candidate)) continue;
+  function loadNativeImage(candidates) {
+    for (const candidate of candidates) {
+      if (!candidate || !fs.existsSync(candidate)) continue;
       try {
-        const img = nativeImage.createFromBuffer(fs.readFileSync(candidate));
+        const img = candidate.toLowerCase().endsWith('.png')
+          ? nativeImage.createFromBuffer(fs.readFileSync(candidate))
+          : nativeImage.createFromPath(candidate);
         if (img && !img.isEmpty()) {
           return img;
         }
       } catch {}
     }
     return nativeImage.createEmpty();
+  }
+
+  function getWindowIconPath(tone = currentWindowTone) {
+    const suffix = tone === 'dark' ? 'small-dark' : 'small-light';
+    return (
+      resolveIconAssetPath(`${suffix}.ico`) ||
+      resolveIconAssetPath(`${suffix}.png`) ||
+      resolveIconAssetPath('icon.ico') ||
+      path.join(baseDir, '..', 'dist', 'icon.ico')
+    );
+  }
+
+  function resolveTrayImage(tone = currentTrayTone) {
+    const suffix = tone === 'dark' ? 'small-dark' : 'small-light';
+    const candidates = [
+      resolveIconAssetPath(`${suffix}.png`),
+      resolveIconAssetPath(`${suffix}.ico`),
+      resolveIconAssetPath('icon.ico'),
+      resolveIconAssetPath('icon.png'),
+    ];
+    return loadNativeImage(candidates);
+  }
+
+  function refreshTrayIcon() {
+    if (!tray || tray.isDestroyed()) return;
+    try {
+      tray.setImage(resolveTrayImage(currentTrayTone));
+    } catch {}
+  }
+
+  function applyWindowThemeIcon(win = mainWindow) {
+    if (!win || win.isDestroyed() || typeof win.setIcon !== 'function') return;
+    try {
+      const iconPath = getWindowIconPath(currentWindowTone);
+      if (iconPath && process.platform === 'win32' && iconPath.toLowerCase().endsWith('.ico')) {
+        win.setIcon(iconPath);
+        return;
+      }
+      const img = loadNativeImage([iconPath]);
+      if (img && !img.isEmpty()) {
+        win.setIcon(img);
+      } else if (iconPath) {
+        win.setIcon(iconPath);
+      }
+    } catch {}
+  }
+
+  function refreshSystemTaskbarTone() {
+    if (process.platform !== 'win32') return;
+    // Windows 7 taskbar/notification area uses dark translucent glass
+    if (String(os.release() || '').startsWith('6.1.')) {
+      currentTrayTone = 'dark';
+      refreshTrayIcon();
+      return;
+    }
+    try {
+      execFile(
+        'reg.exe',
+        ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'SystemUsesLightTheme'],
+        { windowsHide: true, timeout: 1500 },
+        (err, stdout) => {
+          if (err || !stdout) {
+            const fallbackTone = resolvedNativeTheme?.shouldUseDarkColors ? 'dark' : 'light';
+            if (fallbackTone !== currentTrayTone) {
+              currentTrayTone = fallbackTone;
+              refreshTrayIcon();
+            }
+            return;
+          }
+          const match = String(stdout).match(/SystemUsesLightTheme\s+REG_DWORD\s+0x([0-9a-fA-F]+)/i);
+          if (!match) return;
+          const isLightTaskbar = parseInt(match[1], 16) === 1;
+          const nextTone = isLightTaskbar ? 'light' : 'dark';
+          if (nextTone !== currentTrayTone) {
+            currentTrayTone = nextTone;
+            refreshTrayIcon();
+          }
+        },
+      );
+    } catch {}
+  }
+
+  function setWindowTheme({ theme, resolvedTheme } = {}) {
+    if (resolvedNativeTheme && (theme === 'light' || theme === 'dark' || theme === 'system')) {
+      try {
+        resolvedNativeTheme.themeSource = theme;
+      } catch {}
+    }
+    if (resolvedTheme === 'light' || resolvedTheme === 'dark') {
+      currentWindowTone = resolvedTheme;
+    } else if (resolvedNativeTheme) {
+      currentWindowTone = resolvedNativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+    }
+    applyWindowThemeIcon(mainWindow);
+    refreshSystemTaskbarTone();
   }
 
   function refreshTrayMenu() {
@@ -484,12 +595,13 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
   function ensureTray() {
     if (tray && !tray.isDestroyed()) return tray;
     try {
-      const iconImg = resolveTrayImage();
+      const iconImg = resolveTrayImage(currentTrayTone);
       tray = new Tray(iconImg);
       tray.setToolTip('Shreenath Auto — Running in background');
       refreshTrayMenu();
       tray.on('click', () => showMainWindow());
       tray.on('double-click', () => showMainWindow());
+      refreshSystemTaskbarTone();
       return tray;
     } catch (err) {
       console.warn('[BackgroundService] Could not create system tray icon:', err?.message || err);
@@ -500,6 +612,7 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
 
   function attachWindow(win) {
     mainWindow = win;
+    applyWindowThemeIcon(win);
     try {
       win.webContents.setBackgroundThrottling?.(false);
     } catch {}
@@ -540,12 +653,19 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
   function registerIpc() {
     ipcMain.handle('background:get-settings', () => getPublicSettings());
     ipcMain.handle('background:set-settings', (_event, partial) => updateSettings(partial));
+    ipcMain.on('app:set-theme-mode', (_event, payload) => setWindowTheme(payload || {}));
+    if (resolvedNativeTheme && typeof resolvedNativeTheme.on === 'function') {
+      resolvedNativeTheme.on('updated', () => refreshSystemTaskbarTone());
+    }
+    refreshSystemTaskbarTone();
   }
 
   return {
     syncSettingsFromOS,
     getPublicSettings,
     updateSettings,
+    getWindowIconPath,
+    setWindowTheme,
     shouldKeepAliveInBackground: () => !quitting && Boolean(settings.runInBackground) && Boolean(tray && !tray.isDestroyed()),
     markQuitting: () => {
       quitting = true;

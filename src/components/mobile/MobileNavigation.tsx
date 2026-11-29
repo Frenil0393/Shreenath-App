@@ -22,7 +22,7 @@ import type { RecordType } from "../../types";
 import { useModalScrollLock } from "../../hooks/useModalScrollLock";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useDraggableSheetPresence } from "../../hooks/useSyncedOverlay";
-import AppLogo from "../../../icon-mobile.png";
+import { SmallAppIcon } from "../SmallAppIcon";
 
 export type MobileDestination =
   | "dashboard"
@@ -252,7 +252,7 @@ function Drawer({
         onDragEnd={handleDragEnd}
       >
         <header>
-          <img src={AppLogo} alt="" />
+          <SmallAppIcon />
           <div>
             <strong>Shreenath Auto</strong>
             <small>{status}</small>
@@ -334,7 +334,7 @@ export function MobileHeader({
           </button>
         )}
         <div className="m-header-brand">
-          <img src={AppLogo} alt="" />
+          <SmallAppIcon />
           <div>
             <h1>Shreenath Auto</h1>
             <span className="sr-only">

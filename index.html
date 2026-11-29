@@ -2,7 +2,9 @@
 <html lang="gu">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="icon" type="image/png" media="(prefers-color-scheme: light)" href="./favicon-light.png" />
+    <link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="./favicon-dark.png" />
+    <link rel="icon" id="dynamic-favicon" type="image/png" href="./favicon-light.png" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -25,6 +27,10 @@
           root.classList.remove('light', 'dark');
           root.classList.add(mode);
           root.dataset.colorsMode = mode;
+          var faviconEl = document.getElementById('dynamic-favicon');
+          if (faviconEl) {
+            faviconEl.setAttribute('href', mode === 'dark' ? './favicon-dark.png' : './favicon-light.png');
+          }
           var bridge = window.AndroidThemeBridge;
           if (bridge && typeof bridge.setTheme === 'function') {
             try { bridge.setTheme(mode); } catch (e) {}
