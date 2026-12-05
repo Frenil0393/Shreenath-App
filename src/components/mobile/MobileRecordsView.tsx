@@ -150,7 +150,7 @@ export default function MobileRecordsView(p: RecordsViewProps) {
           )}
         </div>
       </CategoryTransition>
-      {/* iOS bottom gradient shader: smooth fade preventing accidental clicks on scrolled records */}
+      {/* Bottom gradient shader: smooth fade preventing accidental clicks on scrolled records */}
       <div
         className="m-record-bottom-shader"
         aria-hidden="true"
@@ -221,6 +221,7 @@ export default function MobileRecordsView(p: RecordsViewProps) {
         >
           {preview && (
             <MobileRecordPeek
+              key={preview.record.id}
               {...preview}
               onClose={() => setPreview(null)}
               onEdit={() => {

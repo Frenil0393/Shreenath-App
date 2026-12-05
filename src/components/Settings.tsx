@@ -9,7 +9,7 @@ import { useDesktopLayout } from '../hooks/useDesktopLayout';
 import React, { useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
-import { Settings as SettingsType, YearData, SentReminderEntry, BranchId } from '../types';
+import { Settings as SettingsType, YearData, SentReminderEntry, BranchId, WidgetTheme } from '../types';
 import IOSDialog from './IosDialog';
 import { requestStoragePermission } from '../utils/permissions';
 import { SHARED_BACKUP_SUBFOLDER, SHARED_DOWNLOAD_FOLDER_LABEL } from '../utils/exportRecords';
@@ -458,8 +458,15 @@ const Settings: React.FC<SettingsProps> = ({
     accountActionInFlight.current = true;
     setAccountAction(action);
     setAccountActionError(null);
+    const startedAt = Date.now();
     try {
       await task();
+      if (action === 'refresh' || action === 'sync') {
+        const remaining = 420 - (Date.now() - startedAt);
+        if (remaining > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, remaining));
+        }
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
       setAccountActionError(message);
@@ -615,6 +622,20 @@ const Settings: React.FC<SettingsProps> = ({
       autoApproveRenewals: value,
     });
   };
+
+  const handleToggleOpenwaSafeDelay = (value: boolean) => {
+    onUpdateSettings({
+      ...settings,
+      openwaSafeDelay: value,
+    });
+  };
+
+  const handleWidgetThemeChange = (widgetTheme: WidgetTheme) => {
+    onUpdateSettings({
+      ...settings,
+      widgetTheme,
+    });
+  };
   // end renderThemeOption
 
   return (
@@ -669,6 +690,8 @@ const Settings: React.FC<SettingsProps> = ({
           }
           autoApproveRenewals={settings.autoApproveRenewals ?? true}
           onToggleAutoApproveRenewals={handleToggleAutoApproveRenewals}
+          openwaSafeDelay={settings.openwaSafeDelay ?? true}
+          onToggleOpenwaSafeDelay={handleToggleOpenwaSafeDelay}
           version={appVersion}
           checkingUpdates={checkingUpdates}
           onCheckForUpdates={handleManualCheckUpdates}
@@ -677,6 +700,8 @@ const Settings: React.FC<SettingsProps> = ({
         <MobileSettingsView
           theme={settings.theme}
           onTheme={handleThemeChange}
+          widgetTheme={settings.widgetTheme ?? 'light'}
+          onWidgetTheme={handleWidgetThemeChange}
           activeBranch={activeBranch}
           onBranchChange={onBranchChange}
           account={remoteAccount}

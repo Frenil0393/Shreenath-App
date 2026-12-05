@@ -1,6 +1,7 @@
 import {
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   onSnapshot,
   serverTimestamp,
@@ -235,13 +236,24 @@ export const subscribeToRemoteSentReminders = (
   );
 };
 
-export const fetchRemoteSentReminders = async (namespace?: string): Promise<RemoteSentRemindersPayload | null> => {
+export const fetchRemoteSentReminders = async (
+  namespace?: string,
+  options?: { fromServer?: boolean },
+): Promise<RemoteSentRemindersPayload | null> => {
   const docRef = getDocumentRef(namespace);
   if (!docRef) {
     return null;
   }
 
-  const snapshot = await getDoc(docRef);
+  let snapshot = options?.fromServer ? await getDocFromServer(docRef) : await getDoc(docRef);
+  if (!snapshot.exists() && (namespace === 'jamkandorna' || !namespace)) {
+    const primaryRef = doc(firebaseFirestore!, DATA_COLLECTION, 'primary');
+    const primarySnap = await (options?.fromServer ? getDocFromServer(primaryRef) : getDoc(primaryRef)).catch(() => null);
+    if (primarySnap?.exists()) {
+      snapshot = primarySnap;
+    }
+  }
+
   if (!snapshot.exists()) {
     return { reminders: [], updatedAt: null, version: 0 };
   }

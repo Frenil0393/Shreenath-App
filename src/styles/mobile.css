@@ -595,7 +595,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Smooth iOS gradient shader at the bottom of the screen */
+  /* Smooth gradient shader at the bottom of the screen */
   .m-record-bottom-shader {
     position: absolute;
     inset: auto 0 0 0;
@@ -699,7 +699,11 @@
   }
   /* When a modal or dialog is open, keep the toolbar in the background (not hidden, blurred by scrim, unclickable) */
   body.mobile-dialog-open .m-record-toolbar,
-  body:has(.m-dialog-layer) .m-record-toolbar {
+  body:has(.m-dialog-layer[data-state="open"]) .m-record-toolbar {
+    pointer-events: none !important;
+  }
+  [data-mobile-overlay="true"][data-state="closing"],
+  [data-mobile-overlay="true"][data-state="closing"] * {
     pointer-events: none !important;
   }
   .m-record-toolbar > * {
@@ -1727,8 +1731,7 @@
     font-family: var(--apple-font), var(--apple-gu-font);
   }
   .m-dialog-scrim,
-  .m-drawer-scrim,
-  .m-peek-scrim {
+  .m-drawer-scrim {
     position: absolute;
     inset: 0;
     background: var(--apple-overlay);
@@ -1804,6 +1807,15 @@
     gap: 8px;
     padding: 0 12px 9px 17px;
     flex: none;
+    touch-action: none;
+  }
+  [data-drag-handle="true"] {
+    touch-action: none;
+  }
+  .m-dialog-heading button,
+  [data-drag-handle="true"] button,
+  [data-drag-handle="true"] a {
+    touch-action: manipulation;
   }
   .m-dialog-heading > div {
     min-width: 0;
@@ -2178,9 +2190,9 @@
   .m-peek-scrim {
     position: absolute;
     inset: 0;
-    background: var(--apple-overlay);
-    will-change: opacity, backdrop-filter;
-    transform: translateZ(0);
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     touch-action: none;
   }
   .m-record-peek {
@@ -2191,7 +2203,9 @@
     border-radius: 22px;
     background: #ffffff !important;
     border: 1px solid rgba(0, 0, 0, 0.05) !important;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.10), 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+    will-change: transform, opacity;
+    backface-visibility: hidden;
     outline: none;
     overflow: visible !important;
     user-select: none;
@@ -2202,7 +2216,7 @@
   .dark .m-record-peek {
     background: #1c1c1e !important;
     border-color: rgba(255, 255, 255, 0.12) !important;
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.3) !important;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.44), 0 2px 10px rgba(0, 0, 0, 0.24) !important;
   }
 
   /* Speech bubble tail: points down toward the record row when placed on top */
@@ -2210,17 +2224,17 @@
     content: "";
     position: absolute;
     bottom: -9px;
-    right: 36px;
+    right: 29px;
     width: 0;
     height: 0;
     border-left: 9px solid transparent;
     border-right: 9px solid transparent;
     border-top: 10px solid #ffffff;
-    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.06));
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.05));
   }
   .dark .m-record-peek[data-placement="top"]::after {
     border-top-color: #1c1c1e;
-    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.32));
   }
 
   /* Speech bubble tail: points up toward the record row when placed on bottom */
@@ -2228,17 +2242,17 @@
     content: "";
     position: absolute;
     top: -9px;
-    right: 36px;
+    right: 29px;
     width: 0;
     height: 0;
     border-left: 9px solid transparent;
     border-right: 9px solid transparent;
     border-bottom: 10px solid #ffffff;
-    filter: drop-shadow(0 -2px 2px rgba(0, 0, 0, 0.06));
+    filter: drop-shadow(0 -2px 3px rgba(0, 0, 0, 0.05));
   }
   .dark .m-record-peek[data-placement="bottom"]::after {
     border-bottom-color: #1c1c1e;
-    filter: drop-shadow(0 -2px 2px rgba(0, 0, 0, 0.4));
+    filter: drop-shadow(0 -2px 4px rgba(0, 0, 0, 0.32));
   }
 
   .peek-content {
@@ -2666,7 +2680,7 @@
   }
 
   /* ==========================================================================
-     iOS Inset Grouped Settings (Mobile Layout)
+     Inset Grouped Settings (Mobile Layout)
      ========================================================================== */
   .m-settings-container {
     display: flex;
@@ -2887,7 +2901,7 @@
     padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 0;
   }
   .m-settings-avatar-wrap {
     display: flex;
@@ -2979,6 +2993,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    margin-top: 12px;
     padding: 10px 12px;
     border-radius: 12px;
     background: #f2f2f7;
@@ -3000,20 +3015,23 @@
     font-size: 11.5px;
     color: #8e8e93;
   }
+  .m-settings-account-progress {
+    width: 100%;
+  }
   .m-settings-account-actions {
     display: flex;
     gap: 8px;
     align-items: center;
-    margin-top: 4px;
+    margin-top: 14px;
   }
   .m-settings-account-actions button {
-    height: 42px !important;
-    font-size: 13px !important;
-    padding: 0 6px !important;
+    flex: 1 1 auto !important;
+    min-width: 0;
+    height: 40px !important;
+    font-size: 12.5px !important;
+    padding: 0 10px !important;
     gap: 5px !important;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .m-settings-account-actions button svg {
     flex-shrink: 0;
@@ -3028,7 +3046,7 @@
   .m-settings-error-note {
     font-size: 12px;
     color: #ff3b30;
-    margin-top: 4px;
+    margin-top: 8px;
     padding-left: 2px;
   }
   .m-settings-segmented-track {
@@ -3093,6 +3111,146 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
+  }
+  .m-widget-theme-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding: 4px 2px;
+  }
+  .m-widget-theme-option {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 6px 10px;
+    border-radius: 14px;
+    border: 1.5px solid rgba(60, 60, 67, 0.12);
+    background: #f9f9fb;
+    cursor: pointer;
+    transition: border-color 0.16s ease, transform 0.12s ease, background 0.16s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dark .m-widget-theme-option {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  .m-widget-theme-option:active {
+    transform: scale(0.97);
+  }
+  .m-widget-theme-option.is-selected {
+    border-color: #007aff;
+    background: rgba(0, 122, 255, 0.07);
+  }
+  .dark .m-widget-theme-option.is-selected {
+    border-color: #0a84ff;
+    background: rgba(10, 132, 255, 0.14);
+  }
+  .m-widget-theme-preview {
+    width: 100%;
+    height: 54px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px;
+  }
+  .m-widget-theme-preview.is-frosted {
+    background: linear-gradient(145deg, #334e7b 0%, #1e2d45 55%, #37435a 100%);
+  }
+  .m-widget-theme-preview.is-light {
+    background: linear-gradient(145deg, #dce8f5 0%, #c6d7ec 100%);
+  }
+  .m-widget-theme-preview.is-dark {
+    background: linear-gradient(145deg, #1b2232 0%, #090c12 100%);
+  }
+  .m-widget-mini-card {
+    width: 100%;
+    height: 100%;
+    border-radius: 8px;
+    padding: 5px 6px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .m-widget-theme-preview.is-frosted .m-widget-mini-card {
+    background: rgba(255, 255, 255, 0.24);
+    border: 1px solid rgba(255, 255, 255, 0.55);
+  }
+  .m-widget-theme-preview.is-light .m-widget-mini-card {
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.07);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  }
+  .m-widget-theme-preview.is-dark .m-widget-mini-card {
+    background: #1c1c1e;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .m-widget-mini-ring {
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    border: 3px solid #ff3b30;
+    border-bottom-color: rgba(255, 59, 48, 0.25);
+    flex-shrink: 0;
+  }
+  .m-widget-theme-preview.is-frosted .m-widget-mini-ring {
+    border-color: #ff6961;
+    border-bottom-color: rgba(255, 255, 255, 0.25);
+  }
+  .m-widget-mini-bars {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .m-widget-mini-bars i {
+    display: block;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(29, 29, 31, 0.22);
+  }
+  .m-widget-mini-bars i:last-child {
+    width: 68%;
+  }
+  .m-widget-theme-preview.is-frosted .m-widget-mini-bars i,
+  .m-widget-theme-preview.is-dark .m-widget-mini-bars i {
+    background: rgba(255, 255, 255, 0.55);
+  }
+  .m-widget-theme-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 1px;
+  }
+  .m-widget-theme-meta strong {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: #1d1d1f;
+  }
+  .dark .m-widget-theme-meta strong {
+    color: #f5f5f7;
+  }
+  .m-widget-theme-meta small {
+    font-size: 10.5px;
+    color: #8e8e93;
+  }
+  .m-widget-theme-check {
+    position: absolute;
+    top: 11px;
+    right: 11px;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: #007aff;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
   }
   .m-settings-years-list,
   .m-settings-companies-list {
@@ -3614,7 +3772,7 @@
   }
 
   /* ==========================================================================
-     Redesigned Mobile Dashboard (iOS 18 Inset Grouped Architecture & Caller List)
+     Redesigned Mobile Dashboard (Inset Grouped Architecture & Caller List)
      ========================================================================== */
   .mobile-overview {
     padding: 14px 16px calc(var(--m-safe-bottom) + 84px) !important;
@@ -4389,7 +4547,7 @@
 
   /* ==========================================================================
      Redesigned Mobile Notifications View (Bottom Search, Sorting FAB & Popover,
-     Apple Inset Cards, Gujarati Badges, and Themed Detail Modal)
+     Inset Cards, Gujarati Badges, and Themed Detail Modal)
      ========================================================================== */
   .desktop-page-overlay:has(.m-notifications-container) {
     overflow: hidden !important;
@@ -4824,7 +4982,7 @@
   }
 
   body.mobile-dialog-open .m-notification-toolbar,
-  body:has(.m-dialog-layer) .m-notification-toolbar {
+  body:has(.m-dialog-layer[data-state="open"]) .m-notification-toolbar {
     pointer-events: none !important;
   }
 
@@ -4944,7 +5102,7 @@
   }
 
   body.mobile-dialog-open .m-pending-toolbar,
-  body:has(.m-dialog-layer) .m-pending-toolbar {
+  body:has(.m-dialog-layer[data-state="open"]) .m-pending-toolbar {
     pointer-events: none !important;
   }
 
@@ -5033,12 +5191,14 @@
 
   .m-sort-backdrop {
     background: var(--apple-overlay);
-    will-change: opacity, backdrop-filter;
+    will-change: opacity;
     transform: translateZ(0);
+    backface-visibility: hidden;
+    contain: strict;
     pointer-events: auto !important;
   }
 
-  /* Animated Dropdown Popover with subtle iOS shadow matching client record peek */
+  /* Animated Dropdown Popover with subtle shadow matching client record peek */
   .m-sort-popover {
     position: absolute;
     bottom: calc(100% + 10px);
@@ -5320,11 +5480,15 @@
   (max-width: 1023px) and (prefers-contrast: more) {
   .m-dialog-scrim,
   .m-drawer-scrim,
-  .m-peek-scrim,
   .m-sort-backdrop {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    background: rgba(0, 0, 0, 0.42);
+    background: rgba(0, 0, 0, 0.36);
+  }
+  .m-peek-scrim {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: transparent !important;
   }
   .m-header,
   .m-category-bar,

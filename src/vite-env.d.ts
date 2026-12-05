@@ -37,6 +37,17 @@ interface Window {
 			electronVersion: string;
 			isWin7: boolean;
 			supportsLocalOpenWA: boolean;
+			customWindowControls?: boolean;
+		};
+		windowControls?: {
+			enabled: boolean;
+			minimize: () => void;
+			toggleMaximize: () => void;
+			close: () => void;
+			getState: () => Promise<{ maximized: boolean; fullScreen: boolean; focused: boolean }>;
+			onStateChange: (
+				callback: (state: { maximized: boolean; fullScreen: boolean; focused: boolean }) => void,
+			) => () => void;
 		};
 		saveShreenathFiles?: (payload: unknown) => Promise<unknown>;
 		promptSavePdf?: (fileName: string, data: number[]) => Promise<{ success?: boolean; filePath?: string; fileName?: string; targetFolder?: string; canceled?: boolean }>;

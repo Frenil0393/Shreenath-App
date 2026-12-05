@@ -6,6 +6,8 @@ export interface WhatsAppAutomateConfig {
   apiKey?: string;
   sessionId?: string;
   mock?: boolean;
+  skipTyping?: boolean;
+  verifiedSessionId?: string;
 }
 export interface WhatsAppSendResult {
   success: boolean;
@@ -30,9 +32,13 @@ export const sendAutomatedWhatsApp = async (
     const cleanPhone = phoneWithCode.replace(/\D/g, '');
     if (cleanPhone.length < 10 || cleanPhone.length > 15)
       throw new Error('Enter a valid phone number with country code.');
-    const connection = await getOpenWAConnection(config);
-    if (!connection.ready || !connection.session) throw new Error(connection.message);
-    const sessionId = encodeURIComponent(connection.session.id);
+    let rawSessionId = config.verifiedSessionId?.trim();
+    if (!rawSessionId) {
+      const connection = await getOpenWAConnection(config);
+      if (!connection.ready || !connection.session) throw new Error(connection.message);
+      rawSessionId = connection.session.id;
+    }
+    const sessionId = encodeURIComponent(rawSessionId);
     const { response: contactResponse, data: contact } = await openWARequest<{ exists: boolean; whatsappId?: string }>(
       config,
       '/sessions/' + sessionId + '/contacts/check/' + cleanPhone,
@@ -48,7 +54,11 @@ export const sendAutomatedWhatsApp = async (
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chatId: contact.whatsappId || cleanPhone + '@c.us', text: message }),
+        body: JSON.stringify({
+          chatId: contact.whatsappId || cleanPhone + '@c.us',
+          text: message,
+          ...(config.skipTyping ? { skipTyping: true } : {}),
+        }),
       },
       60000,
     );

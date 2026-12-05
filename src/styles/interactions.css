@@ -4,27 +4,38 @@
   flex-shrink: 0;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--apple-selected);
+  background: rgba(0, 122, 255, 0.14);
+}
+.account-progress-wrap > .apple-progress,
+.m-settings-account-progress > .apple-progress {
+  width: 100%;
+}
+.dark .apple-progress {
+  background: rgba(10, 132, 255, 0.22);
 }
 .apple-progress > span {
   display: block;
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: var(--apple-blue);
+  background: #007aff;
   transform-origin: left;
   transition: transform 260ms var(--apple-ease);
 }
+.dark .apple-progress > span {
+  background: #0a84ff;
+}
 .apple-progress[data-indeterminate='true'] > span {
-  width: 38%;
-  animation: apple-progress-travel 1.4s ease-in-out infinite;
+  width: 36%;
+  will-change: transform;
+  animation: apple-progress-travel 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 @keyframes apple-progress-travel {
-  from {
-    transform: translateX(-110%);
+  0% {
+    transform: translateX(-115%);
   }
-  to {
-    transform: translateX(280%);
+  100% {
+    transform: translateX(295%);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -59,7 +70,7 @@
   .modal-scrim {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    background: rgba(0, 0, 0, 0.42);
+    background: rgba(0, 0, 0, 0.36);
   }
 }
 .modal-layer > :not(.modal-scrim) {
@@ -86,9 +97,24 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  will-change: transform, opacity;
-  transform: translateZ(0);
-  backface-visibility: hidden;
+}
+@media (max-width: 1023px) {
+  .category-panel {
+    will-change: transform, opacity;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+  }
+}
+@media (min-width: 1024px) {
+  /* Full-screen backdrop blur forces CPU readback and drops high-DPI Windows popups to 24-30fps; keep desktop scrims pure GPU-composited opacity. */
+  .modal-scrim {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(0, 0, 0, 0.24);
+  }
+  .dark .modal-scrim {
+    background: rgba(0, 0, 0, 0.44);
+  }
 }
 .alert-surface {
   width: min(100%, 360px);
@@ -425,7 +451,7 @@ body {
 }
 
 /* ==========================================================================
-   Centered Scroll-to-Top Floating Button (Translucent Apple Glass)
+   Centered Scroll-to-Top Floating Button (Translucent Glass)
    ========================================================================== */
 .scroll-to-top-anchor {
   position: absolute;

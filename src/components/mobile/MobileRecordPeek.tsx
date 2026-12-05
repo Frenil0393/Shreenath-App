@@ -10,7 +10,6 @@ import {
 import type { RecordsViewProps } from "../desktop/RecordsView";
 import { useModalScrollLock } from "../../hooks/useModalScrollLock";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
-import { useSyncedScrim } from "../../hooks/useSyncedOverlay";
 import { parseCalendarDate } from "../../utils/calendar";
 import { appleCloseTransition, appleUnitSpring, clamp01, scheduleAfterColdFrame } from "../../utils/motion";
 
@@ -18,9 +17,9 @@ type RecordRow = RecordsViewProps["records"][number];
 export type RecordPeek = { record: RecordRow; anchor: DOMRect };
 
 /**
- * Speech-bubble record preview popover matching iOS design.
+ * Speech-bubble record preview popover for the mobile layout.
  * Anchors above or below the tapped record row with a triangular pointer
- * and synchronizes scrim blur (0 -> 6px) with popover scale/fade.
+ * and minimal drop shadow over a crisp, unblurred background.
  */
 export default function MobileRecordPeek({
   record,
@@ -38,7 +37,6 @@ export default function MobileRecordPeek({
   presentRef.current = present;
 
   const progress = useMotionValue(0);
-  const { scrimStyle } = useSyncedScrim(progress);
   const bubbleOpacity = useTransform(progress, (v) => clamp01(v));
   const bubbleScale = useTransform(progress, (v) => (reduced ? 1 : 0.88 + 0.12 * clamp01(v)));
 
@@ -147,11 +145,10 @@ export default function MobileRecordPeek({
 
   return (
     <div className="m-peek-layer" data-mobile-overlay="true" data-state={present ? "open" : "closing"}>
-      <motion.div
+      <div
         className="m-peek-scrim"
         aria-hidden="true"
         onClick={present ? onClose : undefined}
-        style={scrimStyle}
       />
       <motion.div
         ref={panel}
@@ -170,7 +167,6 @@ export default function MobileRecordPeek({
           pointerEvents: present ? "auto" : "none",
           opacity: bubbleOpacity,
           scale: bubbleScale,
-          boxShadow: "0 18px 45px rgba(0, 0, 0, 0.16), 0 4px 14px rgba(0, 0, 0, 0.06)",
         }}
       >
         <div className="peek-content">

@@ -41,6 +41,15 @@ export class SendTextMessageDto {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   mentions?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Skip humanising typing indicator delay for immediate manual desktop sends.',
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  @ToStrictBoolean()
+  skipTyping?: boolean;
 }
 
 export class SendMediaMessageDto {
@@ -103,6 +112,15 @@ export class SendMediaMessageDto {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   mentions?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Skip humanising typing indicator delay for immediate manual desktop sends.',
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  @ToStrictBoolean()
+  skipTyping?: boolean;
 }
 
 export class SendAudioMessageDto extends SendMediaMessageDto {

@@ -259,8 +259,6 @@ function PopoverSurface({ anchor, onClose, label, width, className = '', childre
         pointerEvents: present ? 'auto' : 'none',
         visibility: position.ready ? 'visible' : 'hidden',
         transformOrigin: position.above ? 'bottom left' : 'top left',
-        willChange: 'transform, opacity',
-        transform: 'translateZ(0)',
       }}
       initial={{ opacity: 0, scale: reduced ? 1 : 0.96, y: reduced ? 0 : (position.above ? 4 : -4) }}
       animate={

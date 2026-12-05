@@ -25,7 +25,7 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     page: 'record',
     title: 'ઝડપથી શોધો',
     description:
-      'નીચે નામ, વાહન અથવા મોબાઇલ નંબર લખીને શોધો. રેકોર્ડ પર ટૅપ કરીને સુધારો; થોડી વાર દબાવી રાખીને વિગતોનો પૂર્વાવલોકન જુઓ.',
+      'નીચે નામ, વાહન અથવા મોબાઇલ નંબર લખીને શોધો. રેકોર્ડ પર ટૅપ કરીને સુધારો, લાઇનમાં જ WhatsApp કે SMS મોકલો અથવા થોડી વાર દબાવી રાખીને બધી વિગતોનું ઝડપી પૂર્વાવલોકન જુઓ.',
     placement: 'top',
   },
   {
@@ -43,7 +43,7 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     page: 'pending',
     title: 'નવી પોલિસી ઇન્ટેક',
     description:
-      'ડેસ્કટોપ દ્વારા સ્કેન થયેલી નવી વીમા પોલિસી અહીં દેખાશે. વાહન નંબર, મોડેલ અને મુદત આપોઆપ આવી જશે; ફક્ત 10 અંકનો મોબાઇલ નંબર લખીને Approve કરો એટલે રેકોર્ડમાં સેવ થઈ જશે.',
+      'ડેસ્કટોપ દ્વારા સ્કેન થયેલી નવી વીમા પોલિસી અહીં દેખાશે. વાહન નંબર, મોડેલ અને મુદત આપોઆપ આવી જશે; ફક્ત 10 અંકનો મોબાઇલ નંબર લખીને Approve કરો એટલે રેકોર્ડમાં સેવ થઈ જશે. Auto-approve ચાલુ હોય તો રિન્યુઅલનો મોબાઇલ નંબર આપમેળે લેવાઈ જાય છે.',
     placement: 'bottom',
   },
   {
@@ -68,9 +68,9 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     id: 'tour-dashboard-metrics',
     chapter: 'ઓવરવ્યૂ',
     page: 'dashboard',
-    title: 'આજના કામની સ્થિતિ',
+    title: 'આજના કામની સ્થિતિ અને કોલ લિસ્ટ',
     description:
-      'કુલ રેકોર્ડ, નજીકની મુદત અને બાકી ફી જુઓ. કેટેગરી પર ટૅપ કરીને રેકોર્ડ ખોલો અથવા રિમાઇન્ડરની યાદી જુઓ.',
+      'કુલ રેકોર્ડ, નજીકની મુદત અને બાકી ફી જુઓ. કેટેગરી પર ટૅપ કરીને રેકોર્ડ ખોલો, રિમાઇન્ડર યાદી જુઓ અથવા વોટ્સએપ વગરના ગ્રાહકોના Calling List માંથી સીધો કોલ કરીને પૂર્ણ (✓) કરો.',
     placement: 'bottom',
   },
   {
@@ -101,12 +101,21 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     placement: 'bottom',
   },
   {
+    id: 'tour-settings-widget',
+    chapter: 'સેટિંગ્સ',
+    page: 'settings',
+    title: 'હોમ સ્ક્રીન વિજેટ થીમ અને 8 વિજેટ્સ',
+    description:
+      'ફક્ત મોબાઇલ સેટિંગ્સમાંથી Android હોમ સ્ક્રીન વિજેટ્સ માટે Frosted Glass, Light અથવા Dark બેકગ્રાઉન્ડ પસંદ કરો. Expiries Ring, Pending Policy, 5-Section Add, સ્ક્રોલેબલ યાદી, Combined 4×2 અને Mark Settled (✓) જેવા 8 સ્વચ્છ વિજેટ્સ હોમ સ્ક્રીન પર મૂકી શકો છો.',
+    placement: 'bottom',
+  },
+  {
     id: 'tour-settings-year',
     chapter: 'સેટિંગ્સ',
     page: 'settings',
     title: 'વર્ષ અને ફોલ્ડર',
     description:
-      'કામનું વર્ષ પસંદ કરો. ડેસ્કટોપમાં લિંક કરેલા ફોલ્ડરમાંથી આ વર્ષની વીમા પોલિસીઓ આપોઆપ સ્કેન થઈને અહીં આવે છે.',
+      'કામનું વર્ષ પસંદ કરો કે ઉમેરો (ડેસ્કટોપમાં લિંક કરેલ ફોલ્ડરનું નામ પણ અહીં દેખાય છે). નીચે Auto-approve renewals ચાલુ-બંધ કરવા તથા વીમા કંપનીઓની યાદી ઉમેરવાના વિકલ્પો ઉપલબ્ધ છે.',
     placement: 'top',
   },
   {
@@ -116,6 +125,15 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     title: 'બેકઅપ અને રિસ્ટોર',
     description:
       'બંને બ્રાન્ચનો ડેટા બેકઅપ લો અથવા ફાઇલમાંથી રિસ્ટોર કરો. ડેસ્કટોપમાં દરરોજ સાંજે 5:00 વાગ્યે Documents/Shreenath Auto માં 7-દિવસીય ઓટો બેકઅપ લેવાય છે.',
+    placement: 'top',
+  },
+  {
+    id: 'tour-settings-about',
+    chapter: 'સેટિંગ્સ',
+    page: 'settings',
+    title: 'એપ અપડેટ અને રિલીઝ નોંધો',
+    description:
+      'Check for updates પર ટૅપ કરીને નવું Android અપડેટ (.apk) અને તેની રિલીઝ નોંધો સીધા એપમાં તપાસી તથા ડાઉનલોડ કરી શકો છો.',
     placement: 'top',
   },
   {

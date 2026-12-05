@@ -45,6 +45,52 @@ export const getElectronOpenWAConfig = (): OpenWAConfigSnapshot => {
   };
 };
 
+const LOCAL_OPENWA_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export function isLocalOpenWAUrl(url?: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url.trim());
+    return LOCAL_OPENWA_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the effective OpenWA base URL, ensuring desktop Electron always tracks
+ * the active local OpenWA listener port even if a fallback port (2786+) was allocated.
+ */
+export function resolveDesktopOpenWAServerUrl(configuredUrl?: string): string {
+  const cleaned = (configuredUrl || '').trim().replace(/\/+$/, '');
+  const desktopConfig = getElectronOpenWAConfig();
+  const runtimeUrl = desktopConfig.serverUrl.replace(/\/+$/, '') || DEFAULT_OPENWA_SERVER_URL;
+  const hasElectronRuntime = typeof window !== 'undefined' && Boolean((window as any).electronAPI);
+
+  if (!cleaned || cleaned.includes('railway.app') || cleaned.includes('localhost:8080')) {
+    return runtimeUrl;
+  }
+
+  if (hasElectronRuntime && isLocalOpenWAUrl(cleaned)) {
+    return runtimeUrl;
+  }
+
+  return cleaned;
+}
+
+/**
+ * Resolves the API key for OpenWA calls, preferring Electron's live local key over
+ * potentially stale cloud-synced settings when targeting the local OpenWA server.
+ */
+export function resolveDesktopOpenWAApiKey(configuredKey?: string, resolvedServerUrl?: string): string {
+  const trimmed = (configuredKey || '').trim();
+  const desktopKey = getElectronOpenWAConfig().apiKey;
+  if (isLocalOpenWAUrl(resolvedServerUrl) && desktopKey) {
+    return desktopKey;
+  }
+  return trimmed || desktopKey || '';
+}
+
 export const getElectronSystemInfo = (): ElectronSystemInfo => {
   if (typeof window === 'undefined') {
     return DEFAULT_SYSTEM_INFO;

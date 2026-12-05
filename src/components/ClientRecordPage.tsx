@@ -1,16 +1,11 @@
 import MobileRecordsView from './mobile/MobileRecordsView';
-import { supportsOpenWA } from '../utils/platformCapabilities';
-import { openWhatsAppLink } from '../utils/whatsapp';
 import RecordsView from './desktop/RecordsView';
 import { useDesktopLayout } from '../hooks/useDesktopLayout';
 import { forwardRef, useImperativeHandle, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { RecordType, YearData, MessageTemplate, ClientRecord, SentReminderEntry } from '../types';
 import type { Settings as SettingsType } from '../types';
-import { sendAutomatedWhatsApp } from '../services/whatsappAutomate';
-import { openWARequest } from '../services/openwaConnection';
-import { dispatchReminder } from '../services/reminderQueue';
+import { sendDesktopWhatsApp } from '../services/desktopWhatsApp';
 import { showNotification } from '../utils/notifications';
-import { getElectronOpenWAConfig, DEFAULT_OPENWA_SERVER_URL } from '../utils/openwaConfig';
 import IosDialog from './IosDialog';
 import RecordFormModal, { RecordFormData } from './RecordFormModal';
 
@@ -35,6 +30,7 @@ interface ClientRecordPageProps {
   onTextInputFocusChange?: (isFocused: boolean) => void;
   onActiveTabChange?: (tab: RecordType) => void;
   openNewRecordTrigger?: number;
+  onConsumeNewRecordTrigger?: () => void;
   settings?: SettingsType;
   onSetSentReminders?: (value: SentReminderEntry[] | ((prev: SentReminderEntry[]) => SentReminderEntry[])) => void;
 }
@@ -160,6 +156,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
     selectedYear,
     insuranceCompanies,
     openNewRecordTrigger,
+    onConsumeNewRecordTrigger,
     onActiveTabChange,
     settings,
     onSetSentReminders,
@@ -189,8 +186,11 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
   });
 
   const prevInitialTabRef = useRef<RecordType>(initialTab);
-  const lastOpenRecordTriggerRef = useRef<number | undefined>(openNewRecordTrigger);
+  const effectiveTabRef = useRef<RecordType>(initialTab);
+  effectiveTabRef.current = prevInitialTabRef.current !== initialTab ? initialTab : activeTab;
+  const lastOpenRecordTriggerRef = useRef<number>(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const sendingWhatsAppIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (prevInitialTabRef.current === initialTab) {
@@ -231,110 +231,49 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
       const phoneWithCode = digits.length === 10 ? `91${digits}` : digits;
 
       if (channel === 'whatsapp') {
-        const rawUrl = (settings?.whatsappAutomateUrl || '').replace(/\/$/, '');
-        const serverUrl = rawUrl && !rawUrl.includes('railway.app') ? rawUrl : DEFAULT_OPENWA_SERVER_URL;
-        const apiKey = settings?.whatsappAutomateApiKey || getElectronOpenWAConfig().apiKey || '';
-        const isDesktopApp = typeof window !== 'undefined' && !!(window as any).electronAPI;
-        const openwaEnabled = supportsOpenWA() && (isDesktopApp || !!rawUrl);
+        if (sendingWhatsAppIdsRef.current.has(record.id)) {
+          return;
+        }
+        sendingWhatsAppIdsRef.current.add(record.id);
+        try {
+          const outcome = await sendDesktopWhatsApp({
+            phoneWithCode,
+            message,
+            settings,
+            immediate: true,
+          });
 
-        if (openwaEnabled) {
-          try {
-            const health = await openWARequest({ url: serverUrl, apiKey }, '/health', {}, 5000)
-              .then(({ response }) => response)
-              .catch(() => null);
-
-            if (health?.ok) {
-              const original = yearDataList.flatMap((year) => year.records).find((item) => item.id === record.id);
-              if (settings && original && onSetSentReminders) {
-                try {
-                  const dispatched = await dispatchReminder({
-                    candidate: {
-                      record: original,
-                      type: activeTab,
-                      expiryDate: record.expiryDate,
-                      daysUntilExpiry: Math.ceil((new Date(record.expiryDate).getTime() - Date.now()) / 86400000),
-                      amount: record.amount,
-                    },
-                    settings: { ...settings, whatsappAutomateUrl: serverUrl, whatsappAutomateApiKey: apiKey },
-                    message,
-                    history: () => [],
-                    save: (entry) => onSetSentReminders((prev) => [entry, ...prev.filter((e) => e.id !== entry.id)]),
-                  });
-                  showNotification(
-                    'Reminder',
-                    dispatched.skipped ||
-                      (dispatched.entry?.deliveryStatus === 'success'
-                        ? 'Message sent.'
-                        : dispatched.entry?.deliveryError || 'Send failed.'),
-                  );
-                } catch (error) {
-                  showNotification(
-                    'Reminder paused',
-                    error instanceof Error ? error.message : 'Shared connection unavailable.',
-                  );
-                }
-                return;
-              }
-              const result = await sendAutomatedWhatsApp(phoneWithCode, message, {
-                enabled: true,
-                url: serverUrl,
-                apiKey,
-                sessionId: settings?.whatsappAutomateSessionId || 'default',
-              });
-
-              if (onSetSentReminders) {
-                const timestamp = Date.now();
-                const reminderEntry: SentReminderEntry = {
-                  id: `manual-${record.id}-${activeTab}-${timestamp}`,
-                  vehicleNumber: record.vehicleNumber,
-                  clientName: record.clientName,
-                  documentType: TAB_LABELS[activeTab] || 'Document',
-                  recordType: activeTab,
-                  status: 'inweek',
-                  sentAt: timestamp,
-                  channel: 'whatsapp',
-                  expiryDateISO: record.expiryDate,
-                  amount: record.amount,
-                  notes: record.notes,
-                  phoneNumber: record.phoneNumber,
-                  deliveryStatus: result.status,
-                  deliveryError: result.error,
-                  deliveryUncertain: result.deliveryUncertain,
-                };
-                onSetSentReminders((prev) => [reminderEntry, ...prev]);
-              }
-              return;
+          if (outcome.transport === 'openwa') {
+            if (outcome.deliveryStatus === 'success') {
+              showNotification('Message sent', `${record.clientName} (${record.vehicleNumber})`);
+            } else {
+              showNotification('Reminder status', outcome.deliveryError || 'Send failed.');
             }
-          } catch (e) {
-            console.error('OpenWA send failed, falling back to link', e);
           }
-        }
 
-        if (supportsOpenWA()) {
-          const url = `https://wa.me/${phoneWithCode}?text=${encodeURIComponent(message)}`;
-          window.open(url, '_blank');
-        } else {
-          openWhatsAppLink(phoneWithCode, message);
-        }
-
-        if (onSetSentReminders) {
-          const timestamp = Date.now();
-          const reminderEntry: SentReminderEntry = {
-            id: `manual-${record.id}-${activeTab}-${timestamp}`,
-            vehicleNumber: record.vehicleNumber,
-            clientName: record.clientName,
-            documentType: TAB_LABELS[activeTab] || 'Document',
-            recordType: activeTab,
-            status: 'inweek',
-            sentAt: timestamp,
-            channel: 'whatsapp',
-            expiryDateISO: record.expiryDate,
-            amount: record.amount,
-            notes: record.notes,
-            phoneNumber: record.phoneNumber,
-            deliveryStatus: 'opened',
-          };
-          onSetSentReminders((prev) => [reminderEntry, ...prev]);
+          if (onSetSentReminders) {
+            const timestamp = Date.now();
+            const reminderEntry: SentReminderEntry = {
+              id: `manual-${record.id}-${activeTab}-${timestamp}`,
+              vehicleNumber: record.vehicleNumber,
+              clientName: record.clientName,
+              documentType: TAB_LABELS[activeTab] || 'Document',
+              recordType: activeTab,
+              status: 'inweek',
+              sentAt: timestamp,
+              channel: 'whatsapp',
+              expiryDateISO: record.expiryDate,
+              amount: record.amount,
+              notes: record.notes,
+              phoneNumber: record.phoneNumber,
+              deliveryStatus: outcome.deliveryStatus,
+              deliveryError: outcome.deliveryError,
+              deliveryUncertain: outcome.deliveryUncertain,
+            };
+            onSetSentReminders((prev) => [reminderEntry, ...prev]);
+          }
+        } finally {
+          sendingWhatsAppIdsRef.current.delete(record.id);
         }
       } else {
         const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
@@ -363,7 +302,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
         }
       }
     },
-    [activeTab, settings, templates, signature, onSetSentReminders, yearDataList],
+    [activeTab, settings, templates, signature, onSetSentReminders],
   );
 
   const resetForm = useCallback(() => {
@@ -416,14 +355,16 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
 
   const cycleTab = useCallback(
     (direction: 1 | -1) => {
-      const currentIndex = TAB_ORDER.indexOf(activeTab);
+      const currentTab = effectiveTabRef.current;
+      const currentIndex = TAB_ORDER.indexOf(currentTab);
       if (currentIndex === -1) {
         return;
       }
       const nextIndex = (currentIndex + direction + TAB_ORDER.length) % TAB_ORDER.length;
+      effectiveTabRef.current = TAB_ORDER[nextIndex];
       handleTabChange(TAB_ORDER[nextIndex]);
     },
-    [activeTab, handleTabChange],
+    [handleTabChange],
   );
 
   const focusSearchInput = useCallback(() => {
@@ -457,25 +398,19 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
   );
 
   useEffect(() => {
-    if (openNewRecordTrigger === undefined) {
-      lastOpenRecordTriggerRef.current = undefined;
+    if (!openNewRecordTrigger || openNewRecordTrigger <= 0) {
+      lastOpenRecordTriggerRef.current = 0;
       return;
     }
 
-    const previousValue = lastOpenRecordTriggerRef.current;
-    if (previousValue === undefined) {
-      lastOpenRecordTriggerRef.current = openNewRecordTrigger;
-      if (openNewRecordTrigger > 0) {
-        handleAddNewRecord();
-      }
-      return;
-    }
-
-    if (openNewRecordTrigger > previousValue) {
+    if (openNewRecordTrigger !== lastOpenRecordTriggerRef.current) {
       lastOpenRecordTriggerRef.current = openNewRecordTrigger;
       handleAddNewRecord();
+      window.setTimeout(() => {
+        onConsumeNewRecordTrigger?.();
+      }, 0);
     }
-  }, [openNewRecordTrigger, handleAddNewRecord]);
+  }, [openNewRecordTrigger, handleAddNewRecord, onConsumeNewRecordTrigger]);
 
   const handleEditRecord = (record: RecordView) => {
     setFormData({

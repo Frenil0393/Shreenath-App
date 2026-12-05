@@ -6,6 +6,7 @@ import { DesktopView, BranchId } from '../types';
 type SyncStatus = 'offline' | 'connecting' | 'syncing' | 'online' | 'error';
 import { SmallAppIcon } from './SmallAppIcon';
 import DatabaseStatus from './DatabaseStatus';
+import WindowTrafficLights from './WindowTrafficLights';
 import { interfaceTransition } from '../utils/motion';
 
 interface AppHeaderProps {
@@ -44,6 +45,8 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     : 'pointer-events-auto bg-white/70 shadow-none dark:bg-[#121218]/85';
 
   const hideDesktopTabs = activeTab === 'settings' || activeTab === 'notifications';
+  const hasCustomWindowControls =
+    typeof window !== 'undefined' && Boolean(window.electronAPI?.windowControls?.enabled);
 
   const desktopTabs = useMemo(
     () => [
@@ -60,11 +63,20 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   return (
     <header
       data-tour-id="tour-header"
-      className={`fixed left-0 right-0 top-0 z-50 border-b border-black/10 backdrop-blur-2xl transition-all duration-300 dark:border-white/10 ios-safe-top ${headerSurfaceClass}`}
+      data-custom-chrome={hasCustomWindowControls ? 'true' : undefined}
+      className={`fixed left-0 right-0 top-0 z-50 border-b border-black/10 backdrop-blur-2xl transition-all duration-300 dark:border-white/10 ios-safe-top ${headerSurfaceClass} ${
+        hasCustomWindowControls && !isNotificationDetailOpen ? 'desktop-header-custom-chrome' : ''
+      }`}
     >
       {/* Desktop navigation retains the existing views and handlers. */}
       <div className="desktop-toolbar">
         <div className="desktop-brand">
+          {hasCustomWindowControls && (
+            <>
+              <WindowTrafficLights />
+              <span className="desktop-chrome-divider" aria-hidden="true" />
+            </>
+          )}
           <SmallAppIcon />
           <strong>Shreenath Auto</strong>
           <div

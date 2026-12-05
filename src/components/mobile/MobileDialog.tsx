@@ -56,8 +56,8 @@ export default function MobileDialog({
     exitScale: alert ? 0.92 : 0.955,
   });
 
-  useModalScrollLock(true);
-  useDialogFocus(true, panel);
+  useModalScrollLock(present);
+  useDialogFocus(present, panel);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -80,16 +80,20 @@ export default function MobileDialog({
   }, []);
 
   useEffect(() => {
+    if (!present) return;
     document.body.classList.add("mobile-dialog-open");
     return () => {
-      document.body.classList.remove("mobile-dialog-open");
+      const stillOpen = document.querySelectorAll('.m-dialog-layer[data-state="open"]').length > 1;
+      if (!stillOpen) {
+        document.body.classList.remove("mobile-dialog-open");
+      }
       if (document.activeElement && document.activeElement.matches("input, textarea")) {
         (document.activeElement as HTMLElement).blur();
       }
       document.body.classList.remove("search-focused");
       window.dispatchEvent(new CustomEvent("mobile-keyboard-dismiss"));
     };
-  }, []);
+  }, [present]);
 
   useEffect(() => {
     const isTop = () => {
@@ -123,12 +127,13 @@ export default function MobileDialog({
 
   const isDark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
   const maxShadow = isDark
-    ? "0 28px 64px rgba(0, 0, 0, 0.55), 0 6px 20px rgba(0, 0, 0, 0.35)"
+    ? "0 24px 56px rgba(0, 0, 0, 0.52), 0 6px 18px rgba(0, 0, 0, 0.32)"
     : alert
-    ? "0 18px 45px rgba(0, 0, 0, 0.16), 0 3px 12px rgba(0, 0, 0, 0.05)"
-    : "0 20px 50px rgba(0, 0, 0, 0.14), 0 4px 14px rgba(0, 0, 0, 0.05)";
+    ? "0 16px 40px rgba(0, 0, 0, 0.14), 0 3px 10px rgba(0, 0, 0, 0.05)"
+    : "0 18px 46px rgba(0, 0, 0, 0.12), 0 4px 14px rgba(0, 0, 0, 0.04)";
 
-  const canDrag = !reduced && !reducedMotion && !alert && present;
+  const dragAllowed = !reduced && !reducedMotion && !alert;
+  const canDrag = dragAllowed && present;
 
   return (
     <div
@@ -136,11 +141,12 @@ export default function MobileDialog({
       className={"m-dialog-layer " + className}
       data-mobile-overlay="true"
       data-state={present ? "open" : "closing"}
+      style={{ pointerEvents: present ? "auto" : "none" }}
     >
       <motion.div
         className="m-dialog-scrim"
         aria-hidden="true"
-        style={scrimStyle}
+        style={{ ...scrimStyle, pointerEvents: present ? "auto" : "none" }}
         onClick={present ? () => close.current() : undefined}
       />
       <motion.div
@@ -159,12 +165,13 @@ export default function MobileDialog({
           transformOrigin: "center center",
           pointerEvents: present ? "auto" : "none",
         }}
-        drag={canDrag ? "y" : false}
+        drag={dragAllowed ? "y" : false}
         dragControls={drag}
         dragListener={false}
         dragDirectionLock
-        dragConstraints={{ top: 0, bottom: 560 }}
-        dragElastic={{ top: 0.04, bottom: 0.22 }}
+        dragMomentum={false}
+        dragConstraints={{ top: 0, bottom: 900 }}
+        dragElastic={{ top: 0.04, bottom: 0.18 }}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >

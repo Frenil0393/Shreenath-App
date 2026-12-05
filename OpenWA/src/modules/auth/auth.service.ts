@@ -13,7 +13,9 @@ import { CreateApiKeyDto, UpdateApiKeyDto } from './dto';
 import { createLogger } from '../../common/services/logger.service';
 import { EventsGateway, type ApiKeyEvictionReason } from '../events/events.gateway';
 
-const API_KEY_FILE = join(process.cwd(), 'data', '.api-key');
+function resolveApiKeyFilePath(): string {
+  return join(process.env.OPENWA_DATA_DIR || process.cwd(), 'data', '.api-key');
+}
 
 /**
  * Resolves the API key to seed on first boot (when no keys exist yet).
@@ -65,6 +67,8 @@ export class AuthService implements OnModuleInit {
     const count = await this.apiKeyRepository.count();
     let displayKey: string;
     let isNewKey = false;
+    const apiKeyFile = resolveApiKeyFilePath();
+    const configuredMasterKey = process.env.API_MASTER_KEY?.trim() || '';
 
     if (count === 0) {
       displayKey = resolveSeedApiKey();
@@ -74,17 +78,36 @@ export class AuthService implements OnModuleInit {
 
       // Save raw key to file for startup script to read (owner-only — it's the raw admin key).
       try {
-        writeSecretFile(API_KEY_FILE, displayKey);
+        writeSecretFile(apiKeyFile, displayKey);
+      } catch (err) {
+        this.logger.warn('Could not save API key file', { error: String(err) });
+      }
+    } else if (configuredMasterKey) {
+      // Ensure explicit API_MASTER_KEY stays active in SQLite across packaged app updates or DB moves
+      const masterHash = this.hashKey(configuredMasterKey);
+      const existing = await this.apiKeyRepository.findOne({ where: { keyHash: masterHash } });
+      if (!existing) {
+        await this.seedApiKey(configuredMasterKey, 'Desktop Master Key', ApiKeyRole.ADMIN);
+        isNewKey = true;
+      } else if (!existing.isActive || existing.expiresAt || existing.role !== ApiKeyRole.ADMIN) {
+        existing.isActive = true;
+        existing.expiresAt = null;
+        existing.role = ApiKeyRole.ADMIN;
+        await this.apiKeyRepository.save(existing);
+      }
+      displayKey = configuredMasterKey;
+      try {
+        writeSecretFile(apiKeyFile, configuredMasterKey);
       } catch (err) {
         this.logger.warn('Could not save API key file', { error: String(err) });
       }
     } else {
       // Read saved API key from file if exists
-      if (existsSync(API_KEY_FILE)) {
+      if (existsSync(apiKeyFile)) {
         try {
-          displayKey = readFileSync(API_KEY_FILE, 'utf-8').trim();
+          displayKey = readFileSync(apiKeyFile, 'utf-8').trim();
         } catch (error) {
-          this.logger.warn(`Failed to read API key file: ${API_KEY_FILE}`, { error: String(error) });
+          this.logger.warn(`Failed to read API key file: ${apiKeyFile}`, { error: String(error) });
           displayKey = '(check dashboard for keys)';
         }
       } else {

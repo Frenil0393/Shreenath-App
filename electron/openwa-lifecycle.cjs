@@ -5,7 +5,30 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const PINNED_WWEBJS_WEB_VERSION = '2.3000.1054710185-alpha';
+const PINNED_WWEBJS_WEB_VERSION = '2.3000.1056554060-alpha';
+
+/**
+ * Ensures the OpenWA log directory exists, preserves the previous non-empty log as
+ * `openwa.prev.log`, and initializes a fresh `openwa.log` file for the current session.
+ */
+function prepareOpenWALogFile(logFileDir, fsMod = fs) {
+  try {
+    if (!fsMod.existsSync(logFileDir)) {
+      fsMod.mkdirSync(logFileDir, { recursive: true });
+    }
+  } catch {}
+  const logFilePath = path.join(logFileDir, 'openwa.log');
+  const prevLogFilePath = path.join(logFileDir, 'openwa.prev.log');
+  try {
+    if (fsMod.existsSync(logFilePath) && fsMod.statSync(logFilePath).size > 0) {
+      fsMod.copyFileSync(logFilePath, prevLogFilePath);
+    }
+  } catch {}
+  try {
+    fsMod.writeFileSync(logFilePath, '');
+  } catch {}
+  return logFilePath;
+}
 
 function readOpenWADiskApiKey(candidateDirs = []) {
   for (const dir of candidateDirs) {
@@ -82,17 +105,100 @@ function resolvePuppeteerExecutablePath() {
   return undefined;
 }
 
-function registerRuntimeIpc(ipcMain, { getApiKey }) {
+function registerRuntimeIpc(ipcMain, { getApiKey, getServerUrl, hasCustomWindowControls } = {}) {
   ipcMain.on('app:get-runtime-config', (event) => {
+    const serverUrl = (typeof getServerUrl === 'function' ? getServerUrl() : '') || 'http://localhost:2785';
+    const systemInfo = getSystemRuntimeInfo();
+    const customWindowControls =
+      typeof hasCustomWindowControls === 'function'
+        ? Boolean(hasCustomWindowControls(systemInfo))
+        : false;
     event.returnValue = {
-      systemInfo: getSystemRuntimeInfo(),
+      systemInfo: {
+        ...systemInfo,
+        customWindowControls,
+      },
       openwaConfig: {
-        apiKey: getApiKey() || '',
-        serverUrl: 'http://localhost:2785',
+        apiKey: (typeof getApiKey === 'function' ? getApiKey() : '') || '',
+        serverUrl,
         sessionId: 'default',
       },
     };
   });
+}
+
+function getWindowStateSnapshot(win) {
+  if (!win || win.isDestroyed()) {
+    return { maximized: false, fullScreen: false, focused: false };
+  }
+  return {
+    maximized: win.isMaximized(),
+    fullScreen: win.isFullScreen(),
+    focused: win.isFocused(),
+  };
+}
+
+function buildCustomWindowOptions({ useCustomFrame = false, nativeTheme } = {}) {
+  return {
+    // Keep desktop window wide enough (>= 1024px CSS viewport + toolbar breathing room) so resizing down never flips into the <1024px mobile layout.
+    minWidth: 1080,
+    minHeight: 620,
+    backgroundColor: nativeTheme?.shouldUseDarkColors ? '#1d1d1f' : '#f5f5f7',
+    ...(useCustomFrame
+      ? {
+          frame: false,
+          thickFrame: true,
+        }
+      : {}),
+  };
+}
+
+function registerWindowControlIpc(ipcMain, BrowserWindow) {
+  ipcMain.on('window:minimize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win && !win.isDestroyed()) {
+      win.minimize();
+    }
+  });
+
+  ipcMain.on('window:toggle-maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return;
+    if (win.isFullScreen()) {
+      win.setFullScreen(false);
+      return;
+    }
+    if (win.isMaximized()) {
+      win.unmaximize();
+    } else {
+      win.maximize();
+    }
+  });
+
+  ipcMain.on('window:close', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win && !win.isDestroyed()) {
+      win.close();
+    }
+  });
+
+  ipcMain.handle('window:get-state', (event) => {
+    return getWindowStateSnapshot(BrowserWindow.fromWebContents(event.sender));
+  });
+}
+
+function attachCustomWindowStateEvents(win) {
+  if (!win || win.isDestroyed()) return;
+  const emitWindowState = () => {
+    if (win.isDestroyed()) return;
+    try {
+      win.webContents.send('window:state-changed', getWindowStateSnapshot(win));
+    } catch {}
+  };
+  for (const evt of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'focus', 'blur']) {
+    win.on(evt, emitWindowState);
+  }
+  win.webContents.on('did-finish-load', emitWindowState);
 }
 
 let activeUpdateAbort = null;
@@ -237,7 +343,10 @@ function downloadFileFollowingRedirects(targetUrl, destPath, { onProgress, signa
 
 async function launchInstallerExecutable({ filePath, app, shell, stopServer }) {
   if (typeof stopServer === 'function') {
-    await stopServer().catch(() => {});
+    await Promise.race([
+      stopServer().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 11000)),
+    ]);
   }
   const { spawn } = require('child_process');
   let launched = false;
@@ -249,8 +358,16 @@ async function launchInstallerExecutable({ filePath, app, shell, stopServer }) {
     spawn(filePath, [], { detached: true, stdio: 'ignore' }).unref();
   }
   setTimeout(() => {
-    app.quit();
-  }, 600);
+    try {
+      if (app && typeof app.exit === 'function') {
+        app.exit(0);
+      } else {
+        app?.quit?.();
+      }
+    } catch {
+      process.exit(0);
+    }
+  }, 350);
 }
 
 function registerUpdateIpc(ipcMain, { app, shell, stopServer }) {
@@ -368,7 +485,17 @@ function resolveOpenWAKey(deviceApiManager, userDataDir = '') {
   return generateLocalOpenWAKey();
 }
 
+function ensureOpenWARuntimeDirs(dataFolder) {
+  if (!dataFolder) return;
+  for (const sub of ['data', 'sessions', 'media', 'wa-version-cache']) {
+    try {
+      fs.mkdirSync(path.join(dataFolder, sub), { recursive: true });
+    } catch {}
+  }
+}
+
 function buildOpenWAEnv({ dataFolder, apiKey, port = '2785', detectBrowser = true }) {
+  ensureOpenWARuntimeDirs(dataFolder);
   const detectedBrowser = detectBrowser ? resolvePuppeteerExecutablePath() : undefined;
   const effectiveKey = apiKey || process.env.OPENWA_API_KEY || '';
   const env = Object.assign({}, process.env, {
@@ -383,10 +510,16 @@ function buildOpenWAEnv({ dataFolder, apiKey, port = '2785', detectBrowser = tru
     DATABASE_NAME: path.join(dataFolder, 'openwa.sqlite'),
     DATABASE_SYNCHRONIZE: 'true',
     ENGINE_TYPE: 'whatsapp-web.js',
-    WWEBJS_WEB_VERSION: PINNED_WWEBJS_WEB_VERSION,
-    WWEBJS_AUTH_TIMEOUT_MS: process.env.WWEBJS_AUTH_TIMEOUT_MS || (detectBrowser ? '60000' : '90000'),
+    // Use WhatsApp Web's native live load/Service Worker without stale GitHub HTML interception.
+    // Operators can still override via WWEBJS_WEB_VERSION=auto or an exact version string.
+    WWEBJS_WEB_VERSION: process.env.WWEBJS_WEB_VERSION || 'none',
+    WWEBJS_FALLBACK_WEB_VERSION:
+      process.env.WWEBJS_FALLBACK_WEB_VERSION || PINNED_WWEBJS_WEB_VERSION,
+    WWEBJS_AUTH_TIMEOUT_MS: process.env.WWEBJS_AUTH_TIMEOUT_MS || '120000',
     SESSION_DATA_PATH: path.join(dataFolder, 'sessions'),
     PUPPETEER_HEADLESS: 'true',
+    PUPPETEER_ARGS:
+      process.env.PUPPETEER_ARGS || '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage',
     STORAGE_TYPE: 'local',
     STORAGE_LOCAL_PATH: path.join(dataFolder, 'media'),
     REDIS_ENABLED: 'false',
@@ -395,6 +528,9 @@ function buildOpenWAEnv({ dataFolder, apiKey, port = '2785', detectBrowser = tru
     ...(effectiveKey ? { API_MASTER_KEY: effectiveKey } : {}),
     ALLOW_DEV_API_KEY: 'true',
     SERVE_DASHBOARD: 'true',
+    ENABLE_SWAGGER: 'false',
+    OPENWA_NON_BLOCKING_AUTOSTART: 'true',
+    PLUGINS_DIR: path.join(dataFolder, 'plugins'),
     CORS_ORIGINS: '*',
     VERIFY_STARTUP: 'true',
     OPENWA_DATA_DIR: dataFolder,
@@ -456,30 +592,43 @@ async function isOpenWAHealthy(port = 2785, timeoutMs = 2000) {
   }
 }
 
-async function requestGracefulOpenWAShutdown(port = 2785, apiKey, timeoutMs = 1500) {
-  const resolvedKey =
-    apiKey ||
-    process.env.OPENWA_API_KEY ||
-    readOpenWADiskApiKey([path.join(process.env.APPDATA || '', 'Shreenath Auto')]);
-  const res = await localHttpRequest({
-    port,
-    method: 'POST',
-    pathName: '/api/infra/restart',
-    apiKey: resolvedKey,
-    body: '{}',
-    timeoutMs,
-  });
-  return res.statusCode >= 200 && res.statusCode < 300;
+async function requestGracefulOpenWAShutdown(port = 2785, apiKey, timeoutMs = 3000) {
+  const diskKey = readOpenWADiskApiKey([
+    path.join(process.env.APPDATA || '', 'Shreenath Auto'),
+    process.cwd(),
+  ]);
+  const primaryKey = apiKey || process.env.OPENWA_API_KEY || diskKey;
+  const candidateKeys = [primaryKey, diskKey].filter((k, idx, arr) => k && arr.indexOf(k) === idx);
+  if (candidateKeys.length === 0) {
+    candidateKeys.push('');
+  }
+
+  for (const key of candidateKeys) {
+    const res = await localHttpRequest({
+      port,
+      method: 'POST',
+      pathName: '/api/infra/restart',
+      apiKey: key,
+      body: '{}',
+      timeoutMs,
+    });
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return true;
+    }
+    if (res.statusCode === 0) {
+      break;
+    }
+  }
+  return false;
 }
 
 /**
  * Requests OpenWA to run NestJS app.close() (closing Chromium & flushing LocalAuth IndexedDB cleanly)
  * before falling back to SIGTERM/TerminateProcess if the child process does not exit in time.
  */
-async function stopOpenWAServerGracefully(proc, { port = 2785, apiKey, timeoutMs = 4500 } = {}) {
+async function stopOpenWAServerGracefully(proc, { port = 2785, apiKey, timeoutMs = 10000 } = {}) {
   if (!proc) {
-    await requestGracefulOpenWAShutdown(port, apiKey, Math.min(timeoutMs, 1500)).catch(() => false);
-    return;
+    return requestGracefulOpenWAShutdown(port, apiKey, Math.min(timeoutMs, 3000)).catch(() => false);
   }
   await new Promise((resolve) => {
     let settled = false;
@@ -506,6 +655,68 @@ async function stopOpenWAServerGracefully(proc, { port = 2785, apiKey, timeoutMs
       })
       .catch(killNow);
   });
+}
+
+function registerAppShutdownLifecycle({
+  app,
+  powerMonitor,
+  backgroundService,
+  pdfIntakeService,
+  hasActiveServer,
+  stopServer,
+  forceExitTimeoutMs = 11500,
+  logPrefix = '[Electron]',
+}) {
+  const shutdownAll = async () => {
+    backgroundService?.markQuitting?.();
+    pdfIntakeService?.stopWatcher?.();
+    await stopServer();
+  };
+
+  let quitHandled = false;
+  const handleShutdownEvent = (event, reason) => {
+    backgroundService?.markQuitting?.();
+    pdfIntakeService?.stopWatcher?.();
+    const active = typeof hasActiveServer === 'function' ? hasActiveServer() : false;
+    if (!active || quitHandled) {
+      backgroundService?.destroyTray?.();
+      return;
+    }
+    quitHandled = true;
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    console.log(`${logPrefix} Gracefully shutting down local WhatsApp server (${reason})...`);
+    const forceExitTimer = setTimeout(() => {
+      backgroundService?.destroyTray?.();
+      app.exit(0);
+    }, forceExitTimeoutMs);
+    forceExitTimer.unref?.();
+
+    shutdownAll()
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(forceExitTimer);
+        backgroundService?.destroyTray?.();
+        app.exit(0);
+      });
+  };
+
+  app.on('before-quit', (event) => handleShutdownEvent(event, 'before-quit'));
+  // Ensure Windows reboot / shutdown / logoff flushes OpenWA + Chromium LocalAuth cleanly before OS terminates processes
+  app.on('session-end', (event) => handleShutdownEvent(event, 'session-end'));
+  if (powerMonitor && typeof app.whenReady === 'function') {
+    app
+      .whenReady()
+      .then(() => {
+        if (typeof powerMonitor.on === 'function') {
+          powerMonitor.on('shutdown', (event) => handleShutdownEvent(event, 'power-shutdown'));
+        }
+      })
+      .catch(() => {});
+  }
+
+  return { stopAllForUpdate: shutdownAll };
 }
 
 function getArchiveExtractionPlan({ zipPath, destOpenWAFolder, config }) {
@@ -687,11 +898,54 @@ function extractOpenWAArchive({ zipPath, destOpenWAFolder, config }) {
   return serverScript;
 }
 
+async function resolvePackagedOpenWAEntry({
+  resourcesPath = process.resourcesPath,
+  destOpenWAFolder,
+  config,
+} = {}) {
+  const preStagedEntry = resourcesPath ? path.join(resourcesPath, 'OpenWA', 'dist', 'main.js') : '';
+  if (preStagedEntry && fs.existsSync(preStagedEntry)) {
+    const canonicalEntry = fs.realpathSync(preStagedEntry);
+    return {
+      waServerPath: canonicalEntry,
+      // TypeORM entity/migration globs resolve relative to cwd; keep cwd matching the canonical staged OpenWA root.
+      cwd: path.dirname(path.dirname(canonicalEntry)),
+      fromResources: true,
+    };
+  }
+
+  const zipPath = resourcesPath ? path.join(resourcesPath, 'OpenWA.zip') : '';
+  const waServerPath = await extractOpenWAArchiveAsync({
+    zipPath,
+    destOpenWAFolder,
+    config,
+  });
+  return {
+    waServerPath,
+    cwd: destOpenWAFolder,
+    fromResources: false,
+  };
+}
+
+function scheduleLegacyOpenWACleanup(destOpenWAFolder, delayMs = 20000) {
+  if (!destOpenWAFolder) return;
+  const timer = setTimeout(() => {
+    if (!fs.existsSync(destOpenWAFolder)) return;
+    fs.promises.rm(destOpenWAFolder, { recursive: true, force: true }).catch(() => {});
+  }, delayMs);
+  timer.unref?.();
+}
+
 module.exports = {
   PINNED_WWEBJS_WEB_VERSION,
+  prepareOpenWALogFile,
+  readOpenWADiskApiKey,
   getSystemRuntimeInfo,
   resolvePuppeteerExecutablePath,
   registerRuntimeIpc,
+  buildCustomWindowOptions,
+  registerWindowControlIpc,
+  attachCustomWindowStateEvents,
   registerUpdateIpc,
   configureWindowLinks,
   installDownloadedUpdate,
@@ -699,6 +953,9 @@ module.exports = {
   buildOpenWAEnv,
   isOpenWAHealthy,
   stopOpenWAServerGracefully,
+  registerAppShutdownLifecycle,
   extractOpenWAArchive,
   extractOpenWAArchiveAsync,
+  resolvePackagedOpenWAEntry,
+  scheduleLegacyOpenWACleanup,
 };

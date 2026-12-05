@@ -6,18 +6,26 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AnchoredPopover from './AnchoredPopover';
 import { ImpactStyle } from '../utils/haptics';
 import DatePicker from './DatePicker';
-import { RecordType, MessageTemplate, SentReminderEntry } from '../types';
+import { DEFAULT_TEMPLATES, RecordType, MessageTemplate, SentReminderEntry, Settings } from '../types';
 import { formatMessageDate } from '../utils/template';
 import { triggerSoftHaptic } from '../utils/haptics';
 import MobileChannelActions from './mobile/MobileChannelActions';
 import { WhatsAppIcon, SmsIcon } from './icons/MessagingIcons';
-import { openWhatsAppLink } from '../utils/whatsapp';
+import IosSpinner from './icons/IosSpinner';
+import { supportsOpenWA } from '../utils/platformCapabilities';
+import { showNotification } from '../utils/notifications';
+import {
+  checkDesktopOpenWAReady,
+  sendDesktopWhatsApp,
+  type DesktopWhatsAppPhase,
+} from '../services/desktopWhatsApp';
 
 interface FormPageProps {
   type: RecordType;
   onSetSentReminders?: (value: SentReminderEntry[] | ((previous: SentReminderEntry[]) => SentReminderEntry[])) => void;
   templates: MessageTemplate;
   signature: string;
+  settings?: Settings;
   isBottomNavHidden?: boolean;
   keyboardHeight?: number;
   onTextInputFocusChange?: (isFocused: boolean) => void;
@@ -52,6 +60,7 @@ const FormPage: React.FC<FormPageProps> = ({
   type,
   templates,
   signature,
+  settings,
   onTextInputFocusChange,
   onSetSentReminders,
 }) => {
@@ -65,6 +74,39 @@ const FormPage: React.FC<FormPageProps> = ({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [amount, setAmount] = useState('');
+  const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
+  const [sendPhase, setSendPhase] = useState<DesktopWhatsAppPhase | null>(null);
+  const [openwaConnected, setOpenwaConnected] = useState<boolean | null>(null);
+  const [sendStatusNotice, setSendStatusNotice] = useState<{ tone: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const mountedRef = useRef(true);
+  const sendingRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktop || !supportsOpenWA()) {
+      setOpenwaConnected(null);
+      return;
+    }
+    let cancelled = false;
+    const refreshStatus = async () => {
+      const status = await checkDesktopOpenWAReady(settings, 2500);
+      if (!cancelled && mountedRef.current) {
+        setOpenwaConnected(status.ready);
+      }
+    };
+    void refreshStatus();
+    const interval = window.setInterval(refreshStatus, 8000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [isDesktop, settings?.whatsappAutomateUrl, settings?.whatsappAutomateApiKey, settings?.whatsappAutomateSessionId, settings?.mockWhatsAppAutomate]);
 
   const formRef = useRef<HTMLFormElement>(null);
   const vehicleNumberRef = useRef<HTMLInputElement>(null);
@@ -167,7 +209,7 @@ const FormPage: React.FC<FormPageProps> = ({
 
   const buildMessage = (values: SanitizedFormValues) => {
     const formattedDate = formatMessageDate(values.expiryDate) || values.expiryDate;
-    let message = templates[type]
+    let message = (templates?.[type] || DEFAULT_TEMPLATES[type] || '')
       .replace('[Client Name]', values.clientName)
       .replace('[Vehicle Number]', values.vehicleNumber)
       .replace('[Expiry Date]', formattedDate)
@@ -183,7 +225,10 @@ const FormPage: React.FC<FormPageProps> = ({
     return message;
   };
 
-  const handleSend = (channel: 'whatsapp' | 'sms') => {
+  const handleSend = async (channel: 'whatsapp' | 'sms') => {
+    if (channel === 'whatsapp' && sendingRef.current) {
+      return;
+    }
     const values = validateAndSanitize();
     if (!values) {
       return;
@@ -192,37 +237,103 @@ const FormPage: React.FC<FormPageProps> = ({
     triggerSoftHaptic(ImpactStyle.Medium);
 
     const message = buildMessage(values);
-
-    if (channel === 'whatsapp') {
-      openWhatsAppLink(values.phoneWithCode, message);
-    } else {
-      const url = `sms:${values.phone}?body=${encodeURIComponent(message)}`;
-      window.open(url, '_blank');
-    }
     const now = Date.now();
     const due = new Date(values.expiryDate);
     due.setHours(0, 0, 0, 0);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const days = Math.round((due.getTime() - today.getTime()) / 86400000);
-    onSetSentReminders?.((previous) => [
-      {
-        id: 'message-' + now + '-' + Math.random().toString(36).slice(2),
-        vehicleNumber: values.vehicleNumber,
-        clientName: values.clientName,
-        phoneNumber: values.phone,
-        recordType: type,
-        documentType: getTitleByType(type),
-        expiryDateISO: values.expiryDate,
-        amount: type === 'pending' ? values.amount : undefined,
-        status:
-          days < 0 ? 'expired' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === 2 ? 'in2days' : 'inweek',
-        sentAt: now,
-        channel,
-        deliveryStatus: 'opened',
-      },
-      ...previous,
-    ]);
+    const computedStatus: SentReminderEntry['status'] =
+      days < 0 ? 'expired' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === 2 ? 'in2days' : 'inweek';
+
+    if (channel === 'sms') {
+      const url = `sms:${values.phone}?body=${encodeURIComponent(message)}`;
+      window.open(url, '_blank');
+      onSetSentReminders?.((previous) => [
+        {
+          id: 'message-' + now + '-' + Math.random().toString(36).slice(2),
+          vehicleNumber: values.vehicleNumber,
+          clientName: values.clientName,
+          phoneNumber: values.phone,
+          recordType: type,
+          documentType: getTitleByType(type),
+          expiryDateISO: values.expiryDate,
+          amount: type === 'pending' ? values.amount : undefined,
+          status: computedStatus,
+          sentAt: now,
+          channel,
+          deliveryStatus: 'opened',
+        },
+        ...previous,
+      ]);
+      return;
+    }
+
+    sendingRef.current = true;
+    setSendingWhatsApp(true);
+    setSendPhase('checking');
+    setSendStatusNotice(null);
+
+    try {
+      const outcome = await sendDesktopWhatsApp({
+        phoneWithCode: values.phoneWithCode,
+        message,
+        settings,
+        immediate: true,
+        onPhase: (phase) => {
+          if (mountedRef.current) {
+            setSendPhase(phase);
+          }
+        },
+      });
+
+      if (outcome.transport === 'openwa') {
+        if (mountedRef.current) {
+          setOpenwaConnected(true);
+          if (outcome.deliveryStatus === 'success') {
+            setSendStatusNotice({ tone: 'success', text: `Sent via OpenWA to ${values.clientName}.` });
+          } else if (outcome.deliveryStatus === 'failed_no_whatsapp') {
+            setSendStatusNotice({ tone: 'error', text: outcome.deliveryError || 'This number is not registered on WhatsApp.' });
+          } else {
+            setSendStatusNotice({ tone: 'error', text: outcome.deliveryError || 'OpenWA could not confirm delivery.' });
+          }
+        }
+        if (outcome.deliveryStatus === 'success') {
+          showNotification('WhatsApp sent', `${values.clientName} (${values.vehicleNumber})`);
+        } else if (outcome.deliveryError) {
+          showNotification('WhatsApp status', outcome.deliveryError);
+        }
+      } else if (outcome.transport === 'web' && mountedRef.current) {
+        setOpenwaConnected(false);
+        setSendStatusNotice({ tone: 'info', text: 'OpenWA is not connected — opened WhatsApp Web.' });
+      }
+
+      onSetSentReminders?.((previous) => [
+        {
+          id: 'message-' + now + '-' + Math.random().toString(36).slice(2),
+          vehicleNumber: values.vehicleNumber,
+          clientName: values.clientName,
+          phoneNumber: values.phone,
+          recordType: type,
+          documentType: getTitleByType(type),
+          expiryDateISO: values.expiryDate,
+          amount: type === 'pending' ? values.amount : undefined,
+          status: computedStatus,
+          sentAt: now,
+          channel: 'whatsapp',
+          deliveryStatus: outcome.deliveryStatus,
+          deliveryError: outcome.deliveryError,
+          deliveryUncertain: outcome.deliveryUncertain,
+        },
+        ...previous,
+      ]);
+    } finally {
+      sendingRef.current = false;
+      if (mountedRef.current) {
+        setSendingWhatsApp(false);
+        setSendPhase(null);
+      }
+    }
   };
 
   useEffect(() => {
@@ -772,16 +883,37 @@ const FormPage: React.FC<FormPageProps> = ({
                 </div>
               )}
             </div>
+            {supportsOpenWA() && (
+              <div className="glass-openwa-send-bar">
+                <span className={`glass-openwa-pill ${openwaConnected ? 'online' : 'offline'}`}>
+                  <i />
+                  {openwaConnected === null
+                    ? 'Checking OpenWA…'
+                    : openwaConnected
+                      ? 'OpenWA connected · sends instantly'
+                      : 'OpenWA offline · uses WhatsApp Web'}
+                </span>
+              </div>
+            )}
             <div className="glass-form-actions">
-              <button type="button" className="glass-button green" onClick={sendWhatsApp}>
-                <WhatsAppIcon className="h-5 w-5" />
-                WhatsApp
+              <button type="button" className="glass-button green" onClick={sendWhatsApp} disabled={sendingWhatsApp}>
+                {sendingWhatsApp ? <IosSpinner size={16} color="#ffffff" /> : <WhatsAppIcon className="h-5 w-5" />}
+                {sendingWhatsApp
+                  ? sendPhase === 'sending'
+                    ? 'Sending via OpenWA…'
+                    : 'Checking OpenWA…'
+                  : 'WhatsApp'}
               </button>
               <button type="button" className="glass-button primary" onClick={sendSMS}>
                 <SmsIcon className="h-5 w-5" />
                 SMS
               </button>
             </div>
+            {sendStatusNotice && (
+              <p role="status" className={`glass-send-status ${sendStatusNotice.tone}`}>
+                {sendStatusNotice.text}
+              </p>
+            )}
           </GlassCard>
           <GlassCard
             tourId="tour-message-preview"

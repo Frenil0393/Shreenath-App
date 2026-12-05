@@ -69,8 +69,8 @@ function installEsmModuleHook(esmCache) {
 
 function ensureRuntimeDirectories() {
   const dirs = [
-    path.join(process.cwd(), 'data'),
-    process.env.OPENWA_DATA_DIR ? path.join(process.env.OPENWA_DATA_DIR, 'data') : '',
+    process.env.OPENWA_DATA_DIR ? path.join(process.env.OPENWA_DATA_DIR, 'data') : path.join(process.cwd(), 'data'),
+    process.env.OPENWA_DATA_DIR ? path.join(process.env.OPENWA_DATA_DIR, 'wa-version-cache') : '',
   ].filter(Boolean);
   for (const dir of dirs) {
     try {

@@ -4125,13 +4125,17 @@ describe('SessionService', () => {
       expect(startSpy).toHaveBeenCalledWith('b');
     });
 
-    it('keeps starting the remaining sessions when one fails', async () => {
+    it('keeps starting the remaining sessions when one fails and schedules reconnect retry', async () => {
       process.env.AUTO_START_SESSIONS = 'true';
       (repository.find as jest.Mock).mockResolvedValue([
         { id: 'a', name: 'A' },
         { id: 'b', name: 'B' },
       ]);
       jest.spyOn(service as unknown as { delay: () => Promise<void> }, 'delay').mockResolvedValue(undefined);
+      const scheduleReconnectSpy = jest.spyOn(
+        service as unknown as { scheduleReconnect: (id: string, session: unknown) => void },
+        'scheduleReconnect',
+      );
       const startSpy = jest
         .spyOn(service, 'start')
         .mockRejectedValueOnce(new Error('boom'))
@@ -4140,6 +4144,8 @@ describe('SessionService', () => {
       await service.onApplicationBootstrap();
 
       expect(startSpy).toHaveBeenCalledTimes(2);
+      expect(scheduleReconnectSpy).toHaveBeenCalledTimes(1);
+      expect(scheduleReconnectSpy).toHaveBeenCalledWith('a', expect.objectContaining({ id: 'a' }));
     });
   });
 });

@@ -1,9 +1,9 @@
 /**
- * App Update Service — Automatic & Manual GitHub Release Checker
+ * App Update Service â€” Automatic & Manual GitHub Release Checker
  *
  * Capabilities:
  * - Checks GitHub Releases API (Frenil0393/Shreenath-App) for new releases
- * - Compares Semver version against current __APP_VERSION__ (5.2.0)
+ * - Compares Semver version against current __APP_VERSION__ (5.4.0)
  * - 7-day grace period logic: allows 'Later' for 7 days, then enforces 'Mandatory Update / Exit'
  * - Real-time progress download engine via ReadableStream
  * - Seamless in-place upgrade invocation for Desktop (Electron) and Mobile (Android)
@@ -13,7 +13,7 @@ declare const __APP_VERSION__: string | undefined;
 
 import { getElectronSystemInfo, type ElectronSystemInfo } from '../utils/openwaConfig';
 
-export const CURRENT_APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.2.0';
+export const CURRENT_APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.4.0';
 export const GITHUB_REPO_OWNER = 'Frenil0393';
 export const GITHUB_REPO_NAME = 'Shreenath-App';
 
@@ -166,16 +166,28 @@ export async function checkForAppUpdate(options?: { force?: boolean }): Promise<
 
     const exeUrl = Array.isArray(release.assets) ? selectDesktopUpdateAsset(release.assets) : null;
 
-    // Determine platform-specific download target
-    const isMobile =
+    // Determine platform-specific download target.
+    // Electron desktop is authoritative: if electronAPI exists, always pick EXE.
+    // Capacitor native is authoritative for Android: always pick APK.
+    // Web browser fallback: use user-agent + viewport.
+    const isElectronDesktop =
       typeof window !== 'undefined' &&
-      (window.innerWidth < 1024 ||
-        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        Boolean((window as unknown as { Capacitor?: unknown }).Capacitor));
+      Boolean((window as unknown as { electronAPI?: unknown }).electronAPI);
+    const isCapacitorNative =
+      typeof window !== 'undefined' &&
+      Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+    const isMobileWeb =
+      !isElectronDesktop &&
+      !isCapacitorNative &&
+      typeof window !== 'undefined' &&
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const isMobile = isCapacitorNative || isMobileWeb;
 
-    const downloadUrl = isMobile
-      ? apkUrl || release.html_url
-      : exeUrl || apkUrl || release.html_url;
+    const downloadUrl = isElectronDesktop
+      ? exeUrl || release.html_url   // Desktop: always EXE (never APK)
+      : isMobile
+        ? apkUrl || release.html_url // Mobile: always APK
+        : exeUrl || apkUrl || release.html_url; // Web browser: prefer EXE, fallback APK
 
     // Grace period calculations (7 days)
     const firstSeenKey = `shreenath_update_seen_${cleanTag}`;

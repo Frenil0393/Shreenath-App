@@ -138,11 +138,16 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
       return;
     }
 
-    const isMobile =
+    // Use electronAPI as authoritative desktop flag; Capacitor as authoritative mobile flag.
+    const isElectronDesktop =
       typeof window !== 'undefined' &&
-      (window.innerWidth < 1024 ||
-        /Android|iPhone|iPad/i.test(navigator.userAgent) ||
-        Boolean((window as unknown as { Capacitor?: unknown }).Capacitor));
+      Boolean((window as unknown as { electronAPI?: unknown }).electronAPI);
+    const isCapacitorNative =
+      typeof window !== 'undefined' &&
+      Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+    const isMobile =
+      isCapacitorNative ||
+      (!isElectronDesktop && /Android|iPhone|iPad/i.test(navigator.userAgent));
 
     let resolvedAssetName = isMobile
       ? `Shreenath-Auto-v${updateInfo.latestVersion}.apk`
@@ -219,7 +224,7 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
         >
           {({ onHeaderPointerDown }) => (
             <>
-              {/* Header with macOS / iOS Update SVG Icon & Clean Title */}
+              {/* Header with Update SVG Icon & Clean Title */}
               <div onPointerDown={onHeaderPointerDown} className="flex items-start justify-between gap-3 mb-4">
                 <div className="flex items-center gap-3.5">
                 <SoftwareUpdateIcon />
@@ -285,7 +290,7 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
               </div>
             </div>
 
-            {/* Ultra-Slim Sleek Blue iOS / macOS Style Download Progress View */}
+            {/* Sleek Blue Download Progress View */}
             <AnimatePresence>
               {downloading && (
                 <motion.div
@@ -305,7 +310,7 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
                       <span className="font-semibold text-[#007aff] tabular-nums">{progress.percent}%</span>
                     </div>
 
-                    {/* Ultra-Slim Sleek iOS Progress Bar (4px height) */}
+                    {/* Sleek Blue Progress Bar (4px height) */}
                     <div className="w-full h-1.5 rounded-full bg-black/[0.08] dark:bg-white/[0.12] overflow-hidden">
                       <motion.div
                         className="h-full bg-[#007aff] rounded-full"
@@ -357,7 +362,7 @@ export default function UpdateModal({ isOpen, updateInfo, onClose }: UpdateModal
               </div>
             )}
 
-            {/* Action Buttons: Vertically stacked ("one by one"), identical size, clearly visible Apple buttons */}
+            {/* Action Buttons: Vertically stacked ("one by one"), identical size, high-contrast buttons */}
             <div className="mt-4 flex flex-col gap-2.5">
               {/* Top Button: Update Now / Downloading / Opening Installer */}
               <button

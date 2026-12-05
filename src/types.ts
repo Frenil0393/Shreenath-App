@@ -88,8 +88,11 @@ export interface MessageTemplate {
   signature: string;
 }
 
+export type WidgetTheme = 'frosted' | 'light' | 'dark';
+
 export interface Settings {
   theme: 'light' | 'dark' | 'system';
+  widgetTheme?: WidgetTheme;
   showTutorial: boolean;
   language: 'gu';
   messageTemplates: MessageTemplate;
@@ -97,6 +100,7 @@ export interface Settings {
   insuranceCompanies: string[];
   autoReminderEnabled?: boolean;
   autoApproveRenewals?: boolean;
+  openwaSafeDelay?: boolean;
   whatsappAutomateUrl?: string;
   whatsappAutomateApiKey?: string;
   whatsappAutomateSessionId?: string;

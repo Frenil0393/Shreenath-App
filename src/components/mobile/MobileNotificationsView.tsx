@@ -738,7 +738,7 @@ export default function MobileNotificationsView(p: MobileNotificationsViewProps)
         )}
       </div>
 
-      {/* 3. iOS Bottom Gradient Shader */}
+      {/* 3. Bottom Gradient Shader */}
       <div
         className="m-notif-bottom-shader"
         aria-hidden="true"

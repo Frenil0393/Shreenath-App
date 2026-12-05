@@ -39,6 +39,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import com.getcapacitor.BridgeActivity;
+import com.shreenath.auto.widgets.WidgetBridgePlugin;
+import com.shreenath.auto.widgets.WidgetDataStore;
+import com.shreenath.auto.widgets.WidgetUpdater;
 
 
 public class MainActivity extends BridgeActivity {
@@ -48,16 +51,31 @@ public class MainActivity extends BridgeActivity {
 	private final ThemeBridge themeBridge = new ThemeBridge();
 	private static final String STORAGE_BRIDGE_NAME = "AndroidStorageBridge";
 	private final StorageBridge storageBridge = new StorageBridge();
+	private final WidgetBridge widgetBridge = new WidgetBridge();
+	private boolean isInitializingBridge = false;
 	private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
 	private volatile boolean updateDownloadCancelled = false;
 	private Boolean lastKnownDarkMode = null;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
+		registerPlugin(WidgetBridgePlugin.class);
+		captureWidgetRoute(getIntent(), false);
+		isInitializingBridge = true;
 		super.onCreate(savedInstanceState);
+		isInitializingBridge = false;
 		registerThemeBridge();
 		applyNavigationBarStyle();
 		ensureTransparentWebView();
+	}
+
+	@Override
+	protected void onNewIntent(Intent intent) {
+		super.onNewIntent(intent);
+		setIntent(intent);
+		if (!isInitializingBridge) {
+			captureWidgetRoute(intent, true);
+		}
 	}
 
 	@Override
@@ -151,12 +169,76 @@ public class MainActivity extends BridgeActivity {
 		try {
 			webView.addJavascriptInterface(storageBridge, STORAGE_BRIDGE_NAME);
 			webView.addJavascriptInterface(new UpdateBridge(), "AndroidUpdateBridge");
+			webView.addJavascriptInterface(widgetBridge, "AndroidWidgetBridge");
 		} catch (Exception ignored) {
 		}
 
 		themeBridgeRegistered = true;
 		registeredWebView = webView;
 		lastKnownDarkMode = null;
+	}
+
+	private void captureWidgetRoute(Intent intent, boolean dispatchEvent) {
+		String route = extractWidgetRoute(intent);
+		if (route == null || route.isEmpty()) {
+			return;
+		}
+		WidgetBridgePlugin.captureRoute(route, dispatchEvent);
+		if (dispatchEvent) {
+			try {
+				JSONObject detail = new JSONObject();
+				detail.put("route", route);
+				emitJsUpdateEvent("shreenath-widget-route", detail);
+			} catch (Exception ignored) {
+			}
+		}
+	}
+
+	private String extractWidgetRoute(Intent intent) {
+		if (intent == null) {
+			return null;
+		}
+		String extraRoute = intent.getStringExtra("widget_route");
+		if (extraRoute != null && !extraRoute.trim().isEmpty()) {
+			return extraRoute.trim();
+		}
+		Uri data = intent.getData();
+		if (data != null && "shreenathauto".equalsIgnoreCase(data.getScheme())) {
+			String target = data.getQueryParameter("target");
+			if (target != null && !target.trim().isEmpty()) {
+				return target.trim();
+			}
+		}
+		return null;
+	}
+
+	private class WidgetBridge {
+		@JavascriptInterface
+		public void syncWidgetState(String json) {
+			if (json == null || json.trim().isEmpty()) {
+				return;
+			}
+			final Context appContext = getApplicationContext();
+			WidgetDataStore.saveSnapshot(appContext, json);
+			runOnUiThread(() -> WidgetUpdater.updateAllWidgets(appContext));
+		}
+
+		@JavascriptInterface
+		public String consumePendingRoute() {
+			return WidgetBridgePlugin.consumePendingRouteValue();
+		}
+
+		@JavascriptInterface
+		public String consumePendingWidgetActions() {
+			return WidgetDataStore.consumePendingActionsJson(getApplicationContext());
+		}
+
+		@JavascriptInterface
+		public void setWidgetTheme(String theme) {
+			final Context appContext = getApplicationContext();
+			WidgetDataStore.saveWidgetTheme(appContext, theme);
+			runOnUiThread(() -> WidgetUpdater.updateAllWidgets(appContext));
+		}
 	}
 
 	private class StorageBridge {

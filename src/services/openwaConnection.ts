@@ -1,4 +1,4 @@
-import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig } from '../utils/openwaConfig';
+import { isLocalOpenWAUrl, resolveDesktopOpenWAApiKey, resolveDesktopOpenWAServerUrl } from '../utils/openwaConfig';
 
 export interface OpenWAConnectionConfig {
   url?: string;
@@ -74,7 +74,7 @@ export async function getOpenWAQRCode(config: OpenWAConnectionConfig, sessionId:
 }
 
 export function openWAEndpoint(config: OpenWAConnectionConfig, path: string) {
-  const base = (config.url?.trim() || DEFAULT_OPENWA_SERVER_URL).replace(/\/+$/, '');
+  const base = resolveDesktopOpenWAServerUrl(config.url);
   const address = new URL(base);
   const local = ['localhost', '127.0.0.1', '[::1]'];
   // Keep the local key on the dev server and avoid cross-origin browser requests.
@@ -97,8 +97,9 @@ export async function openWARequest<T>(
   timeout = 20000,
 ): Promise<{ response: Response; data: T }> {
   const headers = new Headers(init.headers);
-  const key = config.apiKey || getElectronOpenWAConfig().apiKey;
-  const endpoint = openWAEndpoint(config, path);
+  const resolvedBase = resolveDesktopOpenWAServerUrl(config.url);
+  const key = resolveDesktopOpenWAApiKey(config.apiKey, resolvedBase);
+  const endpoint = openWAEndpoint({ ...config, url: resolvedBase }, path);
   if (key && !endpoint.startsWith('/__openwa/')) headers.set('X-API-Key', key);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -149,8 +150,7 @@ export async function getOpenWAConnection(config: OpenWAConnectionConfig, timeou
   // A recreated local session gets a new UUID/name. Recover only when there is
   // exactly one account on this PC; never choose between accounts or remote servers.
   if (!session && sessions.length === 1 && sessionReady(sessions[0])) {
-    const server = new URL(config.url?.trim() || DEFAULT_OPENWA_SERVER_URL);
-    if (['localhost', '127.0.0.1', '[::1]'].includes(server.hostname)) session = sessions[0];
+    if (isLocalOpenWAUrl(resolveDesktopOpenWAServerUrl(config.url))) session = sessions[0];
   }
 
   const shouldAutoStart = config.autoStart !== false;

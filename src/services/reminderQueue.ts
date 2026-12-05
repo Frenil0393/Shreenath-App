@@ -5,17 +5,53 @@ import { candidateKey, entryKey, blocksDispatch } from '../utils/reminderDispatc
 import { formatMessageDate } from '../utils/template';
 import { sendAutomatedWhatsApp } from './whatsappAutomate';
 import { claimReminderDispatch, finishReminderDispatch, cancelReminderDispatch } from './sentRemindersRemote';
-import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig } from '../utils/openwaConfig';
+import { resolveDesktopOpenWAApiKey, resolveDesktopOpenWAServerUrl } from '../utils/openwaConfig';
 
 const LEDGER_KEY = 'reminderDispatchLedger.v1';
+const NEXT_SEND_KEY = 'reminderDispatchNextAt';
+const SAFE_DELAY_MIN_MS = 5000;
+const SAFE_DELAY_SPAN_MS = 5001;
+const MANUAL_JITTER_MIN_MS = 1800;
+const MANUAL_JITTER_SPAN_MS = 2201;
 type LedgerEntry = { state: 'sending' | 'complete' | 'retryable'; retryAt?: number; entry?: SentReminderEntry };
 type Ledger = Record<string, LedgerEntry>;
 let queue: Promise<unknown> = Promise.resolve();
 let nextSendAt = 0;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const sampleSafeCooldownMs = () => SAFE_DELAY_MIN_MS + Math.floor(Math.random() * SAFE_DELAY_SPAN_MS);
+const sampleManualJitterMs = () => MANUAL_JITTER_MIN_MS + Math.floor(Math.random() * MANUAL_JITTER_SPAN_MS);
 const readLedger = (): Ledger => JSON.parse(localStorage.getItem(LEDGER_KEY) || '{}');
 function storeLedger(key: string, value: LedgerEntry) {
   localStorage.setItem(LEDGER_KEY, JSON.stringify({ ...readLedger(), [key]: value }));
+}
+function runSerialized<T>(fn: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> =>
+    typeof navigator !== 'undefined' && navigator.locks
+      ? navigator.locks.request('shreenath-reminder-dispatch', () => fn())
+      : fn();
+  const task = queue.then(run, run);
+  queue = task.catch(() => undefined);
+  return task;
+}
+function readSharedNextSendAt(): number {
+  try {
+    const raw = Number(localStorage.getItem(NEXT_SEND_KEY) || 0);
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  } catch {
+    return 0;
+  }
+}
+function writeSharedNextSendAt(timestamp: number) {
+  nextSendAt = timestamp;
+  try {
+    if (timestamp > 0) localStorage.setItem(NEXT_SEND_KEY, String(timestamp));
+    else localStorage.removeItem(NEXT_SEND_KEY);
+  } catch {
+    // ignore storage failures in restricted contexts
+  }
+}
+export function isOpenWASafeDelayEnabled(settings?: Partial<Settings>): boolean {
+  return settings?.openwaSafeDelay !== false;
 }
 const documents = {
   insurance: 'Insurance',
@@ -35,15 +71,39 @@ export interface DispatchOptions {
 }
 export type DispatchResult = { entry?: SentReminderEntry; skipped?: string };
 
+/**
+ * Serializes manual OpenWA sends with the shared reminder queue and applies
+ * randomized anti-ban pacing when safe delay is enabled.
+ */
+export function enqueueOpenWASend<T>({
+  safeDelay,
+  onWait,
+  task,
+}: {
+  safeDelay: boolean;
+  onWait?: (delayMs: number) => void;
+  task: () => Promise<T>;
+}): Promise<T> {
+  return runSerialized(async () => {
+    if (safeDelay) {
+      const cooldownWait = Math.max(nextSendAt, readSharedNextSendAt()) - Date.now();
+      const delayMs = cooldownWait > 0 ? cooldownWait : sampleManualJitterMs();
+      onWait?.(delayMs);
+      await pause(delayMs);
+    } else {
+      writeSharedNextSendAt(0);
+    }
+    const result = await task();
+    if (safeDelay) {
+      writeSharedNextSendAt(Date.now() + sampleSafeCooldownMs());
+    }
+    return result;
+  });
+}
+
 /** Auto and dashboard dispatches share one queue, persistent deduplication, and pacing. */
 export function dispatchReminder(options: DispatchOptions): Promise<DispatchResult> {
-  const run = async (): Promise<DispatchResult> =>
-    typeof navigator !== 'undefined' && navigator.locks
-      ? navigator.locks.request('shreenath-reminder-dispatch', () => dispatch(options))
-      : dispatch(options);
-  const task = queue.then(run, run);
-  queue = task.catch(() => undefined);
-  return task;
+  return runSerialized(() => dispatch(options));
 }
 
 async function dispatch({
@@ -72,13 +132,17 @@ async function dispatch({
           : 'Already handled or waiting to retry',
     };
   }
-  const sharedNext = Number(localStorage.getItem('reminderDispatchNextAt') || 0);
-  // The first automatic/manual queued attempt is paced too. Subsequent attempts
-  // retain the deadline saved after the previous send, including across reloads.
-  if (!nextSendAt && !(Number.isFinite(sharedNext) && sharedNext > 0))
-    nextSendAt = Date.now() + 5000 + Math.floor(Math.random() * 5001);
-  const wait = Math.max(nextSendAt, Number.isFinite(sharedNext) ? sharedNext : 0) - Date.now();
-  if (wait > 0) await pause(wait);
+  const safeDelay = isOpenWASafeDelayEnabled(settings);
+  if (safeDelay) {
+    const sharedNext = readSharedNextSendAt();
+    // The first automatic/manual queued attempt is paced too. Subsequent attempts
+    // retain the deadline saved after the previous send, including across reloads.
+    if (!nextSendAt && !sharedNext) nextSendAt = Date.now() + sampleSafeCooldownMs();
+    const wait = Math.max(nextSendAt, sharedNext) - Date.now();
+    if (wait > 0) await pause(wait);
+  } else {
+    writeSharedNextSendAt(0);
+  }
   if (cancelled?.()) return { skipped: 'Cancelled' };
   const { record, type, expiryDate, daysUntilExpiry } = candidate;
   const date = formatMessageDate(expiryDate) || expiryDate;
@@ -106,15 +170,17 @@ async function dispatch({
     return { skipped: 'Cancelled' };
   }
   storeLedger(key, { state: 'sending' });
+  const resolvedUrl = resolveDesktopOpenWAServerUrl(settings.whatsappAutomateUrl);
   const result = await sendAutomatedWhatsApp(phone.length === 10 ? `91${phone}` : phone, message, {
     enabled: true,
-    url: settings.whatsappAutomateUrl || DEFAULT_OPENWA_SERVER_URL,
-    apiKey: settings.whatsappAutomateApiKey || getElectronOpenWAConfig().apiKey,
+    url: resolvedUrl,
+    apiKey: resolveDesktopOpenWAApiKey(settings.whatsappAutomateApiKey, resolvedUrl),
     sessionId: settings.whatsappAutomateSessionId || 'default',
     mock: settings.mockWhatsAppAutomate ?? false,
+    skipTyping: !safeDelay,
   });
-  nextSendAt = Date.now() + 5000 + Math.floor(Math.random() * 5001);
-  localStorage.setItem('reminderDispatchNextAt', String(nextSendAt));
+  const retryAt = safeDelay ? Date.now() + sampleSafeCooldownMs() : Date.now() + SAFE_DELAY_MIN_MS;
+  if (safeDelay) writeSharedNextSendAt(retryAt);
   const entry: SentReminderEntry = {
     id: `dispatch-${token}`,
     vehicleNumber: vehicle,
@@ -132,7 +198,7 @@ async function dispatch({
     deliveryError: result.error,
     deliveryUncertain: result.deliveryUncertain,
   };
-  storeLedger(key, { state: blocksDispatch(entry) ? 'complete' : 'retryable', retryAt: nextSendAt, entry });
+  storeLedger(key, { state: blocksDispatch(entry) ? 'complete' : 'retryable', retryAt, entry });
   save(entry);
   try {
     await finishReminderDispatch(key, token, entry);

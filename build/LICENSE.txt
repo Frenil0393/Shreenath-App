@@ -1,5 +1,5 @@
 SHREENATH AUTO DESKTOP SUITE - END-USER LICENSE AGREEMENT (EULA)
-Version 5.2.0 | Copyright (c) 2026 Shreenath Developers. All rights reserved.
+Version 5.4.0 | Copyright (c) 2026 Shreenath Developers. All rights reserved.
 
 IMPORTANT - READ CAREFULLY BEFORE INSTALLING OR USING THIS SOFTWARE:
 

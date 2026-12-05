@@ -24,10 +24,10 @@ import {
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import { BRANCHES, DEFAULT_BRANCH_ID, type Settings as SettingsType, type YearData, type BranchId } from "../../types";
+import { BRANCHES, DEFAULT_BRANCH_ID, type Settings as SettingsType, type YearData, type BranchId, type WidgetTheme } from "../../types";
 import type { RemoteAccountDetails } from "../Settings";
 import { MobileNotificationPermission } from "./MobileNotifications";
-import ProgressBar from "../ProgressBar";
+import { CollapsibleProgress } from "../ProgressBar";
 import IosSpinner from "../icons/IosSpinner";
 import AppLogo from "../../../icon-mobile.png";
 import { getIntakeFolderPath } from "../../services/pdfFolderWatcher";
@@ -39,6 +39,8 @@ import {
 export interface MobileSettingsViewProps {
   theme: SettingsType["theme"];
   onTheme: (value: SettingsType["theme"]) => void;
+  widgetTheme?: WidgetTheme;
+  onWidgetTheme?: (value: WidgetTheme) => void;
   activeBranch?: BranchId;
   onBranchChange?: (branch: BranchId) => void;
   account: RemoteAccountDetails;
@@ -79,7 +81,7 @@ export interface MobileSettingsViewProps {
   fileInput?: ReactNode;
 }
 
-/** Section wrapper matching iOS inset grouped styling */
+/** Section wrapper with inset grouped card styling */
 function IOSSection({
   title,
   footer,
@@ -171,10 +173,11 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
   const busy = p.accountAction !== "idle" || a.authStatus === "loading";
   const syncing = a.syncStatus === "syncing" || a.syncStatus === "connecting";
   const accountName = "Shreenath Auto";
+  const activeWidgetTheme: WidgetTheme = p.widgetTheme ?? "light";
 
   return (
     <div className="m-settings-container">
-      {/* 1. Account & Database Sync (Apple ID profile card) */}
+      {/* 1. Account & Database Sync (profile card) */}
       <IOSSection
         tourId="tour-settings-account"
         title="ACCOUNT & SYNC"
@@ -257,15 +260,21 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
             </div>
           </div>
 
-          {/* Progress bar when syncing */}
-          {a.isConfigured && (busy || syncing) && (
-            <div className="px-4 py-2">
-              <ProgressBar
-                className="account-progress"
-                label={syncing ? "Syncing records…" : "Connecting…"}
-              />
-            </div>
-          )}
+          {/* Smooth progress bar when syncing or refreshing */}
+          <CollapsibleProgress
+            show={a.isConfigured && (busy || syncing)}
+            className="m-settings-account-progress"
+            marginTop={12}
+            label={
+              p.accountAction === "refresh"
+                ? "Refreshing from server…"
+                : p.accountAction === "sync"
+                  ? "Syncing to cloud…"
+                  : syncing
+                    ? "Syncing records…"
+                    : "Connecting…"
+            }
+          />
 
           {/* Account action buttons */}
           {a.isConfigured ? (
@@ -340,7 +349,7 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
         </div>
       </IOSSection>
 
-      {/* 2. Office Branch Selection (Standard iOS List Selection with Checkmarks) */}
+      {/* 2. Office Branch Selection (List selection with checkmarks) */}
       <IOSSection
         tourId="tour-settings-branch"
         title="OFFICE BRANCH"
@@ -417,6 +426,67 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
           })}
         </div>
       </IOSSection>
+
+      {/* 3B. Home Screen Widget Theme (Mobile Only) */}
+      {p.onWidgetTheme && (
+        <IOSSection
+          tourId="tour-settings-widget"
+          title="HOME SCREEN WIDGETS"
+          footer="Choose the background style for your Android home screen widgets: Frosted Glass, Light, or Dark."
+        >
+          <div className="m-widget-theme-grid" role="group" aria-label="Home screen widget theme">
+            {(
+              [
+                {
+                  value: "frosted" as const,
+                  label: "Frosted Glass",
+                  sub: "Translucent",
+                },
+                {
+                  value: "light" as const,
+                  label: "Light",
+                  sub: "Clean white",
+                },
+                {
+                  value: "dark" as const,
+                  label: "Dark",
+                  sub: "Night card",
+                },
+              ] as const
+            ).map(({ value, label, sub }) => {
+              const selected = activeWidgetTheme === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={`m-widget-theme-option is-${value} ${selected ? "is-selected" : ""}`}
+                  onClick={() => p.onWidgetTheme?.(value)}
+                  aria-pressed={selected}
+                >
+                  <span className={`m-widget-theme-preview is-${value}`} aria-hidden="true">
+                    <span className="m-widget-mini-card">
+                      <span className="m-widget-mini-ring" />
+                      <span className="m-widget-mini-bars">
+                        <i />
+                        <i />
+                      </span>
+                    </span>
+                  </span>
+                  <span className="m-widget-theme-meta">
+                    <strong>{label}</strong>
+                    <small>{sub}</small>
+                  </span>
+                  {selected && (
+                    <span className="m-widget-theme-check" aria-hidden="true">
+                      <Check size={12} strokeWidth={3} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </IOSSection>
+      )}
 
       {/* 4. Working Year (Partitioning) */}
       <IOSSection
@@ -669,7 +739,7 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
       </IOSSection>
 
       {/* 8. About & Support */}
-      <IOSSection title="ABOUT">
+      <IOSSection tourId="tour-settings-about" title="ABOUT">
         <div className="m-settings-about-hero">
           <img src={AppLogo} alt="Shreenath Auto" className="m-settings-app-logo" />
           <div className="m-settings-app-meta">

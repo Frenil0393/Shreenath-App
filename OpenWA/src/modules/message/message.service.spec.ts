@@ -118,6 +118,13 @@ describe('MessageService', () => {
       await service.sendText('sess-1', { chatId: '628123456789@c.us', text: 'Hello' });
       expect(mockEngine.sendChatState).not.toHaveBeenCalled();
     });
+
+    it('skips typing presence when skipTyping=true', async () => {
+      delete process.env.SIMULATE_TYPING;
+      await service.sendText('sess-1', { chatId: '628123456789@c.us', text: 'Hello', skipTyping: true });
+      expect(mockEngine.sendChatState).not.toHaveBeenCalled();
+      expect(mockEngine.sendTextMessage).toHaveBeenCalledWith('628123456789@c.us', 'Hello');
+    });
   });
 
   describe('sendText', () => {

@@ -13,12 +13,12 @@
   </tr>
 </table>
 
-# Shreenath Auto (v5.0.0)
+# Shreenath Auto (v5.4.0)
 
 **Dual-Branch Vehicle Insurance, Compliance & Automated Gujarati Reminder Platform**
 *Windows 10/11 (x64) • Windows 7 (32-bit `ia32`) • Android (`com.shreenath.auto`) • Web*
 
-[![Version](https://img.shields.io/badge/version-5.0.0-007AFF?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-5.4.0-007AFF?style=flat-square)](#)
 [![Desktop](https://img.shields.io/badge/Desktop-Electron%2033%20%7C%20Win7%2022-1D1D1F?style=flat-square)](#windows-7-32-bit--windows-1011-x64-architecture)
 [![Android](https://img.shields.io/badge/Android-Capacitor%206-34C759?style=flat-square)](#project-structure)
 [![WhatsApp](https://img.shields.io/badge/Automation-Embedded%20OpenWA-25D366?style=flat-square)](#3-zero-config-embedded-openwa--automated-messaging)
@@ -26,7 +26,7 @@
 
 [Overview](#overview) • [Visual Showcase](#visual-showcase) • [120Hz Motion & Blur](#custom-6px-frosted-blur--gesture-physics) • [Core Features](#core-features) • [Architecture & DFDs](./Project-Diagrams/README.md) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
 
-> 📊 **Launch Presentation & Diagrams:** Open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx) for the animated Gujarati-English keynote deck, or browse [Project-Diagrams/](./Project-Diagrams/README.md) for complete DFDs, architecture maps, codebase line metrics, Indian pricing, and the [v5.0.0 GitHub Release Guide](./Project-Diagrams/11-GitHub-Release-And-Update-Guide.md).
+> 📊 **Launch Presentation & Diagrams:** Open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx) for the animated Gujarati-English keynote deck, or browse [Project-Diagrams/](./Project-Diagrams/README.md) for complete DFDs, architecture maps, codebase line metrics, Indian pricing, and the [GitHub Release Guide](./Project-Diagrams/11-GitHub-Release-And-Update-Guide.md).
 
 </div>
 
@@ -38,11 +38,19 @@
 
 It tracks five compliance categories (**Insurance**, **PUC**, **Fitness**, **Registration**, and **Pending Fees**), extracts details directly from policy PDFs, synchronizes branch data in real time across PC and Android via Firebase Firestore, backs up daily at **5:00 PM**, and dispatches personalized Gujarati WhatsApp and SMS renewal alerts through a **zero-config embedded OpenWA engine** — including full native support on legacy **Windows 7 32-bit** branch machines.
 
-### Highlights in v5.0.0
-- **Zero-Jitter 120Hz Compositor Motion & `6px` Frosted Blur**: Cold-frame synchronized rAF entrance timing, fixed GPU `6px` frosted backdrop scrim with 1:1 drag-to-dismiss opacity ramp, idle route chunk preloading, and single-pass `RecordFormModal` state initialization ([`src/utils/motion.ts`](./src/utils/motion.ts), [`src/hooks/useSyncedOverlay.ts`](./src/hooks/useSyncedOverlay.ts)).
-- **First-Class Windows 7 (32-bit / `ia32`) Native OpenWA**: Custom Electron 22.3.27 entry ([`electron/main-win7.cjs`](./electron/main-win7.cjs)) + Node Web-API polyfill runner ([`electron/win7-openwa-runner.cjs`](./electron/win7-openwa-runner.cjs)) + Chromium browser host ([`electron/win7-browser-host.cjs`](./electron/win7-browser-host.cjs)) so OpenWA Dashboard and QR code generation work locally on Windows 7 without an external server.
-- **Zero-Config OpenWA Setup & Persistent Sessions**: Auto-generates local API credentials ([`electron/device-api-manager.cjs`](./electron/device-api-manager.cjs)), detects system Chrome/Edge/Brave automatically, and preserves WhatsApp sessions across updates.
-- **Platform-Native App Icons**: Dedicated [PC Icon](./App%20Icon/PC%20Icon.png) and [Mobile Icon](./App%20Icon/Mobile%20Icon.png) integrated across Desktop installers, app header, Settings, and Android adaptive launcher icons.
+### Highlights in v5.4.0
+- **8 Redesigned Android Home Screen Widgets (`RemoteViews` + `RemoteViewsService`)**:
+  - **1 · Expiries Ring (`2×2`)**: Clean dual-ring gauge with soft feathered curved tip shadows behind active arcs ([`WidgetRingRenderer.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRingRenderer.java)) and bottom status counts (`Exp · Today · Wk`).
+  - **2 · Pending Policy (`2×2`)**: Full unclipped branch name (`Jamkandorna` / `Dhoraji`), compact summary row, and direct deep-link (`Review ›`).
+  - **3 · 5-Section Add (`2×2`)**: Five crisp direct-entry tiles (**Insurance**, **PUC**, **Fitness**, **Passing**, **Pending ₹**) opening straight into category creation (`add:<section>`).
+  - **4A · Scrollable Expiries (`4×2`)**: Left dual progress ring paired with a genuine scrollable `ListView` queue and 1-tap SMS & WhatsApp actions.
+  - **4B · Expiries & 5-Section Add (`4×2`)**: Combined dual progress ring on the left and 5-section quick-add tiles on the right.
+  - **5 · Daily Desk (`4×4`)**: Summary counters, scrollable expiring-reminders `ListView` with Call, WhatsApp, and in-place **`✓ Mark Settled`** toggle buttons that sync back into app reminders, plus 5 bottom quick-add buttons.
+  - **6 · Pending Collections (`4×4`)**: Hero `₹` pending balance, full branch name, scrollable `ListView` with `₹ Amount` WhatsApp reminders and **`✓ Mark Settled`** fee clearing.
+  - **7 · Quick Bar (`4×1`)**: Capsule bar using `@android:id/background` and finite `31dp` corner radius for smooth launcher resize and open/close transitions.
+- **Mobile-Only Home Screen Widget Theme Switcher**: Choose **Frosted Glass**, **Light**, or **Dark** widget surfaces inside Mobile Settings ([`MobileSettingsView.tsx`](./src/components/mobile/MobileSettingsView.tsx)), synced live to [`WidgetUpdater.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetUpdater.java) and [`WidgetRemoteListService.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRemoteListService.java) while keeping Desktop Settings clutter-free.
+- **Updated Guides, Live Tours & Verified Desktop Keyboard Shortcuts**: Updated Gujarati guides and Live Tours across Desktop and Mobile layouts, hardened template fallback safety across message composers, fixed repeat `Ctrl + N` trigger reset and `Alt + Shift` / `Ctrl + Tab` category cycling, and verified every shortcut end-to-end (`Alt + 1..5`, `Alt + Shift + 1..5`, `Ctrl + N/S/Enter/F/K/B/,/Tab`, `F1`, `Esc`, `←/→`).
+- **Desktop Stability & Automation Foundation**: Graceful OpenWA & `LocalAuth` session persistence across Windows restarts/tray/updates, native **Windows 7 32-bit (`ia32`)** and **Windows 10/11 (`x64`)** desktop installers, daily **5:00 PM** rolling JSON backups, anti-ban randomized OpenWA delays (`5–10s`), auto-renewal PDF parsing, and in-app GitHub release updates.
 
 ---
 
@@ -157,7 +165,7 @@ Preview live templated Gujarati messages with automatic branch signatures before
     </td>
     <td width="26%" align="center">
       <img src="./docs/screenshots/mobile_settings.png" alt="Mobile Settings" width="205" /><br/>
-      <sub><b>Mobile Settings</b> — Sync, branch, theme & Gujarati guide</sub>
+      <sub><b>Mobile Settings</b> — Sync, branch, theme, widget style & Gujarati guide</sub>
     </td>
   </tr>
 </table>
@@ -180,7 +188,8 @@ Records are organized per working year (`YearData`) with category-specific field
 - Extracted drafts sync via [`src/services/pendingInsuranceRemote.ts`](./src/services/pendingInsuranceRemote.ts) to **Pending policies** (`DesktopPendingView` / `MobilePendingView`). Adding a 10-digit mobile number moves the policy cleanly into Client Records, with duplicate/renewal matching ([`src/utils/renewalMatcher.ts`](./src/utils/renewalMatcher.ts)).
 
 ### 3. Zero-Config Embedded OpenWA & Automated Messaging
-- **Automatic Local Provisioning**: On launch, Electron resolves `OpenWA.zip`, allocates secure local credentials via [`electron/device-api-manager.cjs`](./electron/device-api-manager.cjs), detects installed **Google Chrome / Microsoft Edge / Brave** ([`electron/openwa-lifecycle.cjs`](./electron/openwa-lifecycle.cjs)), and starts OpenWA on `http://localhost:2785` (`GET /api/health`) — no manual URL/API-key setup required.
+- **Automatic Local Provisioning & Session Persistence**: On launch, Electron extracts `OpenWA.zip`, allocates secure local credentials via [`electron/device-api-manager.cjs`](./electron/device-api-manager.cjs), detects installed **Google Chrome / Microsoft Edge / Brave** ([`electron/openwa-lifecycle.cjs`](./electron/openwa-lifecycle.cjs)), caches the pinned WhatsApp Web build in `%APPDATA%/Shreenath Auto/OpenWA_Data/wa-version-cache`, and starts OpenWA on `http://localhost:2785` (`GET /api/health`) — no manual URL or API-key setup required.
+- **Daily Restart & Shutdown Flush**: App quits, OS `shutdown`/`session-end` events, and installer upgrades cleanly trigger OpenWA shutdown (`POST /api/infra/restart`) so Chromium flushes `LocalAuth` storage to disk before exit, while automatic boot-time exponential backoff recovers cleanly if Windows boots before Wi-Fi initializes.
 - **Safe Queued Dispatch**:
   - [`src/services/reminderQueue.ts`](./src/services/reminderQueue.ts) coordinates manual **Send all pending** and automatic scheduler runs (`useAutoReminders.ts`) through Web Locks (`shreenath-reminder-dispatch`) and a persistent deduplication ledger (`reminderDispatchLedger.v1`) with `5–10s` pacing.
   - Before sending, [`src/services/whatsappAutomate.ts`](./src/services/whatsappAutomate.ts) checks `/sessions/:id/contacts/check/:phone`. Numbers not registered on WhatsApp (`exists === false`) are automatically excluded from retries and flagged in the **Call needed** follow-up list.
@@ -193,8 +202,9 @@ Records are organized per working year (`YearData`) with category-specific field
 - **Firestore Sharding & Security**: Large record sets are automatically sharded into compact chunks ([`src/services/firestoreShards.ts`](./src/services/firestoreShards.ts)) protected by authenticated branch namespace rules in [`firestore.rules`](./firestore.rules).
 - **Daily 5:00 PM Auto-Backup**: [`src/services/desktopAutoBackup.ts`](./src/services/desktopAutoBackup.ts) writes `Documents/Shreenath Auto/shreenath-auto-backup-YYYY-MM-DD.json` automatically at `17:00` daily and keeps the latest **7 days** (`pruneOldBackupsSync`), alongside manual JSON multi-branch export/restore and printable PDF exports ([`src/utils/exportRecords.ts`](./src/utils/exportRecords.ts)).
 
-### 5. In-App GitHub Auto-Updater
-- [`src/services/appUpdateService.ts`](./src/services/appUpdateService.ts) checks `Frenil0393/Shreenath-App` GitHub Releases automatically, picks the exact asset for your OS/architecture (`selectDesktopUpdateAsset` matches `-ia32-win7.exe` on Windows 7 32-bit, `-x64.exe` on 64-bit Windows, or `.apk` on Android), streams download progress in real time, and enforces a 7-day grace window before mandatory updates.
+### 5. In-App GitHub Auto-Updater & Android Home Screen Widgets
+- **GitHub Auto-Updater**: [`src/services/appUpdateService.ts`](./src/services/appUpdateService.ts) checks `Frenil0393/Shreenath-App` GitHub Releases automatically, picks the exact asset for your OS/architecture (`selectDesktopUpdateAsset` matches `-ia32-win7.exe` on Windows 7 32-bit, `-x64.exe` on 64-bit Windows, or `.apk` on Android), renders formatted Markdown release notes in [`src/components/UpdateModal.tsx`](./src/components/UpdateModal.tsx), streams download progress in real time, shuts down background processes cleanly before installer handoff, and enforces a 7-day grace window before mandatory updates.
+- **Android Home Screen Widgets**: 8 native widgets powered by [`WidgetUpdater.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetUpdater.java), [`WidgetRingRenderer.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRingRenderer.java), [`WidgetRemoteListService.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRemoteListService.java), and [`useWidgetSync.ts`](./src/hooks/useWidgetSync.ts) featuring customizable **Frosted Glass / Light / Dark** themes (in Mobile Settings), genuine scrollable queues, direct 5-section add routes, and 2-way **`✓ Mark Settled`** persistence.
 
 ---
 
@@ -261,8 +271,11 @@ V2/
 ├── electron/
 │   ├── main.cjs                        # Windows 10/11 x64 Electron main process
 │   ├── main-win7.cjs                   # Windows 7 32-bit Electron main process
-│   ├── preload.cjs                     # Secure contextBridge (runtime, backup, PDF watch, updates)
-│   ├── openwa-lifecycle.cjs            # OpenWA zip extraction, Chrome/Edge/Brave resolution, health checks
+│   ├── preload.cjs                     # Secure contextBridge (runtime, window controls, backup, PDF, updates)
+│   ├── openwa-lifecycle.cjs            # OpenWA extraction, browser resolution, graceful shutdown & updater
+│   ├── openwa-runner.cjs               # Electron 33 OpenWA utilityProcess ESM/Node compatibility shims
+│   ├── background-service.cjs          # System tray, theme-aware taskbar/tray icons & Windows startup
+│   ├── pdf-intake-service.cjs          # Native folder watcher bridge for policy PDFs
 │   ├── openwa-config.cjs               # Electron OpenWA configuration helpers
 │   ├── win7-openwa-runner.cjs          # Node 16 -> 18+ Web API compatibility shims for Windows 7
 │   ├── win7-browser-host.cjs           # Windows 7 headless Chromium host manager for QR & WhatsApp Web
@@ -270,14 +283,14 @@ V2/
 │   └── secure-config.cjs               # Persistent Electron settings storage
 ├── OpenWA/                             # Embedded OpenWA WhatsApp server & React dashboard
 ├── android/                            # Capacitor 6 Android project (minSdk 22, targetSdk 34, compileSdk 36)
-├── build/                              # Generated .ico / PNG desktop icons (archives & caches gitignored)
+├── build/                              # Generated .ico / PNG icons & NSIS installer.nsh hooks
 ├── public/                             # Web manifest & PWA icons
 ├── resources/                          # Capacitor icon source resource
 ├── scripts/                            # Build scripts, icon generators, OpenWA dev/zip tools & checks
 ├── shared/                             # Shared TypeScript utilities
 ├── src/
-│   ├── components/                     # Desktop views, shared modal surfaces, LiveTourOverlay, TutorialModal, Settings
-│   ├── components/mobile/              # Mobile navigation drawer, sheets, peek, guide & pending views
+│   ├── components/                     # Desktop views, WindowTrafficLights, UpdateModal, LiveTourOverlay, TutorialModal
+│   ├── components/mobile/              # Mobile navigation drawer, sheets, clean peek, guide & pending views
 │   ├── data/                           # desktopTour.ts, mobileTour.ts, shortcuts.ts, notificationFixtures.ts
 │   ├── hooks/                          # useSyncedOverlay, useAutoReminders, useYearDataSync, useSentRemindersSync
 │   ├── services/                       # openwaConnection, reminderQueue, pdfFolderWatcher, desktopAutoBackup, appUpdateService
@@ -288,7 +301,7 @@ V2/
 ├── firestore.rules                     # Firebase Firestore branch shard security rules
 ├── Project-Diagrams/                   # System Architecture, DFD L0-L2, Code Metrics, Indian Pricing & Release Guide
 ├── Shreenath-Auto-v4.5.0-Launch.pptx   # Gujarati-English launch presentation
-└── package.json                        # App manifest (v5.0.0) & npm scripts
+└── package.json                        # App manifest (v5.4.0) & npm scripts
 ```
 
 > **Ignored folders & build outputs (`.gitignore`):** `node_modules/`, `OpenWA/node_modules/`, `OpenWA/dashboard/node_modules/`, `dist/`, `release/`, `Installers/`, `*.apk`, `OpenWA/dist/`, `OpenWA/dashboard/dist/`, `OpenWA/.wwebjs_cache/`, `OpenWA/data/`, `OpenWA/sdk/java/target/`, `build/OpenWA*.zip`, `build/cache/`, `android/.gradle/`, `android/app/build/`, `*.log`, and temporary tool caches are excluded from Git so only source code, configuration, assets, and documentation are pushed.
@@ -342,6 +355,7 @@ node scripts/check-pdf-parser.cjs
 node scripts/check-openwa-sending.cjs
 node scripts/check-auto-reminders.cjs
 node scripts/check-notification-fixtures.cjs
+node scripts/check-release-ui-and-icons.cjs
 ```
 
 ---
@@ -350,9 +364,9 @@ node scripts/check-notification-fixtures.cjs
 
 | Target Platform | Command | Output Artifact |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.0.0-x64.exe` |
-| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.0.0-ia32-win7.exe` |
-| **Android Mobile (`.apk`)** | `npm run build:web && npm run android` | Opens Android Studio / Gradle for signed `.apk` build (`versionCode 50`) |
+| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.4.0-x64.exe` |
+| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.4.0-ia32-win7.exe` |
+| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.4.0.apk` |
 
 > Note: `npm run build:desktop-win7` automatically switches `package.json` main to `electron/main-win7.cjs`, packages `OpenWA-win7.zip`, builds the `ia32` NSIS installer via [`electron-builder-win7.json`](./electron-builder-win7.json), and restores `electron/main.cjs`.
 
@@ -371,20 +385,21 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
 | `Alt + Shift + 1–5` | Switch category (**Insurance**, **PUC**, **Fitness**, **Registration**, **Pending**) |
 | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Next / Previous category |
 | `Ctrl + B` | Toggle Desktop sidebar collapse |
-| `Ctrl + ,` | Open **Settings** |
+| `Ctrl + ,` | Open / toggle **Settings** |
 | `F1` | Open Gujarati Help Guide |
-| `Esc` | Close active modal (prompts if unsaved edits exist) |
+| `Esc` | Close active modal, Settings, or Notifications (prompts if unsaved edits exist) |
 | `←` / `→` | Step backward / forward in Live Tour |
 
 ---
 
 ## Troubleshooting
 
-- **OpenWA QR Code does not load or stays disconnected**:
+- **OpenWA QR Code or session restore after startup**:
   - Verify **Google Chrome** or **Microsoft Edge** is installed (`electron/openwa-lifecycle.cjs` resolves standard Chrome/Edge/Brave paths automatically).
-  - Open the **OpenWA** tab and click **Retry** after cold startup if port `2785` is still initializing.
+  - After scanning the QR code once, exit cleanly or let Windows shut down normally so Chromium flushes `LocalAuth` storage; if PC boots offline before Wi-Fi connects, OpenWA automatically retries startup with backoff.
+  - Open the **OpenWA** tab and click **Retry** if port `2785` is still initializing right after cold boot.
 - **Windows 7 (32-bit) PC issues**:
-  - Ensure the **`Shreenath Auto Setup 5.0.0-ia32-win7.exe`** installer is installed (not the `x64` installer) along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
+  - Ensure the **`Shreenath Auto Setup 5.4.0-ia32-win7.exe`** installer is installed (not the `x64` installer) along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
 - **Automatic reminders paused**:
   - Check **Dashboard -> Auto Reminder** toggle and confirm the **OpenWA** session status shows **Connected** (`ready`).
   - Clients whose phone numbers lack WhatsApp appear in **Follow-up Calls** (`failed_no_whatsapp`) so staff can contact them by phone.
@@ -403,5 +418,5 @@ For technical help, branch onboarding, installation assistance, backups, or upda
 ---
 
 <div align="center">
-  <sub>Built by <b>Shreenath Developers</b> · v5.0.0 · Jamkandorna &amp; Dhoraji</sub>
+  <sub>Built by <b>Shreenath Developers</b> · v5.4.0 · Jamkandorna &amp; Dhoraji</sub>
 </div>

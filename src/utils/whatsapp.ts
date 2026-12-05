@@ -58,6 +58,16 @@ const openNativeWithFallback = (nativeUrl: string, webUrl: string) => {
   fallbackTimer = window.setTimeout(openWebFallback, 1800);
 };
 
+export const buildWhatsAppWebUrl = (phoneWithCode: string, message: string) =>
+  `https://wa.me/${phoneWithCode}?text=${encodeURIComponent(message)}`;
+
+export const openWhatsAppWeb = (phoneWithCode: string, message: string) => {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.open(buildWhatsAppWebUrl(phoneWithCode, message), "_blank", "noopener,noreferrer");
+};
+
 export const openWhatsAppLink = (phoneWithCode: string, message: string) => {
   const { native, web } = buildWhatsAppUrls(phoneWithCode, message);
 

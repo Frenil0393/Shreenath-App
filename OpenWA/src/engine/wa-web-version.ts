@@ -4,7 +4,12 @@
  * module and breaking engine lazy-loading.
  */
 
-export type WebVersionPin = { webVersion: string; webVersionCache: { type: 'remote'; remotePath: string } };
+import * as fs from 'fs';
+import * as path from 'path';
+
+export type WebVersionPin =
+  | { webVersion: string; webVersionCache: { type: 'remote'; remotePath: string } }
+  | { webVersionCache: { type: 'none' } };
 
 // The wppconnect-team/wa-version registry tracks the current known-good WhatsApp Web build. Its
 // `currentVersion` is what we pin to when the operator hasn't chosen one — far more reliable than
@@ -125,15 +130,47 @@ export async function resolveCurrentWebVersion(fetcher: typeof fetch = fetch): P
  * The auto-resolve replaces whatsapp-web.js's unreliable default that caused #488 (scan → stuck →
  * disconnect loop) on Docker setups where no version was pinned.
  */
+function resolveOfflineFallbackWebVersion(): string | null {
+  const configuredFallback = process.env.WWEBJS_FALLBACK_WEB_VERSION?.trim();
+  if (!configuredFallback) return null;
+
+  const candidateDirs = [
+    process.env.OPENWA_DATA_DIR ? path.join(process.env.OPENWA_DATA_DIR, 'wa-version-cache') : '',
+    path.resolve(process.cwd(), 'wa-version-cache'),
+  ].filter(Boolean);
+
+  let newestVersion: string | null = null;
+  let newestMtimeMs = -1;
+  for (const dir of candidateDirs) {
+    try {
+      for (const entry of fs.readdirSync(dir)) {
+        if (!entry.endsWith('.html')) continue;
+        const stat = fs.statSync(path.join(dir, entry));
+        if (!stat.isFile() || stat.size < 10_000) continue;
+        if (stat.mtimeMs > newestMtimeMs) {
+          newestMtimeMs = stat.mtimeMs;
+          newestVersion = entry.slice(0, -'.html'.length);
+        }
+      }
+    } catch {
+      // Cache directory might not exist yet on first offline boot.
+    }
+  }
+  return newestVersion || configuredFallback;
+}
+
 export async function resolveWebVersionPin(fetcher: typeof fetch = fetch): Promise<WebVersionPin | undefined> {
   const raw = process.env.WWEBJS_WEB_VERSION?.trim();
   const lc = raw?.toLowerCase();
-  if (raw && lc !== 'off' && lc !== 'latest' && lc !== 'auto') {
+  if (raw && lc !== 'off' && lc !== 'none' && lc !== 'latest' && lc !== 'auto') {
     return buildRemotePin(raw); // operator-pinned exact version
   }
-  if (lc === 'off') return undefined; // explicit escape hatch → native auto-select
+  if (lc === 'none') return { webVersionCache: { type: 'none' } }; // live SW-native load, no HTML interception
+  if (lc === 'off') return undefined; // explicit escape hatch → wwjs default local web cache
   const current = await resolveCurrentWebVersion(fetcher);
-  return current ? buildRemotePin(current) : undefined;
+  if (current) return buildRemotePin(current);
+  const fallback = resolveOfflineFallbackWebVersion();
+  return fallback ? buildRemotePin(fallback) : undefined;
 }
 
 /**
@@ -144,7 +181,9 @@ export async function resolveWebVersionPin(fetcher: typeof fetch = fetch): Promi
 export function getEffectiveWebVersionInfo(): { version: string | null; source: 'pinned' | 'auto' | 'native' } {
   const raw = process.env.WWEBJS_WEB_VERSION?.trim();
   const lc = raw?.toLowerCase();
-  if (raw && lc !== 'off' && lc !== 'latest' && lc !== 'auto') return { version: raw, source: 'pinned' };
-  if (lc === 'off') return { version: null, source: 'native' };
+  if (raw && lc !== 'off' && lc !== 'none' && lc !== 'latest' && lc !== 'auto') {
+    return { version: raw, source: 'pinned' };
+  }
+  if (lc === 'off' || lc === 'none') return { version: null, source: 'native' };
   return { version: cachedCurrentVersion ?? null, source: 'auto' };
 }

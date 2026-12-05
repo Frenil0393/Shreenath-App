@@ -119,4 +119,38 @@ describe('resolveCurrentWebVersion', () => {
     const fetcher = jest.fn(() => Promise.resolve(json({ currentBeta: null, currentVersion: '2.3000.SOLO-alpha' })));
     await expect(resolveCurrentWebVersion(fetcher as never)).resolves.toBe('2.3000.SOLO-alpha');
   });
+
+  it('uses WWEBJS_FALLBACK_WEB_VERSION when auto-resolve fails offline', async () => {
+    const { resolveWebVersionPin } = require('./wa-web-version');
+    const prevVersion = process.env.WWEBJS_WEB_VERSION;
+    const prevFallback = process.env.WWEBJS_FALLBACK_WEB_VERSION;
+    process.env.WWEBJS_WEB_VERSION = 'auto';
+    process.env.WWEBJS_FALLBACK_WEB_VERSION = '2.3000.1056533762-alpha';
+    try {
+      const failingFetcher = jest.fn(() => Promise.reject(new Error('offline')));
+      const pin = await resolveWebVersionPin(failingFetcher as never);
+      expect(pin?.webVersion).toBe('2.3000.1056533762-alpha');
+    } finally {
+      if (prevVersion === undefined) delete process.env.WWEBJS_WEB_VERSION;
+      else process.env.WWEBJS_WEB_VERSION = prevVersion;
+      if (prevFallback === undefined) delete process.env.WWEBJS_FALLBACK_WEB_VERSION;
+      else process.env.WWEBJS_FALLBACK_WEB_VERSION = prevFallback;
+    }
+  });
+
+  it('disables web-version HTML interception when WWEBJS_WEB_VERSION=none', async () => {
+    const { resolveWebVersionPin, getEffectiveWebVersionInfo } = require('./wa-web-version');
+    const prevVersion = process.env.WWEBJS_WEB_VERSION;
+    process.env.WWEBJS_WEB_VERSION = 'none';
+    try {
+      const fetcher = jest.fn();
+      const pin = await resolveWebVersionPin(fetcher as never);
+      expect(pin).toEqual({ webVersionCache: { type: 'none' } });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(getEffectiveWebVersionInfo()).toEqual({ version: null, source: 'native' });
+    } finally {
+      if (prevVersion === undefined) delete process.env.WWEBJS_WEB_VERSION;
+      else process.env.WWEBJS_WEB_VERSION = prevVersion;
+    }
+  });
 });

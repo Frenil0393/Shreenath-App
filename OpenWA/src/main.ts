@@ -3,7 +3,7 @@
 // webhook Worker's @Processor connection) see the configured values rather than pre-dotenv defaults.
 import './config/load-env';
 import { NestFactory } from '@nestjs/core';
-import { ShutdownSignal } from '@nestjs/common';
+import { ShutdownSignal, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
@@ -31,6 +31,8 @@ import { Request, Response, NextFunction, json, urlencoded } from 'express';
 import { randomBytes } from 'crypto';
 import { readFileSync } from 'fs';
 import { extname, join } from 'path';
+
+let activeBootstrapApp: INestApplication | null = null;
 
 async function bootstrap() {
   // Apply the operator-configured log verbosity (LOG_LEVEL) before anything logs. Unset/invalid → INFO.
@@ -84,6 +86,7 @@ async function bootstrap() {
 
   // Disable Nest's default body parser so we can set an explicit size cap below.
   const app = await NestFactory.create(AppModule, { bodyParser: false });
+  activeBootstrapApp = app;
 
   // Cap request body size (DoS hardening). Media sends carry base64 in the JSON body,
   // so the default is generous; tune with BODY_SIZE_LIMIT.
@@ -338,7 +341,12 @@ async function bootstrap() {
   }
 }
 
-bootstrap().catch((err: unknown) => {
+bootstrap().catch(async (err: unknown) => {
   createLogger('Bootstrap').error('Fatal error during bootstrap', err instanceof Error ? err.stack : String(err));
-  process.exitCode = 1;
+  try {
+    await activeBootstrapApp?.close();
+  } catch {
+    // Ignore close errors during fatal startup exit
+  }
+  process.exit(1);
 });

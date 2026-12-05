@@ -1,7 +1,9 @@
+import * as path from 'path';
 import { computeFeatureFlags } from './feature-flags';
 
 export default () => ({
   port: parseInt(process.env.PORT || '2785', 10),
+  dataDir: process.env.OPENWA_DATA_DIR ? path.join(process.env.OPENWA_DATA_DIR, 'data') : './data',
 
   // HTTP server timeouts (Node http.Server). Pinned explicitly so they are operator-tunable and
   // observable at boot rather than left at Node's implicit defaults. requestTimeout defaults to

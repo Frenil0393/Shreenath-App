@@ -397,7 +397,7 @@ export function LiquidGlassTabBar({
 }
 
 // ============================================================================
-// 3. CREATE PLUS BUTTON (iOS WHITE FAB WITH BLUE PLUS SVG)
+// 3. CREATE PLUS BUTTON (MOBILE WHITE FAB WITH BLUE PLUS SVG)
 // ============================================================================
 
 export interface LiquidGlassFabProps {
@@ -444,7 +444,7 @@ export function LiquidGlassFab({
       whileHover={reduced ? undefined : { scale: 1.05 }}
       transition={{ type: "spring", stiffness: 480, damping: 25, mass: 0.55 }}
     >
-      {/* Icon with iOS blue color */}
+      {/* Icon with primary blue color */}
       {Icon && (
         <span className="liquid-glass-fab-icon">
           <Icon size={24} strokeWidth={2.6} color="#007aff" />

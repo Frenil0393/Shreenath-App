@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 7. Quick Bar Capsule (4x1 — @android:id/background + finite 31dp radius fixes open/close morph) -->
+    <LinearLayout
+        android:id="@android:id/background"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/widget_bar_height"
+        android:layout_gravity="center"
+        android:background="@drawable/widget_pill_light"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="7dp"
+        android:paddingTop="7dp"
+        android:paddingEnd="7dp"
+        android:paddingBottom="7dp">
+
+        <LinearLayout
+            android:id="@+id/bar_search_btn"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_capsule_light"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp">
+
+            <ImageView
+                android:id="@+id/bar_search_icon"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:contentDescription="Search"
+                android:src="@drawable/ic_widget_search" />
+
+            <TextView
+                android:id="@+id/bar_search_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="9dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="Search vehicle, client…"
+                android:textColor="@color/widget_muted"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/bar_add_btn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="7dp"
+            android:background="@drawable/widget_btn_blue_solid_light">
+
+            <ImageView
+                android:id="@+id/bar_add_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="Add Record"
+                android:src="@drawable/ic_widget_plus_white" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/bar_message_btn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="7dp"
+            android:background="@drawable/widget_btn_blue_soft_light">
+
+            <ImageView
+                android:id="@+id/bar_message_icon"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:layout_gravity="center"
+                android:contentDescription="Messages"
+                android:src="@drawable/ic_widget_sms" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

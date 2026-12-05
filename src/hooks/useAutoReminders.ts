@@ -5,7 +5,7 @@ import { dispatchReminder } from '../services/reminderQueue';
 import { dispatchCandidates } from '../utils/reminderDispatch';
 import { createReminderScheduler } from '../utils/reminderScheduler';
 import { getOpenWAConnection } from '../services/openwaConnection';
-import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig } from '../utils/openwaConfig';
+import { resolveDesktopOpenWAApiKey, resolveDesktopOpenWAServerUrl } from '../utils/openwaConfig';
 
 export const useAutoReminders = (
   enabled: boolean,
@@ -29,9 +29,10 @@ export const useAutoReminders = (
       if (!candidates.length) return;
       const config = current.current.settings;
       if (!config.mockWhatsAppAutomate) {
+        const resolvedUrl = resolveDesktopOpenWAServerUrl(config.whatsappAutomateUrl);
         const connection = await getOpenWAConnection({
-          url: config.whatsappAutomateUrl || DEFAULT_OPENWA_SERVER_URL,
-          apiKey: config.whatsappAutomateApiKey || getElectronOpenWAConfig().apiKey,
+          url: resolvedUrl,
+          apiKey: resolveDesktopOpenWAApiKey(config.whatsappAutomateApiKey, resolvedUrl),
           sessionId: config.whatsappAutomateSessionId || 'default',
         });
         // Wait for linking/reconnection without turning every queued record into an error.

@@ -167,7 +167,11 @@ async function start() {
       PORT: '2785',
       SERVE_DASHBOARD: 'false',
       SHUTDOWN_DELAY_MS: '0',
-      WWEBJS_WEB_VERSION: '2.3000.1054710185-alpha',
+      WWEBJS_WEB_VERSION: process.env.WWEBJS_WEB_VERSION || 'none',
+      WWEBJS_FALLBACK_WEB_VERSION:
+        process.env.WWEBJS_FALLBACK_WEB_VERSION || '2.3000.1056554060-alpha',
+      PUPPETEER_ARGS:
+        process.env.PUPPETEER_ARGS || '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage',
     });
   } else console.log('Port 2785 is occupied; checking whether its API responds.');
   if (await available(2886)) {

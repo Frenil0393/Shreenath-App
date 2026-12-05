@@ -5,7 +5,7 @@ import { mobileLiveTourSteps } from './data/mobileTour';
 import { MobileHeader, MobileCategoryBar } from './components/mobile/MobileNavigation';
 import MobileOverview from './components/mobile/MobileOverview';
 import { supportsOpenWA } from './utils/platformCapabilities';
-import { dismissHandledReminders, handledReminderKeys, reminderKey } from './utils/reminderState';
+import { dismissHandledReminders, dismissReminderKeys, handledReminderKeys, reminderKey } from './utils/reminderState';
 import { desktopLiveTourSteps } from './data/desktopTour';
 import CategoryTransition from './components/desktop/CategoryTransition';
 import { mobilePageMotion, pageMotion } from './utils/motion';
@@ -45,6 +45,7 @@ import { useYearDataSync, type SyncStatus } from './hooks/useYearDataSync';
 import { usePendingInsuranceSync } from './hooks/usePendingInsuranceSync';
 import { estimateYearDataCloudBytes } from './services/yearDataRemote';
 import { getCloudStorageMode, onCloudStorageModeChange, type CloudStorageMode } from './services/firestoreShards';
+import { hasSharedAuthCredentials } from './services/firebaseAuth';
 import { getIntakeFolderPath, INTAKE_FOLDER_CHANGED_EVENT, startFolderAutoWatch } from './services/pdfFolderWatcher';
 import { startDesktopAutoBackup } from './services/desktopAutoBackup';
 import { buildFullAppBackup } from './utils/backupPayload';
@@ -52,11 +53,12 @@ import { processScannedPolicies } from './utils/renewalMatcher';
 
 import { useSentRemindersSync } from './hooks/useSentRemindersSync';
 import { useAutoReminders } from './hooks/useAutoReminders';
+import { useWidgetSync, type WidgetActionsPayload } from './hooks/useWidgetSync';
 import { useTheme } from './hooks/useTheme';
 import { useSharedAuth } from './hooks/useSharedAuth';
 import { RecordType, AppMode, Settings as SettingsType, DEFAULT_TEMPLATES, DesktopView, BranchId, PendingInsuranceRecord, ClientRecord, getBranchSignature } from './types';
 import { collectExpiringNotifications } from './utils/notifications';
-import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig } from './utils/openwaConfig';
+import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig, resolveDesktopOpenWAServerUrl } from './utils/openwaConfig';
 
 // Web-compatible haptics stub
 const Haptics = {
@@ -367,12 +369,14 @@ const App: React.FC = () => {
 
   const [settings, setSettings] = useLocalStorage<SettingsType>('settings', {
     theme: 'system',
+    widgetTheme: 'light',
     showTutorial: true,
     language: 'gu',
     messageTemplates: DEFAULT_TEMPLATES,
     activeYear: '',
     insuranceCompanies: [...DEFAULT_INSURANCE_COMPANIES],
     autoReminderEnabled: true,
+    openwaSafeDelay: true,
     whatsappAutomateUrl: DEFAULT_OPENWA_SERVER_URL,
     whatsappAutomateApiKey: '',
     whatsappAutomateSessionId: 'default',
@@ -410,9 +414,10 @@ const App: React.FC = () => {
     }
 
     setSettings((prev) => {
+      const targetUrl = resolveDesktopOpenWAServerUrl(prev.whatsappAutomateUrl);
       if (
         prev.whatsappAutomateApiKey === desktopConfig.apiKey &&
-        prev.whatsappAutomateUrl === (desktopConfig.serverUrl || DEFAULT_OPENWA_SERVER_URL) &&
+        prev.whatsappAutomateUrl === targetUrl &&
         prev.whatsappAutomateSessionId === (desktopConfig.sessionId || 'default')
       ) {
         return prev;
@@ -420,7 +425,7 @@ const App: React.FC = () => {
 
       return {
         ...prev,
-        whatsappAutomateUrl: desktopConfig.serverUrl || DEFAULT_OPENWA_SERVER_URL,
+        whatsappAutomateUrl: targetUrl,
         whatsappAutomateApiKey: desktopConfig.apiKey,
         whatsappAutomateSessionId: desktopConfig.sessionId || 'default',
       };
@@ -466,6 +471,7 @@ const App: React.FC = () => {
     () => ({
       ...settings,
       messageTemplates: {
+        ...DEFAULT_TEMPLATES,
         ...settings.messageTemplates,
         signature: activeSignature,
       },
@@ -522,6 +528,7 @@ const App: React.FC = () => {
     addPendingRecords,
     removePendingRecord,
     removePendingRecords,
+    refreshFromRemote: refreshPendingFromRemote,
   } = usePendingInsuranceSync(activeBranch);
 
   // Process freshly scanned policy records: auto-approves renewals or pre-fills phone numbers
@@ -839,41 +846,65 @@ const App: React.FC = () => {
     return { recordsCount, approxBytes };
   }, [yearDataList]);
 
-  // Attempt automatic shared-account sign-in once when remote sync is available.
+  const [initialCloudWaitTimedOut, setInitialCloudWaitTimedOut] = useState(false);
+
+  // Attempt automatic shared-account sign-in once when auth finishes loading and shared credentials are bundled.
   const autoSignInTriedRef = useRef(false);
   useEffect(() => {
-    if (autoSignInTriedRef.current) return;
     if (!isCloudSyncEnabled || !isSharedAuthConfigured) return;
 
-    autoSignInTriedRef.current = true;
+    const handleOnlineRetry = () => {
+      if (sharedAuthStatus === 'signed-out' || sharedAuthStatus === 'error') {
+        autoSignInTriedRef.current = false;
+      }
+    };
+    window.addEventListener('online', handleOnlineRetry);
 
+    if (autoSignInTriedRef.current || sharedAuthStatus === 'loading' || sharedAuthStatus === 'signed-in') {
+      return () => window.removeEventListener('online', handleOnlineRetry);
+    }
+
+    if (!hasSharedAuthCredentials()) {
+      return () => window.removeEventListener('online', handleOnlineRetry);
+    }
+
+    autoSignInTriedRef.current = true;
     (async () => {
       try {
-        // If not already signed in, try to sign in using the configured shared credentials
-        if (sharedAuthStatus !== 'signed-in') {
-          await signInSharedUser();
-        }
-        // Trigger an initial sync after sign-in (or if already signed-in)
-        const syncTasks: Promise<void>[] = [];
-        if (isYearDataRemoteEnabled) {
-          syncTasks.push(triggerSync());
-        }
-        if (syncTasks.length) {
-          await Promise.all(syncTasks);
-        }
+        await signInSharedUser();
       } catch (err) {
-        // Non-fatal: preserve app UX but log for diagnostics
-        console.warn('Automatic shared-account sign-in or initial sync failed', err);
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          autoSignInTriedRef.current = false;
+        }
+        console.warn('Automatic shared-account sign-in failed', err);
       }
     })();
+
+    return () => window.removeEventListener('online', handleOnlineRetry);
   }, [
     isCloudSyncEnabled,
     isSharedAuthConfigured,
-    isYearDataRemoteEnabled,
     sharedAuthStatus,
     signInSharedUser,
-    triggerSync,
   ]);
+
+  const isWaitingForInitialCloud =
+    isCloudSyncEnabled &&
+    isSharedAuthConfigured &&
+    yearDataList.length === 0 &&
+    !isYearDataInitialSyncComplete &&
+    !initialCloudWaitTimedOut &&
+    sharedAuthStatus !== 'signed-out' &&
+    sharedAuthStatus !== 'error' &&
+    yearDataSyncStatus !== 'offline' &&
+    yearDataSyncStatus !== 'error' &&
+    (typeof navigator === 'undefined' || navigator.onLine);
+
+  useEffect(() => {
+    if (!isWaitingForInitialCloud) return;
+    const timer = window.setTimeout(() => setInitialCloudWaitTimedOut(true), 10000);
+    return () => clearTimeout(timer);
+  }, [isWaitingForInitialCloud]);
   useEffect(() => {
     if (yearDataSyncError) {
       console.error('Year data sync error', yearDataSyncError);
@@ -916,7 +947,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (yearDataList.length === 0) {
       if (settings.activeYear) {
-        setSettings({ ...settings, activeYear: '' });
+        setSettings((prev) => (prev.activeYear ? { ...prev, activeYear: '' } : prev));
       }
       return;
     }
@@ -926,10 +957,10 @@ const App: React.FC = () => {
     if (!hasActiveYear) {
       const fallbackYear = yearDataList[0]?.year ?? '';
       if (fallbackYear && fallbackYear !== settings.activeYear) {
-        setSettings({ ...settings, activeYear: fallbackYear });
+        setSettings((prev) => (prev.activeYear === fallbackYear ? prev : { ...prev, activeYear: fallbackYear }));
       }
     }
-  }, [yearDataList, settings.activeYear]);
+  }, [yearDataList, settings.activeYear, setSettings]);
 
   // Theme hook
   const { setTheme } = useTheme();
@@ -1231,7 +1262,7 @@ const App: React.FC = () => {
   }, [lastMainTab]);
 
   const handleExitConfirm = useCallback(() => {
-    // Close the confirmation dialog immediately for web/iOS UX
+    // Close the confirmation dialog immediately for crisp mobile UX
     setShowExitConfirm(false);
     try {
       closeTopIosDialog?.();
@@ -1313,6 +1344,185 @@ const App: React.FC = () => {
       setDesktopView('record');
     }
   };
+
+  const handleWidgetRoute = useCallback(
+    (route: string) => {
+      if (!route) return;
+      const cleaned = route.trim().toLowerCase();
+      setShowTutorial(false);
+      setShowExitConfirm(false);
+      setIsLiveTourOpen(false);
+      setIsNotificationDetailOpen(false);
+      try {
+        closeTopIosDialog?.();
+      } catch {
+        /* ignore */
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('mobile-dismiss-overlay', { cancelable: true }));
+      }
+
+      if (cleaned === 'notifications') {
+        setLastMainTab((prev) => (activeTab === 'settings' || activeTab === 'notifications' ? prev : (activeTab as RecordType)));
+        setActiveTab('notifications');
+        return;
+      }
+
+      if (cleaned === 'dashboard') {
+        setActiveTab(lastMainTab);
+        setDesktopView('dashboard');
+        return;
+      }
+
+      if (cleaned === 'pending_policy' || cleaned === 'pending-policy') {
+        setActiveTab(lastMainTab);
+        setDesktopView('pending');
+        return;
+      }
+
+      if (cleaned === 'search') {
+        setDesktopView('record');
+        setAppMode('record');
+        setActiveTab(lastRecordTab);
+        setLastMainTab(lastRecordTab);
+        pendingSearchFocus.current = true;
+        window.requestAnimationFrame(() => {
+          if (clientRecordPageRef.current?.focusSearch()) {
+            pendingSearchFocus.current = false;
+          } else {
+            window.setTimeout(() => {
+              if (clientRecordPageRef.current?.focusSearch()) {
+                pendingSearchFocus.current = false;
+              }
+            }, 160);
+          }
+        });
+        return;
+      }
+
+      if (cleaned === 'add') {
+        setDesktopView('record');
+        setAppMode('record');
+        setActiveTab(lastRecordTab);
+        setLastMainTab(lastRecordTab);
+        setOpenNewRecordTrigger((prev) => Math.max(Date.now(), prev + 1));
+        return;
+      }
+
+      const [scope, rawCategory] = cleaned.split(':');
+      const validCategories: RecordType[] = ['insurance', 'puc', 'fitness', 'registration', 'pending'];
+      const category = validCategories.includes(rawCategory as RecordType) ? (rawCategory as RecordType) : null;
+
+      if (scope === 'add') {
+        const targetTab = category ?? lastRecordTab;
+        setDesktopView('record');
+        setAppMode('record');
+        setLastRecordTab(targetTab);
+        setLastMainTab(targetTab);
+        setActiveTab(targetTab);
+        setOpenNewRecordTrigger((prev) => Math.max(Date.now(), prev + 1));
+        return;
+      }
+
+      if (scope === 'instant') {
+        const targetTab = category ?? lastInstantTab;
+        setDesktopView('instant');
+        setAppMode('instant');
+        setLastInstantTab(targetTab);
+        setLastMainTab(targetTab);
+        setActiveTab(targetTab);
+        return;
+      }
+
+      if (scope === 'record') {
+        const targetTab = category ?? lastRecordTab;
+        setDesktopView('record');
+        setAppMode('record');
+        setLastRecordTab(targetTab);
+        setLastMainTab(targetTab);
+        setActiveTab(targetTab);
+      }
+    },
+    [activeTab, lastInstantTab, lastMainTab, lastRecordTab],
+  );
+
+  const handleWidgetActions = useCallback(
+    (payload: WidgetActionsPayload) => {
+      const settledReminderKeys = new Set<string>();
+      for (const item of payload.settledReminders ?? []) {
+        if (item.key?.trim()) {
+          settledReminderKeys.add(item.key.trim());
+        }
+        if (item.vehicleNumber && item.recordType && item.expiryDate) {
+          settledReminderKeys.add(reminderKey(item.vehicleNumber, item.recordType, item.expiryDate));
+        }
+      }
+
+      const settledFeeIds = new Set<string>();
+      const settledFeeVehicles = new Set<string>();
+      for (const fee of payload.settledFees ?? []) {
+        if (fee.id?.trim()) settledFeeIds.add(fee.id.trim());
+        if (fee.vehicleNumber?.trim()) settledFeeVehicles.add(fee.vehicleNumber.replace(/\s+/g, '').toUpperCase());
+      }
+
+      if (settledReminderKeys.size === 0 && settledFeeIds.size === 0 && settledFeeVehicles.size === 0) {
+        return;
+      }
+
+      setYearDataList((current) => {
+        let next = settledReminderKeys.size > 0 ? dismissReminderKeys(current, settledReminderKeys) : current;
+        if (settledFeeIds.size > 0 || settledFeeVehicles.size > 0) {
+          let changed = false;
+          const mapped = next.map((year) => {
+            let yearChanged = false;
+            const records = year.records
+              .map((record) => {
+                if (!record.pending) return record;
+                const recVehicle = (record.vehicleNumber || '').replace(/\s+/g, '').toUpperCase();
+                const matchesId = Boolean(record.id && settledFeeIds.has(record.id));
+                const matchesFallback = !record.id && Boolean(recVehicle && settledFeeVehicles.has(recVehicle));
+                if (!matchesId && !matchesFallback) return record;
+
+                yearChanged = changed = true;
+                const updated: ClientRecord = {
+                  ...record,
+                  pending: undefined,
+                  updatedAt: Date.now(),
+                };
+                const stillHasSection = Boolean(
+                  updated.insurance || updated.puc || updated.fitness || updated.registration,
+                );
+                return stillHasSection ? updated : null;
+              })
+              .filter((rec): rec is ClientRecord => Boolean(rec));
+            return yearChanged ? { ...year, records } : year;
+          });
+          if (changed) next = mapped;
+        }
+        return next;
+      });
+    },
+    [setYearDataList],
+  );
+
+  const handleConsumeNewRecordTrigger = useCallback(() => {
+    setOpenNewRecordTrigger(0);
+  }, []);
+
+  useWidgetSync({
+    yearDataList,
+    expiringNotifications,
+    pendingRecords,
+    activeBranch,
+    activeYear: settings.activeYear ?? '',
+    templates: effectiveSettings.messageTemplates,
+    signature: activeSignature,
+    theme: settings.theme,
+    widgetTheme: settings.widgetTheme ?? 'light',
+    notificationDay,
+    onWidgetRoute: handleWidgetRoute,
+    onWidgetActions: handleWidgetActions,
+  });
 
   const handleStartLiveTour = useCallback(() => {
     tourOrigin.current = {
@@ -1502,6 +1712,11 @@ const App: React.FC = () => {
         if (modifier && ['n', 'f', 'k', 'b'].includes(key)) event.preventDefault();
         return;
       }
+      if (!modifier && !event.altKey && key === 'escape' && (isSettingsOpen || isNotificationsOpen)) {
+        event.preventDefault();
+        setActiveTab(lastMainTab);
+        return;
+      }
       if (event.altKey && !modifier && /^[1-5]$/.test(navigationKey) && !isTextFieldTarget) {
         event.preventDefault();
         if (event.shiftKey) {
@@ -1522,12 +1737,12 @@ const App: React.FC = () => {
         return;
       }
       if (!modifier) return;
-      if (key === ',' && !event.altKey) {
+      if ((key === ',' || event.code === 'Comma') && !event.altKey) {
         event.preventDefault();
         void handleSettingsClick();
         return;
       }
-      if (key === 'b' && !event.altKey && !isTextFieldTarget && showDesktopSidebar) {
+      if (key === 'b' && !event.altKey && !isTextFieldTarget && showDesktopSidebar && !isSettingsOpen && !isNotificationsOpen) {
         event.preventDefault();
         setDesktopSidebarWidth((width) => (width === 64 ? 208 : 64));
         return;
@@ -1535,29 +1750,12 @@ const App: React.FC = () => {
 
       if (key === 'n' && !event.altKey) {
         event.preventDefault();
-        if (desktopView !== 'record') {
-          openRecords();
-          setOpenNewRecordTrigger((prev) => prev + 1);
-          return;
-        }
-        if (overlaysActive) {
-          return;
-        }
-        if (appMode !== 'record') {
-          void handleModeChange('record');
-          setOpenNewRecordTrigger((prev) => prev + 1);
-          return;
-        }
-        if (isSettingsOpen || isNotificationsOpen) {
-          setActiveTab(lastRecordTab);
-          setOpenNewRecordTrigger((prev) => prev + 1);
-          return;
-        }
-        if (clientRecordPageRef.current) {
+        if (desktopView === 'record' && appMode === 'record' && !isSettingsOpen && !isNotificationsOpen && clientRecordPageRef.current) {
           clientRecordPageRef.current.openNewRecord();
           return;
         }
-        setOpenNewRecordTrigger((prev) => prev + 1);
+        openRecords();
+        setOpenNewRecordTrigger((prev) => Math.max(Date.now(), prev + 1));
         return;
       }
 
@@ -1574,7 +1772,15 @@ const App: React.FC = () => {
         event.preventDefault();
         pendingSearchFocus.current = true;
         openRecords();
-        if (clientRecordPageRef.current?.focusSearch()) pendingSearchFocus.current = false;
+        if (clientRecordPageRef.current?.focusSearch()) {
+          pendingSearchFocus.current = false;
+        } else {
+          window.requestAnimationFrame(() => {
+            if (pendingSearchFocus.current && clientRecordPageRef.current?.focusSearch()) {
+              pendingSearchFocus.current = false;
+            }
+          });
+        }
         return;
       }
     };
@@ -1659,6 +1865,7 @@ const App: React.FC = () => {
     if (isSentRemindersRemoteEnabled) {
       tasks.push(refreshSentRemindersFromRemote());
     }
+    tasks.push(refreshPendingFromRemote());
     if (!tasks.length) {
       throw new Error('No sync targets are available.');
     }
@@ -1667,20 +1874,35 @@ const App: React.FC = () => {
     isCloudSyncEnabled,
     isSentRemindersRemoteEnabled,
     isYearDataRemoteEnabled,
+    refreshPendingFromRemote,
     refreshSentRemindersFromRemote,
     refreshSharedUser,
     refreshYearDataFromRemote,
   ]);
 
+  const showStartupLoader = isBooting || isWaitingForInitialCloud;
+  const startupLoaderMessage = isWaitingForInitialCloud ? 'Syncing cloud records…' : 'Opening workspace…';
+
   return (
     <>
-      <AppLoader isVisible={isDesktopLayout && isBooting} message="Opening workspace…" />
-      {!isDesktopLayout && <><MobileLoader visible={isBooting} /><MobileKeyboard onFocusChange={setIsTextInputFocused} />{!isBooting && <MobileNotifications years={yearDataList} sent={sentReminders} onOpen={handleNotificationClick} />}</>}
+      <AppLoader isVisible={isDesktopLayout && showStartupLoader} message={startupLoaderMessage} />
+      {!isDesktopLayout && (
+        <>
+          <MobileLoader
+            visible={showStartupLoader}
+            message={isWaitingForInitialCloud ? 'Syncing records…' : 'Loading'}
+          />
+          <MobileKeyboard onFocusChange={setIsTextInputFocused} />
+          {!showStartupLoader && (
+            <MobileNotifications years={yearDataList} sent={sentReminders} onOpen={handleNotificationClick} />
+          )}
+        </>
+      )}
       <motion.div
         className={`desktop-app relative flex h-full min-h-0 flex-col bg-ios-gray-50 text-[15px] font-sf dark:bg-[#08080b] ${
-          isBooting ? 'pointer-events-none' : ''
+          showStartupLoader ? 'pointer-events-none' : ''
         }`}
-        aria-hidden={isBooting}
+        aria-hidden={showStartupLoader}
         data-keyboard={keyboardActive}
         data-mobile-page={
           !isDesktopLayout
@@ -1779,6 +2001,7 @@ const App: React.FC = () => {
                                 initialTab={baseTab}
                                 templates={effectiveSettings.messageTemplates}
                                 signature={activeSignature}
+                                settings={effectiveSettings}
                                 isBottomNavHidden={bottomNavTemporarilyDisabled}
                                 keyboardHeight={effectiveKeyboardHeight}
                                 onTextInputFocusChange={handleTextInputFocusChange}
@@ -1807,6 +2030,7 @@ const App: React.FC = () => {
                                 onTextInputFocusChange={handleTextInputFocusChange}
                                 onActiveTabChange={handleRecordModeTabChange}
                                 openNewRecordTrigger={openNewRecordTrigger}
+                                onConsumeNewRecordTrigger={handleConsumeNewRecordTrigger}
                                 settings={effectiveSettings}
                                 onSetSentReminders={setSentReminders}
                               />

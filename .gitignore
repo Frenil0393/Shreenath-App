@@ -4,6 +4,7 @@ OpenWA/node_modules/
 OpenWA/dashboard/node_modules/
 
 # Production builds, caches & installers
+.vite/
 dist/
 release/
 Installers/
@@ -16,6 +17,8 @@ OpenWA/sdk/java/target/
 OpenWA/.env
 build/OpenWA.zip
 build/OpenWA-win7.zip
+build/OpenWA-win64/
+build/OpenWA-win7/
 build/cache/
 _IGNORE_SHREENATH_AUTO_PROD/
 

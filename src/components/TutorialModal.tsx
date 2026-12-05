@@ -104,7 +104,7 @@ function Guide({ onClose, onStartTour }: Omit<Props, 'isOpen'>) {
               {shortcuts ? (
                 <>
                   <p className="guide-note">
-                    Windows પર Ctrl અને Mac પર ⌘ વાપરો. બ્રાઉઝર અમુક શોર્ટકટ પોતાના માટે રાખી શકે છે. ફોર્મ ખુલ્લું હોય
+                    Windows પર Ctrl કી સાથે શોર્ટકટ વાપરો. બ્રાઉઝર અમુક શોર્ટકટ પોતાના માટે રાખી શકે છે. ફોર્મ ખુલ્લું હોય
                     ત્યારે પાછળનું પેજ બદલાતું નથી.
                   </p>
                   <dl className="guide-shortcuts">

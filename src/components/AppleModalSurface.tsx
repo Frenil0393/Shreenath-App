@@ -17,7 +17,7 @@ interface AppleModalSurfaceProps {
 }
 
 /**
- * Shared cross-platform modal surface with consistent iOS scrim blur (0 -> 6px),
+ * Shared cross-platform modal surface with subtle scrim blur (2.5px),
  * interruptible spring curves, and mobile 1:1 vertical drag-to-dismiss.
  */
 export default function AppleModalSurface({
@@ -35,9 +35,6 @@ export default function AppleModalSurface({
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const dragControls = useDragControls();
-
-  useModalScrollLock(true);
-  useDialogFocus(true, panelRef);
 
   useEffect(() => {
     if (!dismissible) return;
@@ -82,7 +79,11 @@ export default function AppleModalSurface({
     exitScale: 0.955,
   });
 
-  const canDragMobile = !isDesktop && dismissible && !reduced && present;
+  const dragAllowedMobile = !isDesktop && dismissible && !reduced;
+  const canDragMobile = dragAllowedMobile && present;
+
+  useModalScrollLock(present);
+  useDialogFocus(present, panelRef);
 
   const onHeaderPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (!canDragMobile) return;
@@ -96,11 +97,12 @@ export default function AppleModalSurface({
       className={`modal-layer fixed inset-0 ${zIndexClass} flex items-center justify-center ${containerClassName}`}
       data-state={present ? 'open' : 'closing'}
       data-mobile-overlay={!isDesktop ? 'true' : undefined}
+      style={{ pointerEvents: present ? 'auto' : 'none' }}
     >
       <motion.div
         className="modal-scrim"
         aria-hidden="true"
-        style={scrimStyle}
+        style={{ ...scrimStyle, pointerEvents: present ? 'auto' : 'none' }}
         onClick={dismissible && present ? onClose : undefined}
       />
 
@@ -119,12 +121,13 @@ export default function AppleModalSurface({
           transformOrigin: 'center center',
           pointerEvents: present ? 'auto' : 'none',
         }}
-        drag={canDragMobile ? 'y' : false}
+        drag={dragAllowedMobile ? 'y' : false}
         dragControls={dragControls}
         dragListener={false}
         dragDirectionLock
-        dragConstraints={{ top: 0, bottom: 520 }}
-        dragElastic={{ top: 0.04, bottom: 0.22 }}
+        dragMomentum={false}
+        dragConstraints={{ top: 0, bottom: 900 }}
+        dragElastic={{ top: 0.04, bottom: 0.18 }}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onClick={(e) => e.stopPropagation()}

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ensureSharedUser } from '../services/firebaseAuth';
+import { ensureSharedUser, hasSharedAuthCredentials } from '../services/firebaseAuth';
 import { subscribeToRemoteYearData, uploadRemoteYearData } from '../services/yearDataRemote';
 import { fetchRemoteYearData } from '../services/yearDataRemote';
 import { YearData } from '../types';
 import { canonicalizeYearData, computeYearDataHash } from '../utils/yearData';
-import { isFirebaseConfigured } from '../lib/firebase';
+import { firebaseAuth, isFirebaseConfigured } from '../lib/firebase';
 
 export type SyncStatus = 'offline' | 'connecting' | 'syncing' | 'online' | 'error';
 
@@ -71,6 +71,14 @@ export const useYearDataSync = (branchId: string = 'jamkandorna'): UseYearDataSy
   const lastPushedHashRef = useRef<string | null>(null);
   const isSyncingRef = useRef<boolean>(false);
   const pendingPushRef = useRef<{ data: YearData[]; hash: string } | null>(null);
+  const [authUid, setAuthUid] = useState<string | null>(() => firebaseAuth?.currentUser?.uid ?? null);
+
+  useEffect(() => {
+    if (!isRemoteEnabled || !firebaseAuth) return;
+    return firebaseAuth.onAuthStateChanged((user) => {
+      setAuthUid(user?.uid ?? null);
+    });
+  }, [isRemoteEnabled]);
 
   // When branchId changes, switch local cache and reset sync markers
   useEffect(() => {
@@ -84,6 +92,7 @@ export const useYearDataSync = (branchId: string = 'jamkandorna'): UseYearDataSy
     lastPushedHashRef.current = null;
     pendingPushRef.current = null;
   }, [branchId, isRemoteEnabled]);
+
   useEffect(() => {
     if (!isRemoteEnabled) {
       return;
@@ -91,66 +100,94 @@ export const useYearDataSync = (branchId: string = 'jamkandorna'): UseYearDataSy
 
     let unsubscribe: (() => void) | null = null;
     let cancelled = false;
+    let retryTimer: number | undefined;
+    let attached = false;
+    let serverVerifyTriggered = false;
+
+    const applyDownloadedPayload = (canonical: YearData[], updatedAt: Date | null) => {
+      const isInitialDownload = !hasReceivedInitialRemoteData.current;
+      hasReceivedInitialRemoteData.current = true;
+      remoteHashRef.current = computeYearDataHash(canonical);
+      lastPushedHashRef.current = remoteHashRef.current;
+      ready.current = true;
+      setInitialSyncComplete(true);
+      setStatus('online');
+      setLastSyncedAt(updatedAt ?? new Date());
+      setError(null);
+
+      // On initial download (e.g. fresh install / new device):
+      // Always prioritize and display downloaded server data first.
+      if (isInitialDownload) {
+        pendingPushRef.current = null;
+        currentData.current = canonical;
+        persistToLocalStorage(branchId, canonical);
+        setYearDataListState(canonical);
+        return;
+      }
+
+      if (pendingPushRef.current) {
+        const p = pendingPushRef.current;
+        void pushLatest.current(p.data, p.hash);
+      } else if (!isSyncingRef.current) {
+        if (computeYearDataHash(currentData.current) !== computeYearDataHash(canonical)) {
+          currentData.current = canonical;
+          persistToLocalStorage(branchId, canonical);
+          setYearDataListState(canonical);
+        }
+      }
+    };
 
     const start = async () => {
+      if (cancelled || attached) return;
       try {
-        setStatus((prev) => (prev === 'offline' ? 'connecting' : prev));
-        await ensureSharedUser();
-        if (cancelled) {
+        if (!firebaseAuth?.currentUser && !hasSharedAuthCredentials()) {
+          setStatus('offline');
+          setInitialSyncComplete(true);
           return;
         }
 
+        setStatus((prev) => (prev === 'offline' || prev === 'error' ? 'connecting' : prev));
+        await ensureSharedUser();
+        if (cancelled || attached) {
+          return;
+        }
+
+        attached = true;
         unsubscribe = subscribeToRemoteYearData(
           (payload) => {
-            // Debug: incoming remote payload
-            // eslint-disable-next-line no-console
-            console.debug('[sync] remote payload received', {
-              yearsCount: payload.data?.length ?? 0,
-              updatedAt: payload.updatedAt,
-            });
+            if (cancelled) return;
             const canonical = canonicalizeYearData(payload.data);
-            const isInitialDownload = !hasReceivedInitialRemoteData.current;
-            hasReceivedInitialRemoteData.current = true;
-            remoteHashRef.current = computeYearDataHash(canonical);
-            lastPushedHashRef.current = remoteHashRef.current;
-            ready.current = true;
-            setInitialSyncComplete(true);
-            setStatus('online');
-            if (payload.updatedAt) {
-              setLastSyncedAt(payload.updatedAt);
-            }
-            setError(null);
-
-            // On initial download (e.g. fresh install / new device):
-            // Always prioritize and display downloaded server data first.
-            // Clear any pending push that may have been triggered before downloading.
-            if (isInitialDownload) {
-              pendingPushRef.current = null;
-              currentData.current = canonical;
-              persistToLocalStorage(branchId, canonical);
-              setYearDataListState(canonical);
+            // Guard fresh installs against an empty local cache snapshot arriving before the server responds
+            if (
+              !hasReceivedInitialRemoteData.current &&
+              payload.fromCache &&
+              canonical.length === 0 &&
+              typeof navigator !== 'undefined' &&
+              navigator.onLine
+            ) {
+              if (!serverVerifyTriggered) {
+                serverVerifyTriggered = true;
+                void fetchRemoteYearData(branchId, { fromServer: true })
+                  .then((serverPayload) => {
+                    if (cancelled || hasReceivedInitialRemoteData.current) return;
+                    const serverCanonical = canonicalizeYearData(serverPayload?.data ?? []);
+                    applyDownloadedPayload(serverCanonical, serverPayload?.updatedAt ?? null);
+                  })
+                  .catch(() => {
+                    /* Leave live onSnapshot listener active to resolve once online */
+                  });
+              }
               return;
             }
-
-            // If we have a pending push from user edits made after initial sync:
-            if (pendingPushRef.current) {
-              const p = pendingPushRef.current;
-              // eslint-disable-next-line no-console
-              console.debug('[sync] remote available - attempting pending push', { hash: p.hash });
-              void pushLatest.current(p.data, p.hash);
-            } else if (!isSyncingRef.current) {
-              if (computeYearDataHash(currentData.current) !== computeYearDataHash(canonical)) {
-                currentData.current = canonical;
-                persistToLocalStorage(branchId, canonical);
-                setYearDataListState(canonical);
-              }
-            }
+            applyDownloadedPayload(canonical, payload.updatedAt);
           },
           (listenerError) => {
-            // eslint-disable-next-line no-console
+            if (cancelled) return;
+            attached = false;
             console.error('Remote sync listener error', listenerError);
             setError(listenerError);
-            setStatus('error');
+            setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+            setInitialSyncComplete(true);
           },
           branchId,
         );
@@ -158,20 +195,41 @@ export const useYearDataSync = (branchId: string = 'jamkandorna'): UseYearDataSy
         if (cancelled) {
           return;
         }
+        attached = false;
         const normalized = authError instanceof Error ? authError : new Error(String(authError));
         setError(normalized);
-        setStatus('error');
-        setInitialSyncComplete(true);
+        setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+        if (!hasSharedAuthCredentials()) {
+          setInitialSyncComplete(true);
+        } else if (retryTimer === undefined) {
+          retryTimer = window.setTimeout(() => {
+            retryTimer = undefined;
+            void start();
+          }, 4000);
+        }
+      }
+    };
+
+    const onOnline = () => {
+      if (!attached) {
+        void start();
       }
     };
 
     void start();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onOnline);
+    }
 
     return () => {
       cancelled = true;
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onOnline);
+      }
       unsubscribe?.();
     };
-  }, [isRemoteEnabled, branchId]);
+  }, [isRemoteEnabled, branchId, authUid]);
 
   const pushRemote = useCallback(
     async (data: YearData[], hash: string) => {
@@ -322,37 +380,38 @@ export const useYearDataSync = (branchId: string = 'jamkandorna'): UseYearDataSy
     triggerSync,
     refreshFromRemote: async () => {
       if (!isRemoteEnabled) return;
+      setStatus('syncing');
       try {
-        setStatus((prev) => (prev === 'offline' ? 'connecting' : prev));
-        // fetch remote snapshot once
-        const payload = await fetchRemoteYearData(branchId);
+        await ensureSharedUser();
+        const payload = await fetchRemoteYearData(branchId, { fromServer: true });
         if (!payload) {
-          // nothing available remotely
+          hasReceivedInitialRemoteData.current = true;
+          ready.current = true;
           setInitialSyncComplete(true);
+          setLastSyncedAt(new Date());
           setStatus('online');
+          setError(null);
           return;
         }
-        // apply remote data to local state
         const canonical = canonicalizeYearData(payload.data ?? []);
         remoteHashRef.current = computeYearDataHash(canonical);
         lastPushedHashRef.current = remoteHashRef.current;
         pendingPushRef.current = null;
+        hasReceivedInitialRemoteData.current = true;
         currentData.current = canonical;
         ready.current = true;
         persistToLocalStorage(branchId, canonical);
         setYearDataListState(canonical);
         setInitialSyncComplete(true);
         setStatus('online');
-        if (payload.updatedAt) setLastSyncedAt(payload.updatedAt);
+        setLastSyncedAt(payload.updatedAt ?? new Date());
         setError(null);
       } catch (err) {
         const normalized = err instanceof Error ? err : new Error(String(err));
         setError(normalized);
-        setStatus('error');
+        setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+        throw normalized;
       }
     },
   };
 };
-
-
-1008154

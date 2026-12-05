@@ -93,7 +93,7 @@ export interface DraggableSheetOptions {
 
 /**
  * Shared MotionValue controller for popups and drawers supporting:
- * - Interruptible iOS spring entry and symmetric close
+ * - Interruptible spring entry and symmetric close
  * - 1:1 drag-to-dismiss with live increasing/decreasing backdrop blur
  * - Velocity handoff and snap-back when dismissal is cancelled or intercepted (e.g. unsaved form guard)
  */
@@ -132,6 +132,10 @@ export function useDraggableSheetPresence({
   const stopAll = () => {
     activeAnims.current.forEach((control) => control.stop());
     activeAnims.current = [];
+    progress.stop();
+    offset.stop();
+    scale.stop();
+    opacity.stop();
   };
 
   useLayoutEffect(() => {
@@ -165,13 +169,43 @@ export function useDraggableSheetPresence({
         activeAnims.current = controls;
       });
     } else {
-      const fromDrag = dragCommitted.current && offset.get() > 12;
-      const vel = fromDrag ? Math.max(0, dragVelocity.current) : 0;
+      const fromDrag = dragCommitted.current;
+      const clampedVel = fromDrag ? Math.min(Math.max(dragVelocity.current, 0), 2600) : 0;
+      const currentPos = Math.max(0, offset.get());
+      const offscreenMin =
+        axis === 'x'
+          ? Math.max(exitOffset, 340)
+          : typeof window !== 'undefined'
+            ? Math.min(Math.max(Math.round(window.innerHeight * 0.56), dismissRange + 140), 520)
+            : dismissRange + 140;
       const targetOffset = reduced
         ? 0
         : fromDrag
-          ? Math.max(offset.get() + 200, dismissRange + 60)
+          ? Math.max(currentPos + 170, offscreenMin)
           : exitOffset;
+      const remaining = Math.max(90, targetOffset - currentPos);
+      const fastFadeDuration = fromDrag
+        ? Math.max(0.13, Math.min(0.22, remaining / Math.max(clampedVel * 0.9, 1050)))
+        : 0.2;
+
+      const exitTargetControls = fromDrag
+        ? [
+            animate(progress, 0, { duration: fastFadeDuration, ease: [0.22, 1, 0.36, 1] }),
+            animate(opacity, 0, { duration: fastFadeDuration, ease: [0.22, 1, 0.36, 1] }),
+          ]
+        : null;
+
+      const offsetControl = !reduced && fromDrag
+        ? animate(offset, targetOffset, {
+            type: 'spring',
+            stiffness: 520,
+            damping: 44,
+            mass: 0.68,
+            velocity: clampedVel,
+            restDelta: 3,
+            restSpeed: 24,
+          })
+        : null;
 
       const controls = reduced
         ? [
@@ -180,20 +214,8 @@ export function useDraggableSheetPresence({
             animate(scale, 1, { duration: 0.08 }),
             animate(opacity, 0, { duration: 0.08 }),
           ]
-        : fromDrag
-          ? [
-              animate(progress, 0, { duration: 0.22, ease: appleCloseTransition.ease }),
-              animate(offset, targetOffset, {
-                type: 'spring',
-                stiffness: 380,
-                damping: 36,
-                mass: 0.78,
-                velocity: vel,
-                restDelta: 2,
-                restSpeed: 10,
-              }),
-              animate(opacity, 0, { duration: 0.2, ease: appleCloseTransition.ease }),
-            ]
+        : fromDrag && exitTargetControls && offsetControl
+          ? [...exitTargetControls, offsetControl]
           : [
               animate(progress, 0, appleCloseTransition),
               animate(offset, targetOffset, appleCloseTransition),
@@ -202,9 +224,12 @@ export function useDraggableSheetPresence({
             ];
 
       activeAnims.current = controls;
-      Promise.all(controls).then(
+      // Unmount as soon as visual fade completes (never trap DOM while spring tail decays off-screen).
+      const waitList = exitTargetControls ?? controls;
+      Promise.all(waitList).then(
         () => {
           if (!cancelled && !presentRef.current) {
+            stopAll();
             safeRemoveRef.current?.();
           }
         },
@@ -226,6 +251,12 @@ export function useDraggableSheetPresence({
   }, [present, reduced, enterOffset, exitOffset, enterScale, exitScale, dismissRange, progress, offset, scale, opacity]);
 
   const handleDragStart = () => {
+    if (!presentRef.current) return;
+    if (recoveryFrame.current) {
+      cancelAnimationFrame(recoveryFrame.current);
+      recoveryFrame.current = 0;
+    }
+    dragCommitted.current = false;
     stopAll();
     progress.set(1);
     scale.set(1);
@@ -235,12 +266,14 @@ export function useDraggableSheetPresence({
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (!dismissible || reduced || !presentRef.current) return;
     const livePos = Math.max(0, offset.get());
-    const delta = Math.max(livePos, axis === 'x' ? info.offset.x : info.offset.y);
+    const gestureOffset = axis === 'x' ? info.offset.x : info.offset.y;
+    const delta = Math.max(livePos, gestureOffset);
     const vel = axis === 'x' ? info.velocity.x : info.velocity.y;
+    const safeVel = Math.max(-1800, Math.min(2600, vel));
 
-    if (shouldDismissDrag(delta, vel, distanceThreshold, velocityThreshold, projectionThreshold)) {
+    if (shouldDismissDrag(delta, safeVel, distanceThreshold, velocityThreshold, projectionThreshold)) {
       dragCommitted.current = true;
-      dragVelocity.current = Math.max(0, vel);
+      dragVelocity.current = Math.max(0, safeVel);
       onClose();
       // If parent intercepted close (e.g. unsaved changes confirmation), glide smoothly back to 0.
       if (recoveryFrame.current) cancelAnimationFrame(recoveryFrame.current);
@@ -248,13 +281,13 @@ export function useDraggableSheetPresence({
         recoveryFrame.current = 0;
         if (presentRef.current) {
           dragCommitted.current = false;
-          const snap = animate(offset, 0, { ...appleDragSnapSpring, velocity: vel });
+          const snap = animate(offset, 0, { ...appleDragSnapSpring, velocity: safeVel });
           activeAnims.current = [snap];
         }
       });
     } else {
       dragCommitted.current = false;
-      const snap = animate(offset, 0, { ...appleDragSnapSpring, velocity: vel });
+      const snap = animate(offset, 0, { ...appleDragSnapSpring, velocity: safeVel });
       activeAnims.current = [snap];
     }
   };

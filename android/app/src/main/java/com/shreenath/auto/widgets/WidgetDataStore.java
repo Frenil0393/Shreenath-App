@@ -1,0 +1,621 @@
+package com.shreenath.auto.widgets;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.NumberFormat;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Persists and loads live Shreenath Auto widget snapshots, widget theme preferences,
+ * local in-place Mark Settled toggles, and sync queue payloads back to the React app.
+ */
+public final class WidgetDataStore {
+    private static final String PREFS_NAME = "shreenath_widget_prefs";
+    private static final String KEY_SNAPSHOT_JSON = "widget_snapshot_json";
+    private static final String KEY_WIDGET_THEME = "widget_theme";
+    private static final String KEY_SETTLED_REMINDERS = "widget_settled_reminders";
+    private static final String KEY_SETTLED_FEES = "widget_settled_fees";
+    private static final double MS_PER_DAY = 86400000.0;
+
+    private WidgetDataStore() {
+    }
+
+    public static String reminderKey(String vehicleNumber, String recordType, String expiryDate) {
+        String plate = vehicleNumber != null ? vehicleNumber.replaceAll("\\s+", "").toUpperCase(Locale.US) : "";
+        String type = recordType != null ? recordType.trim() : "";
+        String exp = expiryDate != null && expiryDate.length() >= 10 ? expiryDate.substring(0, 10) : (expiryDate != null ? expiryDate : "");
+        return plate + "::" + type + "::" + exp;
+    }
+
+    public static synchronized void saveSnapshot(Context context, String json) {
+        if (context == null || json == null || json.trim().isEmpty()) {
+            return;
+        }
+        SharedPreferences prefs = context.getApplicationContext()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences.Editor editor = prefs.edit();
+        editor.putString(KEY_SNAPSHOT_JSON, json);
+
+        try {
+            JSONObject root = new JSONObject(json);
+            String theme = root.optString("widgetTheme", "");
+            if (theme != null && !theme.trim().isEmpty()) {
+                editor.putString(KEY_WIDGET_THEME, WidgetTheme.normalize(theme));
+            }
+            pruneSettledCaches(prefs, editor, root);
+        } catch (Exception ignored) {
+        }
+        editor.commit();
+    }
+
+    public static synchronized void saveWidgetTheme(Context context, String theme) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getApplicationContext()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_WIDGET_THEME, WidgetTheme.normalize(theme)).commit();
+    }
+
+    public static String getWidgetTheme(Context context) {
+        if (context == null) return WidgetTheme.LIGHT;
+        SharedPreferences prefs = context.getApplicationContext()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return WidgetTheme.normalize(prefs.getString(KEY_WIDGET_THEME, WidgetTheme.LIGHT));
+    }
+
+    /**
+     * Toggles a due reminder row as settled in-place on Android widgets.
+     */
+    public static synchronized void toggleSettleReminder(
+        Context context,
+        String key,
+        String vehicleNumber,
+        String recordType,
+        String expiryDate,
+        String clientName
+    ) {
+        if (context == null || key == null || key.trim().isEmpty()) return;
+        SharedPreferences prefs = context.getApplicationContext()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        JSONObject map = loadJsonObject(prefs.getString(KEY_SETTLED_REMINDERS, "{}"));
+        if (map.has(key)) {
+            map.remove(key);
+        } else {
+            try {
+                JSONObject entry = new JSONObject();
+                entry.put("key", key);
+                entry.put("vehicleNumber", vehicleNumber != null ? vehicleNumber : "");
+                entry.put("recordType", recordType != null ? recordType : "");
+                entry.put("expiryDate", expiryDate != null ? expiryDate : "");
+                entry.put("clientName", clientName != null ? clientName : "");
+                entry.put("settledAt", System.currentTimeMillis());
+                map.put(key, entry);
+            } catch (Exception ignored) {
+            }
+        }
+        prefs.edit().putString(KEY_SETTLED_REMINDERS, map.toString()).commit();
+    }
+
+    /**
+     * Toggles a pending fee collection row as settled in-place on Android widgets.
+     */
+    public static synchronized void toggleSettleFee(
+        Context context,
+        String recordId,
+        String vehicleNumber,
+        String clientName
+    ) {
+        if (context == null || recordId == null || recordId.trim().isEmpty()) return;
+        SharedPreferences prefs = context.getApplicationContext()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        JSONObject map = loadJsonObject(prefs.getString(KEY_SETTLED_FEES, "{}"));
+        if (map.has(recordId)) {
+            map.remove(recordId);
+        } else {
+            try {
+                JSONObject entry = new JSONObject();
+                entry.put("id", recordId);
+                entry.put("vehicleNumber", vehicleNumber != null ? vehicleNumber : "");
+                entry.put("clientName", clientName != null ? clientName : "");
+                entry.put("settledAt", System.currentTimeMillis());
+                map.put(recordId, entry);
+            } catch (Exception ignored) {
+            }
+        }
+        prefs.edit().putString(KEY_SETTLED_FEES, map.toString()).commit();
+    }
+
+    /**
+     * Consumes and clears pending settlements queued from home screen widget ✓ taps
+     * so the React app can persist notified=true and settle pending fees into cloud storage.
+     */
+    public static synchronized String consumePendingActionsJson(Context context) {
+        if (context == null) return "";
+        SharedPreferences prefs = context.getApplicationContext()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        JSONObject remMap = loadJsonObject(prefs.getString(KEY_SETTLED_REMINDERS, "{}"));
+        JSONObject feeMap = loadJsonObject(prefs.getString(KEY_SETTLED_FEES, "{}"));
+
+        if (remMap.length() == 0 && feeMap.length() == 0) {
+            return "";
+        }
+
+        JSONObject payload = new JSONObject();
+        try {
+            JSONArray remArr = new JSONArray();
+            Iterator<String> rKeys = remMap.keys();
+            while (rKeys.hasNext()) {
+                remArr.put(remMap.optJSONObject(rKeys.next()));
+            }
+            JSONArray feeArr = new JSONArray();
+            Iterator<String> fKeys = feeMap.keys();
+            while (fKeys.hasNext()) {
+                feeArr.put(feeMap.optJSONObject(fKeys.next()));
+            }
+            payload.put("settledReminders", remArr);
+            payload.put("settledFees", feeArr);
+        } catch (Exception ignored) {
+            return "";
+        }
+
+        prefs.edit()
+            .remove(KEY_SETTLED_REMINDERS)
+            .remove(KEY_SETTLED_FEES)
+            .commit();
+        return payload.toString();
+    }
+
+    private static void pruneSettledCaches(
+        SharedPreferences prefs,
+        SharedPreferences.Editor editor,
+        JSONObject incomingRoot
+    ) {
+        try {
+            JSONObject remMap = loadJsonObject(prefs.getString(KEY_SETTLED_REMINDERS, "{}"));
+            if (remMap.length() > 0) {
+                Set<String> activeKeys = new HashSet<>();
+                JSONObject expiries = incomingRoot.optJSONObject("expiries");
+                JSONArray items = expiries != null ? expiries.optJSONArray("items") : null;
+                if (items != null) {
+                    for (int i = 0; i < items.length(); i++) {
+                        JSONObject item = items.optJSONObject(i);
+                        if (item == null) continue;
+                        activeKeys.add(reminderKey(
+                            item.optString("vehicleNumber", ""),
+                            item.optString("recordType", ""),
+                            item.optString("expiryDate", "")
+                        ));
+                    }
+                }
+                List<String> toRemove = new ArrayList<>();
+                Iterator<String> it = remMap.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    if (!activeKeys.contains(k)) toRemove.add(k);
+                }
+                for (String k : toRemove) remMap.remove(k);
+                editor.putString(KEY_SETTLED_REMINDERS, remMap.toString());
+            }
+
+            JSONObject feeMap = loadJsonObject(prefs.getString(KEY_SETTLED_FEES, "{}"));
+            if (feeMap.length() > 0) {
+                Set<String> activeFeeIds = new HashSet<>();
+                JSONObject fees = incomingRoot.optJSONObject("pendingFees");
+                JSONArray items = fees != null ? fees.optJSONArray("items") : null;
+                if (items != null) {
+                    for (int i = 0; i < items.length(); i++) {
+                        JSONObject item = items.optJSONObject(i);
+                        if (item != null) activeFeeIds.add(item.optString("id", ""));
+                    }
+                }
+                List<String> toRemove = new ArrayList<>();
+                Iterator<String> it = feeMap.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    if (!activeFeeIds.contains(k)) toRemove.add(k);
+                }
+                for (String k : toRemove) feeMap.remove(k);
+                editor.putString(KEY_SETTLED_FEES, feeMap.toString());
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static JSONObject loadJsonObject(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return new JSONObject();
+        try {
+            return new JSONObject(raw);
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    public static synchronized Snapshot loadSnapshot(Context context) {
+        if (context == null) {
+            return Snapshot.empty();
+        }
+        SharedPreferences prefs = context.getApplicationContext()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String theme = WidgetTheme.normalize(prefs.getString(KEY_WIDGET_THEME, WidgetTheme.LIGHT));
+        String raw = prefs.getString(KEY_SNAPSHOT_JSON, null);
+        if (raw == null || raw.trim().isEmpty()) {
+            Snapshot empty = Snapshot.empty();
+            empty.widgetTheme = theme;
+            return empty;
+        }
+        JSONObject settledReminders = loadJsonObject(prefs.getString(KEY_SETTLED_REMINDERS, "{}"));
+        JSONObject settledFees = loadJsonObject(prefs.getString(KEY_SETTLED_FEES, "{}"));
+        return parseAndRollDates(raw, theme, settledReminders, settledFees);
+    }
+
+    private static Snapshot parseAndRollDates(
+        String raw,
+        String themeOverride,
+        JSONObject settledReminders,
+        JSONObject settledFees
+    ) {
+        Snapshot snapshot = new Snapshot();
+        snapshot.hasSynced = true;
+        try {
+            JSONObject root = new JSONObject(raw);
+            snapshot.branchId = root.optString("branchId", "jamkandorna");
+            snapshot.branchLabel = root.optString("branchLabel", "Jamkandorna");
+            snapshot.activeYear = root.optString("activeYear", "");
+            snapshot.widgetTheme = WidgetTheme.normalize(
+                themeOverride != null && !themeOverride.isEmpty()
+                    ? themeOverride
+                    : root.optString("widgetTheme", WidgetTheme.LIGHT)
+            );
+            snapshot.totalRecords = root.optInt("totalRecords", 0);
+            snapshot.urgentCategory = root.optString("urgentCategory", "insurance");
+
+            JSONObject cats = root.optJSONObject("categories");
+            if (cats != null) {
+                snapshot.catInsurance = cats.optInt("insurance", 0);
+                snapshot.catPuc = cats.optInt("puc", 0);
+                snapshot.catFitness = cats.optInt("fitness", 0);
+                snapshot.catRegistration = cats.optInt("registration", 0);
+                snapshot.catPending = cats.optInt("pending", 0);
+            }
+
+            JSONObject fees = root.optJSONObject("pendingFees");
+            if (fees != null) {
+                int rawCount = fees.optInt("count", 0);
+                int rawOverdue = fees.optInt("overdueCount", 0);
+                double rawAmount = fees.optDouble("amount", 0.0);
+                int settledCount = 0;
+                int settledOverdue = 0;
+                double settledSum = 0.0;
+
+                JSONArray fItems = fees.optJSONArray("items");
+                if (fItems != null) {
+                    long todayMidnight = getTodayMidnightMs();
+                    SimpleDateFormat parser = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                    parser.setLenient(false);
+                    for (int i = 0; i < fItems.length(); i++) {
+                        JSONObject item = fItems.optJSONObject(i);
+                        if (item == null) continue;
+                        PendingFeeItem f = new PendingFeeItem();
+                        f.id = item.optString("id", String.valueOf(i));
+                        f.vehicleNumber = item.optString("vehicleNumber", "");
+                        f.clientName = item.optString("clientName", "Client");
+                        f.phoneNumber = item.optString("phoneNumber", "");
+                        f.amount = item.optString("amount", "");
+                        f.numericAmount = parseNumericAmount(f.amount);
+                        f.formattedAmount = item.optString("formattedAmount", "₹0");
+                        f.expiryDate = item.optString("expiryDate", "");
+                        int fallbackOverdue = item.optInt("daysOverdue", 0);
+                        f.daysOverdue = (f.expiryDate != null && f.expiryDate.trim().length() >= 10)
+                            ? -recalculateDays(parser, todayMidnight, f.expiryDate, -fallbackOverdue)
+                            : fallbackOverdue;
+                        f.waUrl = item.optString("waUrl", "");
+                        f.waWebUrl = item.optString("waWebUrl", "");
+                        f.settled = settledFees.has(f.id);
+                        if (f.settled) {
+                            settledCount++;
+                            settledSum += f.numericAmount;
+                            if (f.daysOverdue > 0) settledOverdue++;
+                        }
+                        snapshot.pendingFeeItems.add(f);
+                    }
+                }
+
+                snapshot.pendingFeesCount = Math.max(0, rawCount - settledCount);
+                snapshot.pendingFeesOverdueCount = Math.max(0, rawOverdue - settledOverdue);
+                double remAmount = Math.max(0.0, rawAmount - settledSum);
+                snapshot.pendingFeesFormatted = formatIndianRupees(remAmount);
+                snapshot.pendingFeesCompact = formatCompactRupees(remAmount);
+            }
+
+            JSONObject policies = root.optJSONObject("pendingPolicies");
+            if (policies != null) {
+                snapshot.pendingPolicyCount = policies.optInt("count", 0);
+                snapshot.pendingPolicyWithPhone = policies.optInt("withPhoneCount", 0);
+                snapshot.pendingPolicyMissingPhone = policies.optInt("missingPhoneCount", 0);
+                JSONArray pItems = policies.optJSONArray("items");
+                if (pItems != null) {
+                    for (int i = 0; i < pItems.length(); i++) {
+                        JSONObject item = pItems.optJSONObject(i);
+                        if (item == null) continue;
+                        PendingPolicyItem p = new PendingPolicyItem();
+                        p.id = item.optString("id", "");
+                        p.vehicleNumber = item.optString("vehicleNumber", "");
+                        p.clientName = item.optString("clientName", "Client");
+                        p.insuranceCompany = item.optString("insuranceCompany", "Insurance");
+                        p.expiryDate = item.optString("expiryDate", "");
+                        p.phoneNumber = item.optString("phoneNumber", "");
+                        p.hasPhone = item.optBoolean("hasPhone", false);
+                        snapshot.pendingPolicyItems.add(p);
+                    }
+                }
+            }
+
+            JSONObject expiries = root.optJSONObject("expiries");
+            if (expiries != null) {
+                snapshot.expiredCount = expiries.optInt("expiredCount", 0);
+                snapshot.todayCount = expiries.optInt("todayCount", 0);
+                snapshot.weekCount = expiries.optInt("weekCount", 0);
+                snapshot.urgentCount = expiries.optInt("urgentCount", snapshot.expiredCount + snapshot.todayCount);
+                snapshot.queueTotalCount = expiries.optInt(
+                    "queueTotalCount",
+                    snapshot.urgentCount + snapshot.weekCount
+                );
+                snapshot.allNotificationsCount = expiries.optInt(
+                    "allNotificationsCount",
+                    snapshot.queueTotalCount
+                );
+
+                JSONArray itemsArray = expiries.optJSONArray("items");
+                if (itemsArray != null && itemsArray.length() > 0) {
+                    long todayMidnight = getTodayMidnightMs();
+                    SimpleDateFormat parser = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                    parser.setLenient(false);
+
+                    int calcExpired = 0;
+                    int calcToday = 0;
+                    int calcWeek = 0;
+
+                    for (int i = 0; i < itemsArray.length(); i++) {
+                        JSONObject item = itemsArray.optJSONObject(i);
+                        if (item == null) continue;
+                        ExpiryItem e = new ExpiryItem();
+                        e.id = item.optString("id", String.valueOf(i));
+                        e.vehicleNumber = item.optString("vehicleNumber", "");
+                        e.clientName = item.optString("clientName", "Client");
+                        e.phoneNumber = item.optString("phoneNumber", "");
+                        e.recordType = item.optString("recordType", "insurance");
+                        e.typeCode = item.optString("typeCode", "INS");
+                        e.typeLabel = item.optString("typeLabel", "Insurance");
+                        e.expiryDate = item.optString("expiryDate", "");
+                        e.amount = item.optString("amount", "");
+                        e.waUrl = item.optString("waUrl", "");
+                        e.waWebUrl = item.optString("waWebUrl", "");
+                        e.smsUrl = item.optString("smsUrl", "");
+                        e.telUrl = item.optString("telUrl", "");
+                        e.reminderKey = reminderKey(e.vehicleNumber, e.recordType, e.expiryDate);
+                        e.settled = settledReminders.has(e.reminderKey);
+
+                        int fallbackDays = item.optInt("daysUntilExpiry", 0);
+                        int days = recalculateDays(parser, todayMidnight, e.expiryDate, fallbackDays);
+                        e.daysUntilExpiry = days;
+
+                        if ("pending".equals(e.recordType)) {
+                            int shifted = days + 30;
+                            e.effectiveUrgencyDays = shifted;
+                            if (days <= -24 && !e.settled) {
+                                if (shifted < 0) calcExpired++;
+                                else if (shifted == 0) calcToday++;
+                                else if (shifted <= 7) calcWeek++;
+                            }
+                        } else {
+                            e.effectiveUrgencyDays = days;
+                            if (!e.settled) {
+                                if (days < 0) calcExpired++;
+                                else if (days == 0) calcToday++;
+                                else if (days <= 7) calcWeek++;
+                            }
+                        }
+                        if (!"pending".equals(e.recordType) || days <= -24) {
+                            snapshot.expiryItems.add(e);
+                        }
+                    }
+
+                    Collections.sort(snapshot.expiryItems, new Comparator<ExpiryItem>() {
+                        @Override
+                        public int compare(ExpiryItem a, ExpiryItem b) {
+                            return Integer.compare(a.effectiveUrgencyDays, b.effectiveUrgencyDays);
+                        }
+                    });
+
+                    snapshot.expiredCount = calcExpired;
+                    snapshot.todayCount = calcToday;
+                    snapshot.weekCount = calcWeek;
+                    snapshot.urgentCount = calcExpired + calcToday;
+                    snapshot.queueTotalCount = snapshot.urgentCount + calcWeek;
+                }
+            }
+        } catch (Exception ignored) {
+            return Snapshot.empty();
+        }
+        return snapshot;
+    }
+
+    private static double parseNumericAmount(String raw) {
+        if (raw == null) return 0.0;
+        String cleaned = raw.replaceAll("[^0-9.-]", "");
+        if (cleaned.isEmpty()) return 0.0;
+        try {
+            double parsed = Double.parseDouble(cleaned);
+            return Double.isFinite(parsed) ? parsed : 0.0;
+        } catch (Exception e) {
+            return 0.0;
+        }
+    }
+
+    private static String formatIndianRupees(double amount) {
+        NumberFormat fmt = NumberFormat.getNumberInstance(new Locale("en", "IN"));
+        fmt.setMaximumFractionDigits(0);
+        return "₹" + fmt.format(Math.max(0, Math.round(amount)));
+    }
+
+    private static String formatCompactRupees(double amount) {
+        if (amount >= 10000000.0) {
+            return String.format(Locale.US, "₹%.1fCr", amount / 10000000.0).replace(".0Cr", "Cr");
+        }
+        if (amount >= 100000.0) {
+            return String.format(Locale.US, "₹%.1fL", amount / 100000.0).replace(".0L", "L");
+        }
+        if (amount >= 1000.0) {
+            return String.format(Locale.US, "₹%.1fK", amount / 1000.0).replace(".0K", "K");
+        }
+        return "₹" + Math.max(0, Math.round(amount));
+    }
+
+    private static long getTodayMidnightMs() {
+        Calendar cal = Calendar.getInstance();
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        return cal.getTimeInMillis();
+    }
+
+    private static int recalculateDays(
+        SimpleDateFormat parser,
+        long todayMidnightMs,
+        String isoDate,
+        int fallbackDays
+    ) {
+        if (isoDate == null || isoDate.trim().length() < 10) {
+            return fallbackDays;
+        }
+        try {
+            Date parsed = parser.parse(isoDate.trim().substring(0, 10));
+            if (parsed == null) return fallbackDays;
+            Calendar target = Calendar.getInstance();
+            target.setTime(parsed);
+            target.set(Calendar.HOUR_OF_DAY, 0);
+            target.set(Calendar.MINUTE, 0);
+            target.set(Calendar.SECOND, 0);
+            target.set(Calendar.MILLISECOND, 0);
+            long diff = target.getTimeInMillis() - todayMidnightMs;
+            return (int) Math.round(diff / MS_PER_DAY);
+        } catch (Exception e) {
+            return fallbackDays;
+        }
+    }
+
+    public static final class Snapshot {
+        public boolean hasSynced = false;
+        public String branchId = "jamkandorna";
+        public String branchLabel = "Jamkandorna";
+        public String activeYear = "";
+        public String widgetTheme = WidgetTheme.LIGHT;
+        public int totalRecords = 0;
+        public String urgentCategory = "insurance";
+
+        public int catInsurance = 0;
+        public int catPuc = 0;
+        public int catFitness = 0;
+        public int catRegistration = 0;
+        public int catPending = 0;
+
+        public int expiredCount = 0;
+        public int todayCount = 0;
+        public int weekCount = 0;
+        public int urgentCount = 0;
+        public int queueTotalCount = 0;
+        public int allNotificationsCount = 0;
+
+        public int pendingFeesCount = 0;
+        public int pendingFeesOverdueCount = 0;
+        public String pendingFeesFormatted = "₹0";
+        public String pendingFeesCompact = "₹0";
+
+        public int pendingPolicyCount = 0;
+        public int pendingPolicyWithPhone = 0;
+        public int pendingPolicyMissingPhone = 0;
+
+        public final List<ExpiryItem> expiryItems = new ArrayList<>();
+        public final List<PendingPolicyItem> pendingPolicyItems = new ArrayList<>();
+        public final List<PendingFeeItem> pendingFeeItems = new ArrayList<>();
+
+        public static Snapshot empty() {
+            return new Snapshot();
+        }
+    }
+
+    public static final class ExpiryItem {
+        public String id;
+        public String reminderKey;
+        public boolean settled;
+        public String vehicleNumber;
+        public String clientName;
+        public String phoneNumber;
+        public String recordType;
+        public String typeCode;
+        public String typeLabel;
+        public String expiryDate;
+        public int daysUntilExpiry;
+        public int effectiveUrgencyDays;
+        public String amount;
+        public String waUrl;
+        public String waWebUrl;
+        public String smsUrl;
+        public String telUrl;
+
+        public String statusLabel() {
+            if (settled) return "Settled";
+            int d = effectiveUrgencyDays;
+            if (d < 0) return "Exp " + Math.abs(d) + "d";
+            if (d == 0) return "Due Today";
+            if (d == 1) return "Tomorrow";
+            return "In " + d + "d";
+        }
+    }
+
+    public static final class PendingPolicyItem {
+        public String id;
+        public String vehicleNumber;
+        public String clientName;
+        public String insuranceCompany;
+        public String expiryDate;
+        public String phoneNumber;
+        public boolean hasPhone;
+    }
+
+    public static final class PendingFeeItem {
+        public String id;
+        public boolean settled;
+        public String vehicleNumber;
+        public String clientName;
+        public String phoneNumber;
+        public String amount;
+        public double numericAmount;
+        public String formattedAmount;
+        public String expiryDate;
+        public int daysOverdue;
+        public String waUrl;
+        public String waWebUrl;
+
+        public String statusLabel() {
+            if (settled) return "Settled ✓";
+            if (daysOverdue > 0) return "Overdue " + daysOverdue + "d";
+            if (daysOverdue == 0) return "Due Today";
+            return "In " + Math.abs(daysOverdue) + "d";
+        }
+    }
+}

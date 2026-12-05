@@ -32,6 +32,7 @@ export interface RemotePendingPayload {
   records: PendingInsuranceRecord[];
   updatedAt: Date | null;
   version: number;
+  fromCache?: boolean;
 }
 
 const FORTY_FIVE_DAYS_MS = 45 * 24 * 60 * 60 * 1000;
@@ -126,6 +127,7 @@ function assemblePendingFromResult(result: AdaptiveReadResult, branchId: BranchI
       records: canonicalizePendingRecords(combined),
       updatedAt,
       version: typeof raw?.schemaVersion === 'number' ? raw.schemaVersion : SCHEMA_VERSION,
+      fromCache: result.fromCache,
     };
   }
 
@@ -138,6 +140,7 @@ function assemblePendingFromResult(result: AdaptiveReadResult, branchId: BranchI
     records: canonicalizePendingRecords(data?.records),
     updatedAt,
     version: typeof data?.version === 'number' ? data.version : 1,
+    fromCache: result.fromCache,
   };
 }
 
@@ -199,12 +202,13 @@ export const uploadRemotePendingInsurance = async (
 
 export const fetchRemotePendingInsurance = async (
   branchId?: string,
+  options?: { fromServer?: boolean },
 ): Promise<RemotePendingPayload | null> => {
   if (!firebaseFirestore || !isFirebaseConfigured) return null;
   const branch = ((branchId || DEFAULT_BRANCH_ID).toLowerCase() === 'dhoraji' ? 'dhoraji' : 'jamkandorna') as BranchId;
 
   await ensureSharedUser();
-  const result = await readAdaptiveDocument(DATA_COLLECTION, branch);
+  const result = await readAdaptiveDocument(DATA_COLLECTION, branch, options);
   if (!result) return null;
   return assemblePendingFromResult(result, branch);
 };

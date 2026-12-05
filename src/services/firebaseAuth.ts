@@ -2,13 +2,10 @@ import { Capacitor } from '@capacitor/core';
 import {
   GoogleAuthProvider,
   User,
-  browserLocalPersistence,
-  indexedDBLocalPersistence,
-  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
 } from 'firebase/auth';
-import { firebaseAuth, isFirebaseConfigured } from '../lib/firebase';
+import { firebaseAuth, isFirebaseConfigured, waitForAuthPersistence } from '../lib/firebase';
 
 let signInPromise: Promise<User> | null = null;
 
@@ -21,24 +18,14 @@ const getSharedCredentials = () => {
   return null;
 };
 
-const configurePersistence = async () => {
-  if (!firebaseAuth) {
-    return;
-  }
-  try {
-    await setPersistence(
-      firebaseAuth,
-      Capacitor.isNativePlatform() ? indexedDBLocalPersistence : browserLocalPersistence,
-    );
-  } catch (error) {
-    console.warn('Failed to set Firebase auth persistence, using default session.', error);
-  }
-};
+export const hasSharedAuthCredentials = () => Boolean(getSharedCredentials());
 
 export const ensureSharedUser = async (): Promise<User> => {
   if (!isFirebaseConfigured || !firebaseAuth) {
     throw new Error('Firebase is not configured. Please provide Firebase credentials in the environment.');
   }
+
+  await waitForAuthPersistence();
 
   if (firebaseAuth.currentUser) {
     return firebaseAuth.currentUser;
@@ -46,7 +33,10 @@ export const ensureSharedUser = async (): Promise<User> => {
 
   if (!signInPromise) {
     signInPromise = (async () => {
-      await configurePersistence();
+      await waitForAuthPersistence();
+      if (firebaseAuth.currentUser) {
+        return firebaseAuth.currentUser;
+      }
 
       const sharedCredentials = getSharedCredentials();
       if (sharedCredentials) {

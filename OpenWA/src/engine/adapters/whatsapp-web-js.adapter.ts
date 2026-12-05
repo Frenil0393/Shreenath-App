@@ -473,6 +473,8 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
             '--no-first-run',
             '--no-zygote',
             '--disable-gpu',
+            '--disable-session-crashed-bubble',
+            '--hide-crash-restore-bubble',
           ];
 
       // Add proxy configuration if provided — but only when the URL parses to a supported scheme, so
@@ -510,7 +512,11 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
         return;
       }
       if (versionPin) {
-        this.logger.log(`Pinning WhatsApp Web version ${versionPin.webVersion}`);
+        if ('webVersion' in versionPin) {
+          this.logger.log(`Pinning WhatsApp Web version ${versionPin.webVersion}`);
+        } else {
+          this.logger.log('Disabling WhatsApp Web HTML version cache (live Service Worker native load)');
+        }
       }
 
       // Extend the first-boot init wait on slow setups (WSL2/low-resource), #353. Opt-in:
@@ -2272,6 +2278,9 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
   // Get Profile Picture
   async getProfilePicture(contactId: string): Promise<string | null> {
     this.ensureReady();
+    if (contactId === '0@c.us' || contactId === '0@s.whatsapp.net' || contactId === 'status@broadcast') {
+      return null;
+    }
     try {
       const url = await this.client!.getProfilePicUrl(contactId);
       return url || null;

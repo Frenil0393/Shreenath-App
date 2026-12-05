@@ -70,7 +70,9 @@ export class MessageService {
     });
 
     // Opt-in humanising "typing…" pause before the actual send (anti-automation signal).
-    await this.simulateTypingIfEnabled(engine, finalDto.chatId, finalDto.text);
+    if (!finalDto.skipTyping) {
+      await this.simulateTypingIfEnabled(engine, finalDto.chatId, finalDto.text);
+    }
 
     let result: MessageResult;
     try {

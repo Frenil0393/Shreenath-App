@@ -3,7 +3,13 @@ import IosSpinner from "../icons/IosSpinner";
 import ProgressBar from "../ProgressBar";
 import AppLogo from "../../../icon-mobile.png";
 
-export default function MobileLoader({ visible }: { visible: boolean }) {
+export default function MobileLoader({
+  visible,
+  message = "Loading",
+}: {
+  visible: boolean;
+  message?: string;
+}) {
   return (
     <AnimatePresence>
       {visible && (
@@ -19,8 +25,8 @@ export default function MobileLoader({ visible }: { visible: boolean }) {
             <img src={AppLogo} alt="" />
             <strong>Shreenath Auto</strong>
             <IosSpinner size={24} />
-            <span>Loading</span>
-            <ProgressBar label="Loading workspace" />
+            <span>{message}</span>
+            <ProgressBar label={message} />
           </div>
         </motion.div>
       )}

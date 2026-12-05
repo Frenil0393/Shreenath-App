@@ -4,4 +4,29 @@
     <string name="title_activity_main">Shreenath Auto</string>
     <string name="package_name">com.shreenath.auto</string>
     <string name="custom_url_scheme">com.shreenath.auto</string>
+
+    <!-- Android Home Screen Widgets (8 Minimal Widgets) -->
+    <string name="widget_expiries_small_name">Expiries Ring (2×2)</string>
+    <string name="widget_expiries_small_desc">Clean dual progress ring showing Expired, Due Today, and This Week vehicle renewals.</string>
+
+    <string name="widget_pending_policy_name">Pending Policy (2×2)</string>
+    <string name="widget_pending_policy_desc">Live queue of scanned PDF policies awaiting mobile number or approval.</string>
+
+    <string name="widget_quick_categories_name">5-Section Add (2×2)</string>
+    <string name="widget_quick_categories_desc">Tap any section tile to open a new Insurance, PUC, Fitness, Passing, or Pending ₹ record.</string>
+
+    <string name="widget_expiries_medium_name">Scrollable Expiries (4×2)</string>
+    <string name="widget_expiries_medium_desc">Dual expiry ring paired with a scrollable queue and 1-tap SMS &amp; WhatsApp reminders.</string>
+
+    <string name="widget_category_overview_name">Expiries &amp; 5-Section Add (4×2)</string>
+    <string name="widget_category_overview_desc">Combined horizontal card featuring Expiries Ring on the left and 5-Section Add tiles on the right.</string>
+
+    <string name="widget_daily_desk_name">Daily Desk (4×4)</string>
+    <string name="widget_daily_desk_desc">Scrollable urgent vehicle queue with 1-tap Call, WhatsApp, Mark Settled ✓, and 5-section quick add.</string>
+
+    <string name="widget_collections_large_name">Pending Collections (4×4)</string>
+    <string name="widget_collections_large_desc">Live unpaid fee balance with scrollable accounts, 1-tap WhatsApp reminders, and Mark Settled ✓.</string>
+
+    <string name="widget_category_bar_name">Quick Bar (4×1)</string>
+    <string name="widget_category_bar_desc">Floating capsule search bar with + Add Record and Direct Message shortcuts.</string>
 </resources>

@@ -32,8 +32,8 @@ async function generateSmallThemeVariant(srcPng, { tone, buildDir, publicDir }) 
       .toBuffer();
   };
 
-  // Multi-resolution small ICO for Electron BrowserWindow titlebar / running taskbar button.
-  const icoSizes = [48, 32, 24, 20, 16];
+  // Multi-resolution small ICO for Electron BrowserWindow titlebar, Task View, and running taskbar button.
+  const icoSizes = [256, 128, 64, 48, 40, 32, 24, 20, 16];
   const icoBuffers = await Promise.all(icoSizes.map(renderSquare));
   const icoDest = path.join(buildDir, `small-${tone}.ico`);
   fs.writeFileSync(icoDest, await toIco(icoBuffers));

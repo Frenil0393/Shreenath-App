@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ensureSharedUser } from '../services/firebaseAuth';
+import { ensureSharedUser, hasSharedAuthCredentials } from '../services/firebaseAuth';
 import {
   applyReminderChanges,
   canonicalizeSentReminders,
@@ -9,7 +9,7 @@ import {
   type ReminderChange,
 } from '../services/sentRemindersRemote';
 import type { SentReminderEntry } from '../types';
-import { isFirebaseConfigured } from '../lib/firebase';
+import { firebaseAuth, isFirebaseConfigured } from '../lib/firebase';
 
 export type SyncStatus = 'offline' | 'connecting' | 'syncing' | 'online' | 'error';
 
@@ -76,6 +76,14 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
   const syncing = useRef(false);
   const ready = useRef(!isRemoteEnabled);
   const mounted = useRef(true);
+  const [authUid, setAuthUid] = useState<string | null>(() => firebaseAuth?.currentUser?.uid ?? null);
+
+  useEffect(() => {
+    if (!isRemoteEnabled || !firebaseAuth) return;
+    return firebaseAuth.onAuthStateChanged((user) => {
+      setAuthUid(user?.uid ?? null);
+    });
+  }, [isRemoteEnabled]);
 
   // When branchId changes, update state and queue
   useEffect(() => {
@@ -133,6 +141,10 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
     let unsubscribe: ReturnType<typeof subscribeToRemoteSentReminders>;
     const connect = async () => {
       try {
+        if (!firebaseAuth?.currentUser && !hasSharedAuthCredentials()) {
+          if (!disposed) setStatus('offline');
+          return;
+        }
         await ensureSharedUser();
         if (disposed) return;
         unsubscribe?.();
@@ -142,7 +154,7 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
             ready.current = true;
             setInitialSyncComplete(true);
             publish(applyReminderChanges(payload.reminders, queue.current));
-            setLastSyncedAt(payload.updatedAt);
+            setLastSyncedAt(payload.updatedAt ?? new Date());
             setError(null);
             setStatus(queue.current.length ? 'syncing' : 'online');
             void flush();
@@ -164,8 +176,8 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
       }
     };
     const retry = () => {
-      if (!ready.current) void connect();
-      else void flush();
+      if (!ready.current && (firebaseAuth?.currentUser || hasSharedAuthCredentials())) void connect();
+      else if (ready.current) void flush();
     };
     const offline = () => {
       ready.current = false;
@@ -176,7 +188,7 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
     window.addEventListener('offline', offline);
     const interval = window.setInterval(() => {
       if (navigator.onLine) retry();
-    }, 30000);
+    }, 15000);
     return () => {
       disposed = true;
       mounted.current = false;
@@ -185,7 +197,7 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
       window.removeEventListener('online', retry);
       window.removeEventListener('offline', offline);
     };
-  }, [isRemoteEnabled, flush, publish, branchId]);
+  }, [isRemoteEnabled, flush, publish, branchId, authUid]);
 
   const setSentReminders = useCallback(
     (value: SentReminderEntry[] | ((previous: SentReminderEntry[]) => SentReminderEntry[])) => {
@@ -211,22 +223,25 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
 
   const refreshFromRemote = useCallback(async () => {
     if (!isRemoteEnabled) return;
+    if (mounted.current) setStatus('syncing');
     try {
       await ensureSharedUser();
-      const payload = await fetchRemoteSentReminders(branchId);
+      const payload = await fetchRemoteSentReminders(branchId, { fromServer: true });
       if (!payload || !mounted.current) return;
       ready.current = true;
       setInitialSyncComplete(true);
       publish(applyReminderChanges(payload.reminders, queue.current));
-      setLastSyncedAt(payload.updatedAt);
+      setLastSyncedAt(payload.updatedAt ?? new Date());
       setStatus('online');
       setError(null);
       await flush();
     } catch (cause) {
+      const normalized = cause instanceof Error ? cause : new Error(String(cause));
       if (mounted.current) {
-        setError(cause instanceof Error ? cause : new Error(String(cause)));
-        setStatus('error');
+        setError(normalized);
+        setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
       }
+      throw normalized;
     }
   }, [isRemoteEnabled, publish, flush, branchId]);
 

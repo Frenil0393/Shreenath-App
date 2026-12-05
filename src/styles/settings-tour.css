@@ -2,6 +2,9 @@
 .account-progress {
   margin: 0 0 16px;
 }
+.account-progress-wrap {
+  width: 100%;
+}
 .guide-panel {
   display: flex;
   flex-direction: column;
@@ -539,21 +542,22 @@
 }
 
 .tour-overlay {
-  --tour-scrim: rgba(0, 0, 0, 0.14);
+  --tour-scrim: rgba(0, 0, 0, 0.12);
   position: fixed;
   inset: 0;
   z-index: 600;
   pointer-events: auto;
 }
 .dark .tour-overlay {
-  --tour-scrim: rgba(0, 0, 0, 0.45);
+  --tour-scrim: rgba(0, 0, 0, 0.38);
 }
 .tour-blur-backdrop {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  will-change: opacity, backdrop-filter;
+  will-change: opacity;
   transform: translateZ(0);
+  backface-visibility: hidden;
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .tour-blur-backdrop {
@@ -741,8 +745,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 14px 0;
-    margin-top: 10px;
+    padding: 12px 0;
+    margin-top: 8px;
     color: var(--desk-muted);
   }
   .account-sync-status > svg {

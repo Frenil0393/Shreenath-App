@@ -3,7 +3,7 @@ import { Server, RefreshCw } from 'lucide-react';
 import IosSpinner from './icons/IosSpinner';
 import ProgressBar from './ProgressBar';
 import type { Settings as SettingsType } from '../types';
-import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig } from '../utils/openwaConfig';
+import { resolveDesktopOpenWAApiKey, resolveDesktopOpenWAServerUrl } from '../utils/openwaConfig';
 
 interface OpenWAPageProps {
   settings: SettingsType;
@@ -11,8 +11,7 @@ interface OpenWAPageProps {
 }
 
 export default function OpenWAPage({ settings }: OpenWAPageProps) {
-  const rawUrl = (settings.whatsappAutomateUrl || '').replace(/\/$/, '');
-  const serverUrl = rawUrl && !rawUrl.includes('railway.app') ? rawUrl : DEFAULT_OPENWA_SERVER_URL;
+  const serverUrl = resolveDesktopOpenWAServerUrl(settings.whatsappAutomateUrl);
   const [ready, setReady] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -28,10 +27,7 @@ export default function OpenWAPage({ settings }: OpenWAPageProps) {
   } catch {
     /* A malformed saved address is reported by the connection request. */
   }
-  const apiKey =
-    settings.whatsappAutomateApiKey?.trim() ||
-    (localServer ? getElectronOpenWAConfig().apiKey : '') ||
-    '';
+  const apiKey = resolveDesktopOpenWAApiKey(settings.whatsappAutomateApiKey, serverUrl);
   const dashboardUrl = developmentDashboard
     ? `${window.location.protocol}//${window.location.hostname}:2886`
     : serverUrl;
@@ -102,7 +98,18 @@ export default function OpenWAPage({ settings }: OpenWAPageProps) {
       if (!disposed) {
         failures += 1;
         setAttempts(failures);
-        pollTimer = setTimeout(poll, Math.min(15000, 3000 * 2 ** Math.min(failures - 1, 3)));
+        // Poll briskly right after app launch so the dashboard opens the moment OpenWA binds its port.
+        const pollDelay =
+          failures <= 1
+            ? 500
+            : failures === 2
+              ? 800
+              : failures === 3
+                ? 1200
+                : failures === 4
+                  ? 1800
+                  : Math.min(15000, 3000 * 2 ** Math.min(failures - 5, 3));
+        pollTimer = setTimeout(poll, pollDelay);
       }
     };
     void poll();
@@ -126,7 +133,7 @@ export default function OpenWAPage({ settings }: OpenWAPageProps) {
               ? 'Dashboard is taking longer'
               : ready
                 ? 'Opening OpenWA'
-                : attempts >= 4
+                : attempts >= 7
                   ? 'Still waiting for OpenWA'
                   : 'Connecting to OpenWA'}
           </h1>
@@ -135,13 +142,13 @@ export default function OpenWAPage({ settings }: OpenWAPageProps) {
               ? 'The dashboard has not finished loading. You can retry the connection.'
               : ready
                 ? 'Loading your messaging dashboard.'
-                : attempts >= 4
+                : attempts >= 7
                   ? connectionIssue ||
                     'OpenWA has not responded successfully yet. Check that the messaging service is running on this PC, then retry.'
                   : 'Checking the messaging server. Your dashboard will open when the server responds.'}
           </p>
           <small>{ready && localServer ? 'Server response received' : 'Connection not yet confirmed'}</small>
-          {(attempts >= 4 || frameSlow) && (
+          {(attempts >= 7 || frameSlow) && (
             <button className="openwa-retry" type="button" onClick={() => setRetry((value) => value + 1)}>
               <RefreshCw size={14} className="inline mr-2" />
               Retry connection

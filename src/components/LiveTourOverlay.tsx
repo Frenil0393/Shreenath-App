@@ -173,15 +173,15 @@ function TourSession({ steps, onClose, onStepChange, refreshKey }: Omit<Props, '
       <motion.div
         className="tour-blur-backdrop"
         aria-hidden="true"
-        style={{ clipPath: spotlightCutoutClip }}
-        initial={{ opacity: 0, backdropFilter: 'blur(0px)' }}
-        animate={{
-          opacity: 1,
+        style={{
+          clipPath: spotlightCutoutClip,
           backdropFilter: reducedTransparency ? 'none' : formatBackdropBlur(1),
+          WebkitBackdropFilter: reducedTransparency ? 'none' : formatBackdropBlur(1),
         }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
         exit={{
           opacity: 0,
-          backdropFilter: 'blur(0px)',
           transition: { duration: reduced ? 0 : 0.2, ease: APPLE_IOS_EASE },
         }}
         transition={reduced ? { duration: 0 } : { duration: 0.28, ease: APPLE_IOS_EASE }}

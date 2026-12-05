@@ -1,18 +1,22 @@
 import { CheckmarkCircle as CheckCircle } from './icons/Checkmark';
 import ProgressBar from './ProgressBar';
 import IosSpinner from './icons/IosSpinner';
-import { CheckedSquareSymbol } from './icons/WorkspaceSymbols';
+import {
+  CheckedSquareSymbol,
+  WarningTriangleSymbol,
+  PhoneCallSymbol,
+  CheckCircleSymbol,
+} from './icons/WorkspaceSymbols';
 import { PageHeading, GlassCard, GlassSwitch, EmptyState } from './desktop/Glass';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import type { YearData, SentReminderEntry, Settings as SettingsType } from '../types';
 import type { ExpiryNotification } from '../utils/notifications';
 import { collectExpiringNotifications } from '../utils/notifications';
-import { dispatchReminder } from '../services/reminderQueue';
+import { dispatchReminder, isOpenWASafeDelayEnabled } from '../services/reminderQueue';
 import { dispatchCandidates, dispatchSummary, reminderCallList, candidateKey } from '../utils/reminderDispatch';
 import { dismissReminderKeys } from '../utils/reminderState';
 import {
   Send,
-  AlertTriangle,
   Phone,
   UsersRound,
   CalendarDays,
@@ -21,10 +25,52 @@ import {
   Radio,
   RotateCcw,
 } from 'lucide-react';
-import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig } from '../utils/openwaConfig';
+import {
+  resolveDesktopOpenWAApiKey,
+  resolveDesktopOpenWAServerUrl,
+  isLocalOpenWAUrl,
+} from '../utils/openwaConfig';
 import { getOpenWAConnection } from '../services/openwaConnection';
 
 import { useDashboardMetrics } from '../hooks/useDashboardMetrics';
+
+type OpenWADashboardStatus = 'checking' | 'online' | 'connecting' | 'offline';
+
+const APP_BOOT_TIME = Date.now();
+const LOCAL_STARTUP_GRACE_MS = 35000;
+const STARTING_SESSION_STATUSES = new Set([
+  'created',
+  'initializing',
+  'authenticating',
+  'starting',
+  'connecting',
+]);
+const openwaStatusCache = new Map<
+  string,
+  { status: OpenWADashboardStatus; issue: string; reachedServer: boolean }
+>();
+
+function isNetworkConnectionError(rawMessage: string): boolean {
+  return /^(failed to fetch|load failed|networkerror|fetch failed|the signal has been aborted|operation was aborted)/i.test(
+    rawMessage.trim(),
+  );
+}
+
+function formatConnectionIssue(rawMessage: string, sessionStatus?: string): string {
+  const msg = (rawMessage || '').trim();
+  if (sessionStatus === 'qr_ready') {
+    return 'Scan QR in OpenWA';
+  }
+  if (!msg) {
+    if (sessionStatus === 'disconnected') return 'WhatsApp disconnected';
+    if (sessionStatus === 'failed') return 'Session failed';
+    return 'OpenWA unavailable';
+  }
+  if (isNetworkConnectionError(msg)) {
+    return 'Server unreachable';
+  }
+  return msg;
+}
 
 interface DesktopDashboardProps {
   yearDataList: YearData[];
@@ -50,7 +96,16 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
 }) => {
   const metrics = useDashboardMetrics(yearDataList, expiringNotifications);
 
-  const [status, setStatus] = useState<'checking' | 'online' | 'connecting' | 'offline'>('checking');
+  const serverUrl = resolveDesktopOpenWAServerUrl(settings.whatsappAutomateUrl);
+  const apiKey = resolveDesktopOpenWAApiKey(settings.whatsappAutomateApiKey, serverUrl);
+  const sessionId = settings.whatsappAutomateSessionId?.trim() || 'default';
+  const mockOpenWA = settings.mockWhatsAppAutomate ?? false;
+  const endpointKey = `${serverUrl}|${sessionId}|${apiKey}|${mockOpenWA}`;
+  const cachedEndpoint = openwaStatusCache.get(endpointKey);
+
+  const [status, setStatus] = useState<OpenWADashboardStatus>(() =>
+    mockOpenWA ? 'online' : cachedEndpoint?.status ?? 'connecting',
+  );
   const [sendingState, setSendingState] = useState<{
     active: boolean;
     message?: string;
@@ -64,33 +119,10 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
     total: 0,
   });
 
-  const rawUrl = (settings.whatsappAutomateUrl || '').replace(/\/$/, '');
-  const serverUrl = rawUrl && !rawUrl.includes('railway.app') ? rawUrl : DEFAULT_OPENWA_SERVER_URL;
-  const apiKey = settings.whatsappAutomateApiKey || getElectronOpenWAConfig().apiKey || '';
-  const [connectionIssue, setConnectionIssue] = useState('');
-  const sessionId = settings.whatsappAutomateSessionId?.trim() || 'default';
-
-  const checkStatus = useCallback(async () => {
-    try {
-      const connection = await getOpenWAConnection({ url: serverUrl, apiKey, sessionId });
-      setStatus(connection.ready ? 'online' : 'connecting');
-      setConnectionIssue(connection.ready ? '' : connection.message);
-    } catch (error) {
-      setStatus('offline');
-      setConnectionIssue(error instanceof Error ? error.message : 'OpenWA could not be reached.');
-    }
-  }, [serverUrl, apiKey, sessionId]);
-
-  useEffect(() => {
-    setStatus('checking');
-    checkStatus();
-    const interval = setInterval(checkStatus, 8000);
-    return () => clearInterval(interval);
-  }, [checkStatus]);
-
-  const live = useRef({ sentReminders, yearDataList, settings, onSetSentReminders });
-  live.current = { sentReminders, yearDataList, settings, onSetSentReminders };
-  const running = useRef(false);
+  const [connectionIssue, setConnectionIssue] = useState(() =>
+    mockOpenWA ? '' : cachedEndpoint?.issue ?? '',
+  );
+  const serverReachableOnceRef = useRef<boolean>(cachedEndpoint?.reachedServer ?? false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -98,6 +130,93 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
       mounted.current = false;
     };
   }, []);
+
+  const applyConnectionState = useCallback(
+    (nextStatus: OpenWADashboardStatus, nextIssue: string, reachedServer: boolean) => {
+      serverReachableOnceRef.current = serverReachableOnceRef.current || reachedServer;
+      openwaStatusCache.set(endpointKey, {
+        status: nextStatus,
+        issue: nextIssue,
+        reachedServer: serverReachableOnceRef.current,
+      });
+      if (!mounted.current) return;
+      setStatus(nextStatus);
+      setConnectionIssue(nextIssue);
+    },
+    [endpointKey],
+  );
+
+  const checkStatus = useCallback(async (): Promise<OpenWADashboardStatus> => {
+    if (mockOpenWA) {
+      applyConnectionState('online', '', true);
+      return 'online';
+    }
+    const withinStartupGrace =
+      isLocalOpenWAUrl(serverUrl) &&
+      !serverReachableOnceRef.current &&
+      Date.now() - APP_BOOT_TIME < LOCAL_STARTUP_GRACE_MS;
+
+    try {
+      const connection = await getOpenWAConnection({ url: serverUrl, apiKey, sessionId }, 4000);
+      if (connection.ready) {
+        applyConnectionState('online', '', true);
+        return 'online';
+      }
+      const sessionStatus = (connection.session?.status || '').toLowerCase();
+      if (
+        STARTING_SESSION_STATUSES.has(sessionStatus) ||
+        (!sessionStatus && withinStartupGrace)
+      ) {
+        applyConnectionState('connecting', '', Boolean(connection.session));
+        return 'connecting';
+      }
+      applyConnectionState(
+        'offline',
+        formatConnectionIssue(connection.message, sessionStatus),
+        true,
+      );
+      return 'offline';
+    } catch (error) {
+      const rawMessage = error instanceof Error ? error.message : 'OpenWA could not be reached.';
+      if (withinStartupGrace && isNetworkConnectionError(rawMessage)) {
+        applyConnectionState('connecting', '', false);
+        return 'connecting';
+      }
+      applyConnectionState('offline', formatConnectionIssue(rawMessage), false);
+      return 'offline';
+    }
+  }, [serverUrl, apiKey, sessionId, mockOpenWA, applyConnectionState]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cached = openwaStatusCache.get(endpointKey);
+    serverReachableOnceRef.current = cached?.reachedServer ?? false;
+    setStatus(mockOpenWA ? 'online' : cached?.status ?? 'connecting');
+    setConnectionIssue(mockOpenWA ? '' : cached?.issue ?? '');
+
+    const poll = async () => {
+      const nextStatus = await checkStatus();
+      if (cancelled) return;
+      const delay =
+        !serverReachableOnceRef.current && nextStatus === 'connecting'
+          ? 900
+          : nextStatus === 'connecting' || nextStatus === 'checking'
+            ? 2000
+            : 8000;
+      timer = setTimeout(poll, delay);
+    };
+
+    poll();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [checkStatus, endpointKey, mockOpenWA]);
+
+  const live = useRef({ sentReminders, yearDataList, settings, onSetSentReminders });
+  live.current = { sentReminders, yearDataList, settings, onSetSentReminders };
+  const running = useRef(false);
   const pendingReminders = useMemo(
     () => dispatchCandidates(collectExpiringNotifications(yearDataList), sentReminders, 'pending'),
     [yearDataList, sentReminders],
@@ -114,11 +233,22 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   const allTimeMetrics = useMemo(() => dispatchSummary(sentReminders), [sentReminders]);
   const dailyCallList = useMemo(() => reminderCallList(yearDataList, sentReminders), [yearDataList, sentReminders]);
 
+  const safeDelayEnabled = isOpenWASafeDelayEnabled(settings);
+
   const toggleAutoReminders = () => {
     if (onUpdateSettings) {
       onUpdateSettings({
         ...settings,
         autoReminderEnabled: !settings.autoReminderEnabled,
+      });
+    }
+  };
+
+  const toggleSafeDelay = () => {
+    if (onUpdateSettings) {
+      onUpdateSettings({
+        ...settings,
+        openwaSafeDelay: !safeDelayEnabled,
       });
     }
   };
@@ -186,20 +316,25 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
 
   return (
     <div className="glass-scroll-page glass-dashboard-page">
-      {connectionIssue && (
-        <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
-          {connectionIssue}
-        </p>
-      )}
       <PageHeading
         title="Overview"
         description="Client records, renewals and reminders."
         action={
-          <span className={'glass-connection ' + status}>
-            <i />
-            OpenWA ·{' '}
-            {{ online: 'Connected', offline: 'Offline', checking: 'Checking…', connecting: 'Connecting…' }[status]}
-          </span>
+          <div className="glass-connection-group">
+            {connectionIssue && (
+              <span className={'glass-connection-issue ' + status} role="status" title={connectionIssue}>
+                <WarningTriangleSymbol size={14} />
+                <span>{connectionIssue}</span>
+              </span>
+            )}
+            <span className={'glass-connection ' + status}>
+              <i />
+              <span>
+                OpenWA ·{' '}
+                {{ online: 'Connected', offline: 'Offline', checking: 'Connecting…', connecting: 'Connecting…' }[status]}
+              </span>
+            </span>
+          </div>
         }
       />
       <div className="glass-overview-metrics" data-tour-id="tour-dashboard-metrics">
@@ -249,13 +384,23 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
         description="Automatic reminders for upcoming renewals."
         icon={<Radio size={22} />}
         action={
-          <div className="glass-switch-label">
-            <span>{settings.autoReminderEnabled ? 'Automation on' : 'Automation off'}</span>
-            <GlassSwitch
-              checked={settings.autoReminderEnabled ?? false}
-              onChange={toggleAutoReminders}
-              label="Automatic reminders"
-            />
+          <div className="glass-switch-group">
+            <div className="glass-switch-label" title="Random 5–10s pause between OpenWA messages to protect your WhatsApp account">
+              <span>{safeDelayEnabled ? 'Anti-ban delay on' : 'Anti-ban delay off'}</span>
+              <GlassSwitch
+                checked={safeDelayEnabled}
+                onChange={toggleSafeDelay}
+                label="Anti-ban random delay"
+              />
+            </div>
+            <div className="glass-switch-label">
+              <span>{settings.autoReminderEnabled ? 'Automation on' : 'Automation off'}</span>
+              <GlassSwitch
+                checked={settings.autoReminderEnabled ?? false}
+                onChange={toggleAutoReminders}
+                label="Automatic reminders"
+              />
+            </div>
           </div>
         }
       >
@@ -263,8 +408,9 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           <div className="glass-dispatch-copy">
             <h3>{pendingReminders.length} reminders waiting</h3>
             <p>
-              Automatic dispatch picks up new records as they sync, with a random 5–10-second pause between messages.
-              Confirmed failures wait 2 minutes before another automatic attempt.
+              {safeDelayEnabled
+                ? 'Automatic and notification OpenWA sends wait a random 5–10-second anti-ban pause between messages. Instant messages and client record buttons send immediately.'
+                : 'Anti-ban delay is turned off — all OpenWA reminders send immediately without pausing between messages.'}
             </p>
           </div>
           <div className="glass-dispatch-actions">
@@ -356,25 +502,33 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           <div className="glass-call-list">
             {dailyCallList.map((client, index) => (
               <article className="glass-call-row" key={index}>
-                <div>
+                <div className="glass-call-client">
                   <strong>{client.name}</strong>
                   <small>
                     {client.vehicle} · {client.document}
                   </small>
                   <a href={'tel:' + client.phone}>{client.phone}</a>
                 </div>
-                <span className="glass-badge amber">
-                  <AlertTriangle size={13} />
-                  {client.reason}
-                </span>
                 <div className="glass-call-actions">
-                  <a className="glass-button secondary" href={'tel:' + client.phone.replace(/\D/g, '')}>
-                    <Phone size={15} />
-                    Call
+                  <span className="glass-call-pill status">
+                    <WarningTriangleSymbol size={15} />
+                    <span>{client.reason}</span>
+                  </span>
+                  <a
+                    className="glass-call-pill call"
+                    href={'tel:' + client.phone.replace(/\D/g, '')}
+                    aria-label={`Call ${client.name}`}
+                  >
+                    <PhoneCallSymbol size={15} />
+                    <span>Call</span>
                   </a>
-                  <button className="glass-button green-soft" onClick={() => handleMarkAsCalled(client.item)}>
-                    <CheckCircle size={15} />
-                    Mark called
+                  <button
+                    type="button"
+                    className="glass-call-pill done"
+                    onClick={() => handleMarkAsCalled(client.item)}
+                  >
+                    <CheckCircleSymbol size={15} />
+                    <span>Mark called</span>
                   </button>
                 </div>
               </article>

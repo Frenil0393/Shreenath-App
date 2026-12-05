@@ -1,6 +1,6 @@
 import CategoryTransition from './desktop/CategoryTransition';
 import { forwardRef, useImperativeHandle } from 'react';
-import { RecordType, MessageTemplate, SentReminderEntry } from '../types';
+import { RecordType, MessageTemplate, SentReminderEntry, Settings } from '../types';
 import FormPage from './FormPage';
 
 export interface InstantMessagePageHandle {
@@ -12,6 +12,7 @@ interface InstantMessagePageProps {
   onSetSentReminders?: (value: SentReminderEntry[] | ((previous: SentReminderEntry[]) => SentReminderEntry[])) => void;
   templates: MessageTemplate;
   signature: string;
+  settings?: Settings;
   isBottomNavHidden?: boolean;
   keyboardHeight?: number;
   onTextInputFocusChange?: (isFocused: boolean) => void;
@@ -27,6 +28,7 @@ const InstantMessagePage = forwardRef<InstantMessagePageHandle, InstantMessagePa
       onSetSentReminders,
       templates,
       signature,
+      settings,
       isBottomNavHidden = false,
       keyboardHeight = 0,
       onTextInputFocusChange,
@@ -43,6 +45,7 @@ const InstantMessagePage = forwardRef<InstantMessagePageHandle, InstantMessagePa
               onSetSentReminders={onSetSentReminders}
               templates={templates}
               signature={signature}
+              settings={settings}
               isBottomNavHidden={isBottomNavHidden}
               keyboardHeight={keyboardHeight}
               onTextInputFocusChange={onTextInputFocusChange}

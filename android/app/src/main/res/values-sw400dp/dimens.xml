@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_small_side">166dp</dimen>
+    <dimen name="widget_medium_height">166dp</dimen>
+    <dimen name="widget_large_side">338dp</dimen>
+    <dimen name="widget_bar_height">64dp</dimen>
+</resources>

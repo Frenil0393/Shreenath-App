@@ -1,23 +1,17 @@
 import { dismissReminderKeys, handledReminderKeys, reminderKey } from '../utils/reminderState';
-import { supportsOpenWA } from '../utils/platformCapabilities';
 import NotificationsView from './desktop/NotificationsView';
 import MobileNotificationsView from './mobile/MobileNotificationsView';
 import { useDesktopLayout } from '../hooks/useDesktopLayout';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
-import { MessageTemplate, RecordType, SendChannel, SentReminderEntry, YearData } from '../types';
+import { DEFAULT_TEMPLATES, MessageTemplate, RecordType, SendChannel, SentReminderEntry, YearData } from '../types';
 import type { Settings as SettingsType } from '../types';
-import { collectExpiringNotifications, notificationStatus, ExpiryNotification } from '../utils/notifications';
+import { collectExpiringNotifications, notificationStatus, ExpiryNotification, showNotification } from '../utils/notifications';
 import { formatMessageDate } from '../utils/template';
 import { NotificationDetail } from './NotificationDetail';
 import { NotificationListItem } from './NotificationItem';
 import ConfirmationModal from './ConfirmationModal';
-import { openWhatsAppLink } from '../utils/whatsapp';
-import { sendAutomatedWhatsApp } from '../services/whatsappAutomate';
-import { openWARequest } from '../services/openwaConnection';
-import { dispatchReminder } from '../services/reminderQueue';
-import { showNotification } from '../utils/notifications';
-import { getElectronOpenWAConfig, DEFAULT_OPENWA_SERVER_URL } from '../utils/openwaConfig';
+import { sendDesktopWhatsApp } from '../services/desktopWhatsApp';
 
 interface NotificationPageProps {
   yearDataList: YearData[];
@@ -319,7 +313,7 @@ export default function NotificationPage({
       const vehicleNumberText = formatVehicleNumber(record.vehicleNumber);
       const formattedDate = formatMessageDate(notification.expiryDate) || notification.expiryDate;
 
-      let message = templates[type]
+      let message = (templates?.[type] || DEFAULT_TEMPLATES[type] || '')
         .replace('[Client Name]', record.clientName)
         .replace('[Vehicle Number]', vehicleNumberText)
         .replace('[Expiry Date]', formattedDate)
@@ -339,70 +333,28 @@ export default function NotificationPage({
 
       const phoneWithCode = phone.length === 10 ? `91${phone}` : phone;
 
-      // ── Try OpenWA API first (desktop / Electron) ──────────────────────────
-      const rawUrl = (settings?.whatsappAutomateUrl || '').replace(/\/$/, '');
-      const serverUrl = rawUrl && !rawUrl.includes('railway.app') ? rawUrl : DEFAULT_OPENWA_SERVER_URL;
-      const apiKey = settings?.whatsappAutomateApiKey || getElectronOpenWAConfig().apiKey || '';
-      const isDesktopApp = typeof window !== 'undefined' && !!(window as any).electronAPI;
-      // Mobile opens WhatsApp directly, even when desktop settings are synced.
-      const openwaEnabled = supportsOpenWA() && (isDesktopApp || !!rawUrl);
+      const outcome = await sendDesktopWhatsApp({
+        phoneWithCode,
+        message,
+        settings,
+      });
 
-      if (openwaEnabled) {
-        try {
-          const health = await openWARequest({ url: serverUrl, apiKey }, '/health', {}, 5000)
-            .then(({ response }) => response)
-            .catch(() => null);
-
-          if (health?.ok) {
-            if (settings) {
-              try {
-                const dispatched = await dispatchReminder({
-                  candidate: notification,
-                  settings: { ...settings, whatsappAutomateUrl: serverUrl, whatsappAutomateApiKey: apiKey },
-                  message,
-                  history: () => sentReminders,
-                  save: (entry) => onSetSentReminders((prev) => [entry, ...prev.filter((e) => e.id !== entry.id)]),
-                });
-                if (dispatched.skipped) showNotification('Reminder', dispatched.skipped);
-                setViewMode('sent');
-              } catch (error) {
-                showNotification(
-                  'Reminder paused',
-                  error instanceof Error ? error.message : 'Shared connection unavailable.',
-                );
-              }
-              return true;
-            }
-            const result = await sendAutomatedWhatsApp(phoneWithCode, message, {
-              enabled: true,
-              url: serverUrl,
-              apiKey,
-              sessionId: 'default',
-            });
-            if (item) {
-              recordSentReminder(item, 'whatsapp', result.status, result.error, result.deliveryUncertain);
-            }
-            return true; // OpenWA handled it
-          }
-        } catch {
-          // Server unreachable — fall through to link opener
+      if (outcome.transport === 'openwa') {
+        if (outcome.deliveryStatus === 'success') {
+          showNotification('Reminder sent', record.clientName);
+        } else if (outcome.deliveryStatus === 'failed_no_whatsapp') {
+          showNotification('Call needed', `${record.clientName} has no WhatsApp account.`);
+        } else {
+          showNotification('Reminder status', outcome.deliveryError || 'Send failed.');
         }
       }
 
-      // ── Fallback: open wa.me link ──────────────────────────────────────────
-      openWhatsAppLink(phoneWithCode, message);
-      return false; // fallback used
+      if (item) {
+        recordSentReminder(item, 'whatsapp', outcome.deliveryStatus, outcome.deliveryError, outcome.deliveryUncertain);
+      }
+      return true;
     },
-    [
-      templates,
-      applySignaturePlaceholder,
-      formatVehicleNumber,
-      settings,
-      recordSentReminder,
-      simulateDelivery,
-      sentReminders,
-      onSetSentReminders,
-    ],
+    [templates, applySignaturePlaceholder, formatVehicleNumber, settings, recordSentReminder, simulateDelivery],
   );
 
   const sendSMSMessage = useCallback(
@@ -412,7 +364,7 @@ export default function NotificationPage({
       const vehicleNumberText = formatVehicleNumber(record.vehicleNumber);
       const formattedDate = formatMessageDate(notification.expiryDate) || notification.expiryDate;
 
-      let message = templates[type]
+      let message = (templates?.[type] || DEFAULT_TEMPLATES[type] || '')
         .replace('[Client Name]', record.clientName)
         .replace('[Vehicle Number]', vehicleNumberText)
         .replace('[Expiry Date]', formattedDate)
@@ -483,8 +435,7 @@ export default function NotificationPage({
       if (!item.phoneNumber?.replace(/\D/g, '') || sending.current.has(item.id)) return;
       sending.current.add(item.id);
       try {
-        const usedOpenWA = await sendWhatsAppMessage(item.source, item);
-        if (!usedOpenWA) recordSentReminder(item, 'whatsapp', 'opened');
+        await sendWhatsAppMessage(item.source, item);
       } finally {
         sending.current.delete(item.id);
       }

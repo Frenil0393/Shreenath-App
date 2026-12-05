@@ -1,7 +1,7 @@
 {
   "name": "shreenath-auto",
   "productName": "Shreenath Auto",
-  "version": "5.2.0",
+  "version": "5.4.0",
   "description": "Shreenath Auto - Client Record & Messaging App",
   "type": "module",
   "main": "electron/main.cjs",
@@ -15,7 +15,7 @@
     "build:desktop-win7": "node scripts/swap-electron-main.cjs win7 && npm run build:web && npm run build:openwa-win7 && electron-builder --win --config electron-builder-win7.json && node scripts/swap-electron-main.cjs modern",
     "icon:generate": "node scripts/generate-icon.cjs",
     "icon:mobile": "node scripts/generate-mobile-icons.cjs && node scripts/generate-splash.cjs",
-    "electron:dev": "electron .",
+    "electron:dev": "node node_modules/electron/cli.js .",
     "preview": "vite preview",
     "android": "npm run build && npx cap sync android && npx cap open android",
     "ios": "npm run build && npx cap sync ios && npx cap open ios",
@@ -68,7 +68,7 @@
   "build": {
     "appId": "com.shreenath.auto.desktop",
     "productName": "Shreenath Auto",
-    "copyright": "Copyright © 2026 Shreenath Developers",
+    "copyright": "Copyright Â© 2026 Shreenath Developers",
     "npmRebuild": false,
     "asar": true,
     "asarUnpack": [
@@ -77,12 +77,24 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "!electron/wa-wrapper.cjs"
+      "!electron/wa-wrapper.cjs",
+      "!node_modules/@capacitor/**",
+      "!node_modules/@capacitor*/**",
+      "!node_modules/firebase/**",
+      "!node_modules/@firebase/**",
+      "!node_modules/jspdf/**",
+      "!node_modules/lucide-react/**",
+      "!node_modules/motion/**",
+      "!node_modules/pdfjs-dist/**",
+      "!node_modules/react/**",
+      "!node_modules/react-dom/**",
+      "!**/android/build/**",
+      "!**/ios/**"
     ],
     "extraResources": [
       {
-        "from": "build/OpenWA.zip",
-        "to": "OpenWA.zip"
+        "from": "build/OpenWA-win64",
+        "to": "OpenWA"
       },
       {
         "from": "build/small-light.ico",

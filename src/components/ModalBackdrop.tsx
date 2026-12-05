@@ -14,7 +14,7 @@ import { appleCloseTransition, appleUnitSpring, clamp01, scheduleAfterColdFrame 
 
 type Props = HTMLAttributes<HTMLDivElement> & { dialogRef?: RefObject<HTMLElement> };
 
-// One owner for enter/exit sync. Progress drives scrim blur (0 -> 6px), scrim opacity,
+// One owner for enter/exit sync. Progress drives subtle scrim blur (2.5px) opacity,
 // and panel entrance/exit curves together while remaining cleanly interruptible.
 export default function ModalBackdrop({ children, className = '', dialogRef, ...props }: Props) {
   const layer = useRef<HTMLDivElement>(null);

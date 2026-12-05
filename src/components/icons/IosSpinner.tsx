@@ -6,8 +6,8 @@ interface IosSpinnerProps {
 }
 
 /**
- * Iconic Apple iOS Activity Indicator (UIActivityIndicatorView)
- * Renders the authentic 8-spoke circular grey Apple loading wheel with discrete stepped rotation.
+ * Circular Activity Indicator
+ * Renders the 8-spoke circular grey loading wheel with discrete stepped rotation.
  */
 export default function IosSpinner({
   size = 20,
@@ -30,7 +30,7 @@ export default function IosSpinner({
       fill={color}
       aria-hidden={ariaLabel ? undefined : true}
     >
-      {/* 8 authentic iOS pill spokes with graded opacity */}
+      {/* 8 pill spokes with graded opacity */}
       <rect x="10.75" y="1.5" width="2.5" height="5.5" rx="1.25" opacity="1.0" />
       <rect x="10.75" y="1.5" width="2.5" height="5.5" rx="1.25" transform="rotate(45 12 12)" opacity="0.875" />
       <rect x="10.75" y="1.5" width="2.5" height="5.5" rx="1.25" transform="rotate(90 12 12)" opacity="0.75" />

@@ -317,11 +317,11 @@ export default function DesktopPendingView({
       {/* Table / Cards Surface */}
       <div
         ref={containerRef}
-        className="flex-1 overflow-y-auto rounded-2xl border border-black/10 dark:border-white/10 bg-white/40 dark:bg-[#1c1c1e]/40 backdrop-blur-xl relative"
+        className="flex-1 overflow-y-auto rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--desk-glass)] relative"
       >
         {filteredRecords.length > 0 ? (
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="sticky top-0 z-10 bg-white/80 dark:bg-[#1c1c1e]/90 backdrop-blur-md border-b border-black/5 dark:border-white/10 text-[#8e8e93] uppercase tracking-wider font-semibold">
+            <thead className="sticky top-0 z-10 bg-[var(--apple-parchment)] border-b border-black/5 dark:border-white/10 text-[#8e8e93] uppercase tracking-wider font-semibold">
               <tr>
                 <th className="py-3 px-4">Vehicle</th>
                 <th className="py-3 px-4">Vehicle Name</th>
@@ -395,7 +395,7 @@ export default function DesktopPendingView({
                         </div>
                       </td>
 
-                      {/* Mobile Input — Compact Apple Capsule Pill */}
+                      {/* Mobile Input — Compact Capsule Pill */}
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-1.5 max-w-[170px]">
                           <div

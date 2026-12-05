@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, nativeTheme, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const isOpenWABrowserHost = process.argv.includes('--openwa-browser');
@@ -6,15 +6,22 @@ const { SecureConfig } = require('./secure-config.cjs');
 const { DeviceAPIManager } = require('./device-api-manager.cjs');
 const {
   getSystemRuntimeInfo,
+  readOpenWADiskApiKey,
   registerRuntimeIpc,
+  buildCustomWindowOptions,
+  registerWindowControlIpc,
+  attachCustomWindowStateEvents,
   registerUpdateIpc,
   configureWindowLinks,
   installDownloadedUpdate,
   resolveOpenWAKey,
   buildOpenWAEnv,
+  prepareOpenWALogFile,
   isOpenWAHealthy,
   stopOpenWAServerGracefully,
-  extractOpenWAArchiveAsync,
+  registerAppShutdownLifecycle,
+  resolvePackagedOpenWAEntry,
+  scheduleLegacyOpenWACleanup,
 } = require('./openwa-lifecycle.cjs');
 const { createPdfIntakeService } = require('./pdf-intake-service.cjs');
 const {
@@ -26,12 +33,27 @@ const {
   createBackgroundService,
 } = require('./background-service.cjs');
 
+const USE_CUSTOM_WINDOW_FRAME = process.platform === 'win32';
+
 let config = null;
 let deviceApiManager = null;
 let OPENWA_API_KEY = '';
 let backgroundService = null;
 let pdfIntakeService = null;
 let gotSingleInstanceLock = true;
+let activeOpenwaPort = 2785;
+let waServerProcess = null;
+let waShuttingDown = false;
+let stopAllForUpdate = null;
+
+async function stopLocalOpenWAServer() {
+  if (!waServerProcess || waShuttingDown) return;
+  waShuttingDown = true;
+
+  const proc = waServerProcess;
+  waServerProcess = null;
+  await stopOpenWAServerGracefully(proc, { port: activeOpenwaPort, apiKey: OPENWA_API_KEY });
+}
 
 if (!isOpenWABrowserHost) {
   applyBackgroundCommandLineSwitches(app);
@@ -59,38 +81,36 @@ if (!isOpenWABrowserHost && gotSingleInstanceLock) {
   });
   pdfIntakeService = createPdfIntakeService({ ipcMain, dialog, BrowserWindow });
 
-  OPENWA_API_KEY = resolveOpenWAKey(deviceApiManager);
+  activeOpenwaPort = 2785;
+  OPENWA_API_KEY = resolveOpenWAKey(deviceApiManager, app.getPath('userData'));
   process.env.OPENWA_API_KEY = OPENWA_API_KEY;
-  registerRuntimeIpc(ipcMain, { getApiKey: () => OPENWA_API_KEY });
+  registerRuntimeIpc(ipcMain, {
+    getApiKey: () => OPENWA_API_KEY,
+    getServerUrl: () => `http://localhost:${activeOpenwaPort}`,
+    hasCustomWindowControls: () => USE_CUSTOM_WINDOW_FRAME,
+  });
+  registerWindowControlIpc(ipcMain, BrowserWindow);
   backgroundService.registerIpc();
   pdfIntakeService.registerIpc();
+  ({ stopAllForUpdate } = registerAppShutdownLifecycle({
+    app,
+    powerMonitor,
+    backgroundService,
+    pdfIntakeService,
+    hasActiveServer: () => Boolean(waServerProcess && !waShuttingDown),
+    stopServer: stopLocalOpenWAServer,
+    logPrefix: '[Electron Win7]',
+  }));
   registerUpdateIpc(ipcMain, {
     app,
     shell,
-    stopServer: async () => {
-      backgroundService.markQuitting();
-      pdfIntakeService.stopWatcher();
-      await stopLocalOpenWAServer();
-    },
+    stopServer: stopAllForUpdate,
   });
 }
 
 const DESKTOP_EXPORT_ROOT = path.join('D:\\', 'Shreenath Files');
 const DESKTOP_PDF_FOLDER = path.join(DESKTOP_EXPORT_ROOT, 'Pdf');
 const DESKTOP_BACKUP_FOLDER = path.join(DESKTOP_EXPORT_ROOT, 'Backup');
-
-let waServerProcess = null;
-let waShuttingDown = false;
-
-async function stopLocalOpenWAServer() {
-  if (waShuttingDown) return;
-  if (!waServerProcess) return;
-  waShuttingDown = true;
-
-  const proc = waServerProcess;
-  waServerProcess = null;
-  await stopOpenWAServerGracefully(proc, { port: 2785, apiKey: OPENWA_API_KEY });
-}
 
 function ensureDirectorySync(directoryPath) {
   if (!fs.existsSync(directoryPath)) {
@@ -105,11 +125,7 @@ if (!isOpenWABrowserHost && gotSingleInstanceLock) {
       buffer,
       app,
       shell,
-      stopServer: async () => {
-        backgroundService.markQuitting();
-        pdfIntakeService.stopWatcher();
-        await stopLocalOpenWAServer();
-      },
+      stopServer: stopAllForUpdate,
     }),
   );
 
@@ -181,6 +197,7 @@ function createWindow({ show = true } = {}) {
     height: 800,
     show,
     autoHideMenuBar: true,
+    ...buildCustomWindowOptions({ useCustomFrame: USE_CUSTOM_WINDOW_FRAME, nativeTheme }),
     icon: backgroundService.getWindowIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -197,6 +214,10 @@ function createWindow({ show = true } = {}) {
 
   configureWindowLinks(win, shell);
   backgroundService.attachWindow(win);
+
+  if (USE_CUSTOM_WINDOW_FRAME) {
+    attachCustomWindowStateEvents(win);
+  }
 
   const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
   win.loadFile(indexPath).catch((err) => {
@@ -227,6 +248,23 @@ if (isOpenWABrowserHost) {
     backgroundService.ensureTray();
     void pruneOldBackups(getDocumentsShreenathFolder(app), 7);
 
+    const { prepareOpenWAServerTarget } = require('./openwa-health.cjs');
+    const diskKey = readOpenWADiskApiKey([app.getPath('userData'), path.join(__dirname, '..', 'OpenWA')]);
+    let openwaTarget = { alreadyRunning: false, port: 2785 };
+    try {
+      openwaTarget = await prepareOpenWAServerTarget({
+        preferredPort: 2785,
+        isHealthyFn: isOpenWAHealthy,
+        stopFn: stopOpenWAServerGracefully,
+        apiKey: OPENWA_API_KEY,
+        candidateKeys: diskKey ? [diskKey] : [],
+        logPrefix: '[Electron Win7]',
+      });
+    } catch (err) {
+      console.warn('[Electron Win7] Port resolution fallback:', err?.message || err);
+    }
+    activeOpenwaPort = openwaTarget.port;
+
     const startHidden =
       isStartupHiddenLaunch(process.argv, app) && backgroundService.getPublicSettings().runInBackground;
     createWindow({ show: !startHidden });
@@ -243,29 +281,27 @@ if (isOpenWABrowserHost) {
       ensureDirectorySync(dataFolder);
 
       const logFileDir = path.join(app.getPath('userData'), 'logs');
-      ensureDirectorySync(logFileDir);
-      const logFilePath = path.join(logFileDir, 'openwa.log');
+      const logFilePath = prepareOpenWALogFile(logFileDir, fs);
 
-      const { resolveReusableOrRestartOpenWA } = require('./openwa-health.cjs');
-      const alreadyRunning = await resolveReusableOrRestartOpenWA({
-        port: 2785,
-        isHealthyFn: isOpenWAHealthy,
-        stopFn: stopOpenWAServerGracefully,
-        apiKey: OPENWA_API_KEY,
-        logPrefix: '[Electron Win7]',
-      });
-
-      if (alreadyRunning) {
-        console.log('[Electron Win7] Reusing existing healthy OpenWA server on port 2785.');
+      if (openwaTarget.alreadyRunning) {
+        console.log(`[Electron Win7] Reusing existing healthy OpenWA server on port ${activeOpenwaPort}.`);
       } else {
         const targetCwd = path.join(__dirname, '..', 'OpenWA');
-        const waServerPath = app.isPackaged
-          ? await extractOpenWAArchiveAsync({
-              zipPath: path.join(process.resourcesPath, 'OpenWA.zip'),
+        const { waServerPath, cwd: resolvedCwd, fromResources } = app.isPackaged
+          ? await resolvePackagedOpenWAEntry({
+              resourcesPath: process.resourcesPath,
               destOpenWAFolder,
+              dataFolder,
               config,
             })
-          : path.join(targetCwd, 'dist', 'main.js');
+          : {
+              waServerPath: path.join(targetCwd, 'dist', 'main.js'),
+              cwd: targetCwd,
+              fromResources: false,
+            };
+        if (fromResources) {
+          scheduleLegacyOpenWACleanup(destOpenWAFolder);
+        }
 
         const useWin7Runner = runtimeInfo.usesLegacyRuntime;
         const runnerPath = app.isPackaged
@@ -280,12 +316,13 @@ if (isOpenWABrowserHost) {
 
         console.log('[Electron Win7] Starting full OpenWA server:', launchTarget, 'entry:', waServerPath);
         console.log('[Electron Win7] OpenWA Data Folder:', dataFolder);
+        console.log('[Electron Win7] OpenWA Target Port:', activeOpenwaPort);
 
         const childEnv = {
           ...buildOpenWAEnv({
             dataFolder,
             apiKey: OPENWA_API_KEY,
-            port: '2785',
+            port: String(activeOpenwaPort),
             detectBrowser: !useWin7Runner,
           }),
           ...(useWin7Runner
@@ -299,16 +336,12 @@ if (isOpenWABrowserHost) {
             : {}),
         };
 
-        try {
-          fs.writeFileSync(logFilePath, '');
-        } catch (e) {}
-
         // Fork the server process using child_process (Electron 22 compatible)
         const { fork } = require('child_process');
         waServerProcess = fork(launchTarget, [], {
           silent: true,
           env: childEnv,
-          cwd: app.isPackaged ? destOpenWAFolder : targetCwd,
+          cwd: resolvedCwd,
         });
 
         if (waServerProcess.stdout) {
@@ -348,7 +381,7 @@ if (isOpenWABrowserHost) {
 
         const verifyTimer = setTimeout(async () => {
           try {
-            const isHealthy = await config.verifyOpenWAServer(2785, 5);
+            const isHealthy = await config.verifyOpenWAServer(activeOpenwaPort, 5);
             if (!isHealthy) {
               console.error('[Electron] OpenWA server failed startup verification');
               fs.appendFileSync(logFilePath, '[VERIFICATION FAILED] OpenWA server did not respond to health check\n');
@@ -356,7 +389,7 @@ if (isOpenWABrowserHost) {
           } catch (err) {
             console.error('[Electron] Error verifying OpenWA server:', err.message);
           }
-        }, 15000);
+        }, 20000);
         verifyTimer.unref?.();
       }
     } catch (e) {
@@ -367,21 +400,6 @@ if (isOpenWABrowserHost) {
         fs.appendFileSync(logFilePath, `[FATAL STARTUP ERROR] ${e.message}\n${e.stack}\n`);
       }
     }
-  });
-
-  app.on('before-quit', function (event) {
-    backgroundService.markQuitting();
-    pdfIntakeService.stopWatcher();
-    if (!waServerProcess || waShuttingDown) {
-      backgroundService.destroyTray();
-      return;
-    }
-    event.preventDefault();
-    console.log('[Electron Win7] Gracefully shutting down local WhatsApp server...');
-    stopLocalOpenWAServer().finally(() => {
-      backgroundService.destroyTray();
-      app.quit();
-    });
   });
 
   app.on('window-all-closed', function () {

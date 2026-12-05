@@ -32,7 +32,16 @@ export function useDialogFocus(open: boolean, panel: RefObject<HTMLElement>) {
     node.addEventListener('keydown', trap);
     return () => {
       node.removeEventListener('keydown', trap);
-      if (prior?.isConnected) prior.focus({ preventScroll: true });
+      const isTouch =
+        typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches;
+      const focusInsideDialog = node.contains(document.activeElement) || document.activeElement === document.body;
+      if (
+        focusInsideDialog &&
+        prior?.isConnected &&
+        !(isTouch && prior.matches('input, textarea, select'))
+      ) {
+        prior.focus({ preventScroll: true });
+      }
     };
   }, [open, panel]);
 }

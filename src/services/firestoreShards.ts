@@ -2,7 +2,9 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   serverTimestamp,
   setDoc,
@@ -114,33 +116,53 @@ export interface AdaptiveReadResult {
   chunks: Map<string, DocumentData>;
   rootData: DocumentData | null;
   usingShards: boolean;
+  fromCache?: boolean;
 }
 
 /**
  * Reads subcollection `chunks` when rules permit, gracefully falling back to root doc otherwise.
  */
-export async function readAdaptiveDocument(collectionName: string, docId: string): Promise<AdaptiveReadResult | null> {
+export async function readAdaptiveDocument(
+  collectionName: string,
+  docId: string,
+  options?: { fromServer?: boolean },
+): Promise<AdaptiveReadResult | null> {
   if (!firebaseFirestore) return null;
   const rootRef = doc(firebaseFirestore, collectionName, docId);
   const chunksRef = collection(firebaseFirestore, collectionName, docId, 'chunks');
 
-  const rootSnap = await getDoc(rootRef);
+  const rootSnap = options?.fromServer ? await getDocFromServer(rootRef) : await getDoc(rootRef);
   const rootData = rootSnap.exists() ? rootSnap.data() : null;
 
   if (detectedShardSupport === false) {
-    return { chunks: new Map(), rootData, usingShards: false };
+    return {
+      chunks: new Map(),
+      rootData,
+      usingShards: false,
+      fromCache: rootSnap.metadata.fromCache,
+    };
   }
 
   try {
-    const chunksSnap = await getDocs(chunksRef);
+    const chunksSnap = options?.fromServer ? await getDocsFromServer(chunksRef) : await getDocs(chunksRef);
     setShardSupport(true);
     const chunks = new Map<string, DocumentData>();
     chunksSnap.forEach((d) => chunks.set(d.id, d.data()));
-    return { chunks, rootData, usingShards: true };
+    return {
+      chunks,
+      rootData,
+      usingShards: true,
+      fromCache: rootSnap.metadata.fromCache || chunksSnap.metadata.fromCache,
+    };
   } catch (err) {
     if (isPermissionDeniedError(err)) {
       setShardSupport(false);
-      return { chunks: new Map(), rootData, usingShards: false };
+      return {
+        chunks: new Map(),
+        rootData,
+        usingShards: false,
+        fromCache: rootSnap.metadata.fromCache,
+      };
     }
     throw err;
   }
@@ -160,8 +182,10 @@ export function subscribeAdaptiveDocument(
   const chunksRef = collection(firebaseFirestore, collectionName, docId, 'chunks');
 
   let rootResolved = false;
+  let rootFromCache = false;
   let rootData: DocumentData | null = null;
   let chunksResolved = detectedShardSupport === false;
+  let chunksFromCache = false;
   let chunksBlocked = detectedShardSupport === false;
   const chunkMap = new Map<string, DocumentData>();
   let unsubChunks: Unsubscribe | null = null;
@@ -173,6 +197,7 @@ export function subscribeAdaptiveDocument(
       chunks: new Map(chunkMap),
       rootData,
       usingShards: !chunksBlocked,
+      fromCache: rootFromCache || chunksFromCache,
     });
   };
 
@@ -180,6 +205,7 @@ export function subscribeAdaptiveDocument(
     rootRef,
     (snap) => {
       rootResolved = true;
+      rootFromCache = snap.metadata.fromCache;
       rootData = snap.exists() ? snap.data() : null;
       emitIfReady();
     },
@@ -194,6 +220,7 @@ export function subscribeAdaptiveDocument(
       (snap) => {
         setShardSupport(true);
         chunksResolved = true;
+        chunksFromCache = snap.metadata.fromCache;
         chunkMap.clear();
         snap.forEach((d) => chunkMap.set(d.id, d.data()));
         emitIfReady();
@@ -202,6 +229,7 @@ export function subscribeAdaptiveDocument(
         if (isPermissionDeniedError(err)) {
           setShardSupport(false);
           chunksBlocked = true;
+          chunksFromCache = false;
           chunksResolved = true;
           chunkMap.clear();
           emitIfReady();

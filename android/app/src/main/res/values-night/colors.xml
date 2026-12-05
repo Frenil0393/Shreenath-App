@@ -2,4 +2,41 @@
 <resources>
     <color name="navigation_bar_color">#00000000</color>
     <color name="navigation_bar_divider_color">#00000000</color>
+
+    <!-- App Dark Widget Palette (Clean Minimal Dark Tokens) -->
+    <color name="widget_card_bg">#1C1C1E</color>
+    <color name="widget_card_stroke">#1FFFFFFF</color>
+    <color name="widget_sub_bg">#2C2C2E</color>
+    <color name="widget_sub_stroke">#1FFFFFFF</color>
+    <color name="widget_ink">#F5F5F7</color>
+    <color name="widget_muted">#A1A1A6</color>
+    <color name="widget_divider">#1FFFFFFF</color>
+
+    <color name="widget_blue">#2997FF</color>
+    <color name="widget_blue_action">#0A84FF</color>
+    <color name="widget_blue_fill">#2E2997FF</color>
+
+    <color name="widget_green">#32D74B</color>
+    <color name="widget_wa">#25D366</color>
+    <color name="widget_wa_btn">#22C55E</color>
+    <color name="widget_green_fill">#2932D74B</color>
+
+    <color name="widget_purple">#DA8FFF</color>
+    <color name="widget_purple_fill">#2EDA8FFF</color>
+
+    <color name="widget_orange">#FFB340</color>
+    <color name="widget_orange_dot">#FF9F0A</color>
+    <color name="widget_orange_fill">#2EFFB340</color>
+
+    <color name="widget_red">#FF6961</color>
+    <color name="widget_red_dot">#FF453A</color>
+    <color name="widget_red_fill">#2EFF453A</color>
+
+    <color name="widget_tab_pill_bg">#1C1C1E</color>
+    <color name="widget_tab_bubble">#2D3139</color>
+    <color name="widget_tab_active_ink">#FFFFFF</color>
+    <color name="widget_tab_idle_ink">#B3FFFFFF</color>
+
+    <color name="widget_sec_btn_bg">#2A2A2C</color>
+    <color name="widget_sec_btn_stroke">#1FFFFFFF</color>
 </resources>

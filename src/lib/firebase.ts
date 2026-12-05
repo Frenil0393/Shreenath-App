@@ -104,3 +104,11 @@ export const firebaseFirestore = firestore;
 export const isFirebaseConfigured = Boolean(app);
 export const firebasePersistenceReady = (persistencePromise ?? Promise.resolve()).catch(() => undefined);
 export const isPersistenceConfigured = persistenceConfigured;
+
+/** Waits for Firebase Auth persistence setup and initial IndexedDB state restoration. */
+export async function waitForAuthPersistence(): Promise<void> {
+  await firebasePersistenceReady;
+  if (auth && typeof (auth as Auth & { authStateReady?: () => Promise<void> }).authStateReady === 'function') {
+    await (auth as Auth & { authStateReady: () => Promise<void> }).authStateReady().catch(() => undefined);
+  }
+}

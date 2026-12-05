@@ -1,7 +1,7 @@
-// Shared Apple / iOS motion curves, springs, and backdrop blur helpers.
-export const APPLE_BACKDROP_MAX_BLUR = 6;
+// Shared motion curves, springs, and backdrop blur helpers.
+export const APPLE_BACKDROP_MAX_BLUR = 2.5;
 
-// Canonical iOS sheet & navigation presentation Bezier curve.
+// Canonical sheet & navigation presentation Bezier curve.
 export const APPLE_IOS_EASE = [0.32, 0.72, 0, 1] as const;
 
 // Animate only composited properties; never animate layout dimensions.
@@ -82,7 +82,7 @@ export function scheduleAfterColdFrame(waitForFirstPaint: boolean, onStart: () =
   };
 }
 
-/** Apple Designing Fluid Interfaces exponential deceleration projection. */
+/** Exponential deceleration projection for fluid gesture momentum. */
 export function projectMomentum(position: number, velocity: number, decelerationRate = 0.993): number {
   return position + ((velocity / 1000) * decelerationRate) / (1 - decelerationRate);
 }
@@ -95,8 +95,10 @@ export function shouldDismissDrag(
   velocityThreshold = 260,
   projectionThreshold = 110,
 ): boolean {
+  if (offset < 4 && velocity <= velocityThreshold) return false;
   if (velocity > velocityThreshold) return true;
-  if (velocity < -40) return false;
+  if (velocity < -180) return false;
+  if (velocity < -40 && offset < distanceThreshold) return false;
   return offset > distanceThreshold || projectMomentum(offset, velocity) > projectionThreshold;
 }
 

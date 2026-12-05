@@ -231,6 +231,7 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
   // read-modify-write and rapid edits must remain latest-write-wins; sharing one chain also preserves
   // order when different mutation kinds for the same message arrive together.
   private messageMutationChains: Map<string, Promise<void>> = new Map();
+  private autoStartCancelled = false;
 
   constructor(
     @InjectRepository(Session, 'data')
@@ -283,6 +284,7 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
   }
 
   async onApplicationBootstrap(): Promise<void> {
+    this.autoStartCancelled = false;
     // Start the liveness watchdog FIRST: it must run even when auto-start is disabled (sessions can
     // be started via the API at any time), so it can't sit behind the auto-start early-return below.
     this.startWatchdog();
@@ -295,12 +297,28 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
 
     if (sessions.length === 0) return;
 
+    const task = this.runAutoStartSessions(sessions);
+    // Allow embedded desktop launchers to bind the HTTP/dashboard port immediately while saved
+    // sessions launch and reconnect asynchronously in the background.
+    if (process.env.OPENWA_NON_BLOCKING_AUTOSTART === 'true') {
+      void task.catch(err =>
+        this.logger.warn('Background auto-start interrupted', err instanceof Error ? err.message : String(err)),
+      );
+      return;
+    }
+    await task;
+  }
+
+  private async runAutoStartSessions(sessions: Session[]): Promise<void> {
     this.logger.log(`Auto-starting ${sessions.length} previously authenticated session(s)`, {
       action: 'auto_start',
       count: sessions.length,
     });
 
     for (let i = 0; i < sessions.length; i++) {
+      if (this.autoStartCancelled || this.shutdownService?.isShuttingDown()) {
+        break;
+      }
       const session = sessions[i];
       try {
         await this.start(session.id);
@@ -314,15 +332,24 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
           sessionId: session.id,
           action: 'auto_start_failed',
         });
+        // Retry failed auto-starts using exponential backoff (e.g. Windows boot before Wi-Fi/DNS comes online)
+        if (!this.autoStartCancelled && !this.shutdownService?.isShuttingDown()) {
+          if (!this.reconnectStates.has(session.id)) {
+            const { maxAttempts, baseDelay } = resolveReconnectConfig(session.config ?? null);
+            this.reconnectStates.set(session.id, { attempts: 0, timer: null, maxAttempts, baseDelay });
+          }
+          this.scheduleReconnect(session.id, session);
+        }
       }
       // Throttle between sequential Chromium launches; no need to wait after the last one.
-      if (i < sessions.length - 1) {
+      if (i < sessions.length - 1 && !this.autoStartCancelled && !this.shutdownService?.isShuttingDown()) {
         await this.delay(2000);
       }
     }
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.autoStartCancelled = true;
     // Stop the watchdog FIRST (before any teardown below can hang): no new probe/disconnect handling
     // may start mid-shutdown. Nulling the handle keeps a second onModuleDestroy call safe.
     if (this.watchdogTimer) {

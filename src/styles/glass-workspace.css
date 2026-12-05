@@ -224,22 +224,67 @@
     color: var(--desk-muted);
     font-size: 14px;
   }
-  .glass-connection {
+  .glass-connection-group {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .glass-connection,
+  .glass-connection-issue {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 14px;
-    padding: 9px 13px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    padding: 8px 14px;
     border: 1px solid var(--desk-border);
-    border-radius: var(--apple-radius-card);
+    border-radius: var(--apple-radius-pill);
     background: var(--desk-glass);
     color: var(--desk-muted);
+    white-space: nowrap;
+  }
+  .glass-connection-issue {
+    max-width: 280px;
+    gap: 6px;
+    padding: 8px 13px;
+  }
+  .glass-connection-issue > svg {
+    flex-shrink: 0;
+  }
+  .glass-connection-issue > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .glass-connection-issue.offline {
+    color: var(--glass-rose);
+    border-color: rgba(255, 59, 48, 0.24);
+    background: rgba(255, 59, 48, 0.08);
+  }
+  .dark .glass-connection-issue.offline {
+    border-color: rgba(255, 69, 58, 0.30);
+    background: rgba(255, 69, 58, 0.14);
+  }
+  .glass-connection-issue.connecting,
+  .glass-connection-issue.checking {
+    color: var(--glass-amber);
+    border-color: rgba(255, 149, 0, 0.24);
+    background: rgba(255, 149, 0, 0.08);
+  }
+  .dark .glass-connection-issue.connecting,
+  .dark .glass-connection-issue.checking {
+    border-color: rgba(255, 159, 10, 0.30);
+    background: rgba(255, 159, 10, 0.14);
   }
   .glass-connection i {
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--glass-amber);
+    flex-shrink: 0;
   }
   .glass-connection.online i {
     background: var(--glass-green);
@@ -343,6 +388,10 @@
     padding: 5px 0 14px;
     border-bottom: 1px solid var(--glass-line);
   }
+  .glass-dispatch-summary > div:nth-last-child(-n + 2) {
+    border-bottom: 0;
+    padding-bottom: 2px;
+  }
   .glass-dispatch-summary span {
     display: flex;
     align-items: center;
@@ -390,8 +439,15 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 18px 0;
+    padding: 16px 0;
     border-bottom: 1px solid var(--glass-line);
+  }
+  .glass-call-row:first-child {
+    padding-top: 6px;
+  }
+  .glass-call-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 4px;
   }
   .glass-call-row > div:first-of-type {
     flex: 1;
@@ -413,7 +469,109 @@
   }
   .glass-call-actions {
     display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 8px;
+    margin-left: auto;
+  }
+  .glass-call-pill,
+  .glass-call-row a.glass-call-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    min-height: 34px;
+    margin: 0;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--apple-radius-pill);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    line-height: 1;
+    white-space: nowrap;
+    text-decoration: none;
+    transition:
+      background-color 140ms ease,
+      transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .glass-call-pill > svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
+  .glass-call-pill:focus-visible {
+    outline: 2px solid var(--apple-focus);
+    outline-offset: 2px;
+  }
+  .glass-call-pill.status {
+    color: #48484a;
+    background: rgba(118, 118, 128, 0.12);
+    font-weight: 500;
+    cursor: default;
+  }
+  .glass-call-pill.status > svg {
+    color: #ff9500;
+  }
+  .dark .glass-call-pill.status {
+    color: #e5e5ea;
+    background: rgba(118, 118, 128, 0.24);
+  }
+  .dark .glass-call-pill.status > svg {
+    color: #ff9f0a;
+  }
+  .glass-call-pill.call,
+  .glass-call-row a.glass-call-pill.call {
+    color: #ffffff;
+    background: #007aff;
+    cursor: pointer;
+  }
+  .glass-call-pill.call:hover,
+  .glass-call-row a.glass-call-pill.call:hover {
+    color: #ffffff;
+    background: #006ce6;
+  }
+  .glass-call-pill.call:active,
+  .glass-call-row a.glass-call-pill.call:active {
+    transform: scale(0.96);
+    background: #005ecb;
+  }
+  .dark .glass-call-pill.call,
+  .dark .glass-call-row a.glass-call-pill.call {
+    color: #ffffff;
+    background: #0a84ff;
+  }
+  .dark .glass-call-pill.call:hover,
+  .dark .glass-call-row a.glass-call-pill.call:hover {
+    background: #2894ff;
+  }
+  .dark .glass-call-pill.call:active,
+  .dark .glass-call-row a.glass-call-pill.call:active {
+    background: #0071e3;
+  }
+  .glass-call-pill.done {
+    color: #ffffff;
+    background: #28b84c;
+    cursor: pointer;
+  }
+  .glass-call-pill.done:hover {
+    background: #22a342;
+  }
+  .glass-call-pill.done:active {
+    transform: scale(0.96);
+    background: #1d923a;
+  }
+  .dark .glass-call-pill.done {
+    color: #ffffff;
+    background: #2bc953;
+  }
+  .dark .glass-call-pill.done:hover {
+    background: #36d45e;
+  }
+  .dark .glass-call-pill.done:active {
+    background: #23ad45;
   }
   .glass-record-workspace {
     display: flex;
@@ -587,21 +745,92 @@
     position: relative;
   }
   .glass-input-wrap input {
-    padding-right: 35px;
+    padding-right: 38px;
   }
   .glass-input-wrap > button {
     position: absolute;
-    right: 8px;
-    top: 9px;
-    padding: 6px;
+    right: 7px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    line-height: 0;
     color: var(--desk-muted);
-    border-radius: var(--apple-radius-control);
+    border-radius: 50%;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .glass-input-wrap > button:focus-visible,
+  .desktop-app .glass-input-wrap > button:focus-visible,
+  .desktop-form-panel .glass-input-wrap > button:focus-visible {
+    outline: 2px solid var(--apple-focus);
+    outline-offset: 1px;
+  }
+  .glass-input-wrap > button:hover {
+    color: var(--desk-text);
+    background: var(--apple-soft);
   }
   .glass-form-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
     padding-top: 6px;
+  }
+  .glass-switch-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .glass-openwa-send-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin: 16px 0 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--desk-border);
+    border-radius: 14px;
+    background: var(--glass-control);
+  }
+  .glass-openwa-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--desk-muted);
+  }
+  .glass-openwa-pill i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--glass-amber);
+    flex-shrink: 0;
+  }
+  .glass-openwa-pill.online i {
+    background: var(--glass-green);
+  }
+  .glass-openwa-pill.offline i {
+    background: var(--glass-amber);
+  }
+  .glass-send-status {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--desk-muted);
+  }
+  .glass-send-status.success {
+    color: var(--glass-green);
+  }
+  .glass-send-status.error {
+    color: var(--glass-rose);
+  }
+  .glass-send-status.info {
+    color: var(--desk-blue);
   }
   .glass-form-actions .glass-button {
     flex: 1;

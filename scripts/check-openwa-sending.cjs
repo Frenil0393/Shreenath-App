@@ -6,7 +6,7 @@ const { buildSync } = require('esbuild');
 const root = path.resolve(__dirname, '..');
 const output = buildSync({
   stdin: {
-    contents: `export * from './src/services/openwaConnection'; export * from './src/services/whatsappAutomate'; export * from './src/utils/reminderDispatch';`,
+    contents: `export * from './src/services/openwaConnection'; export * from './src/services/whatsappAutomate'; export * from './src/utils/reminderDispatch'; export * from './src/services/desktopWhatsApp';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -23,7 +23,18 @@ compiled._compile(output, compiled.filename);
 const api = compiled.exports;
 const originalFetch = global.fetch;
 const originalWindow = global.window;
-global.window = { location: { hostname: 'localhost' } };
+const originalNavigator = global.navigator;
+const openedWindows = [];
+const windowStub = {
+  location: { hostname: 'localhost' },
+  open: (url, target, features) => {
+    openedWindows.push({ url, target, features });
+    return null;
+  },
+  matchMedia: () => ({ matches: true }),
+};
+Object.defineProperty(global, 'window', { value: windowStub, configurable: true });
+Object.defineProperty(global, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, configurable: true });
 const session = { id: 'full-session-uuid', name: 'shreenath-app', status: 'ready' };
 const config = { enabled: true, url: 'http://localhost:2785', sessionId: 'shreenath-app', apiKey: 'test-only-key' };
 const checks = [];
@@ -148,6 +159,106 @@ function transport(responses) {
     assert.equal(totals.total, 0);
     assert.equal(totals.failedNoWA, 1);
   });
+  await check('desktop WhatsApp opens WhatsApp Web when OpenWA session is disconnected (qr_ready)', async () => {
+    openedWindows.length = 0;
+    const calls = transport([{ body: [{ ...session, status: 'qr_ready' }] }]);
+    const outcome = await api.sendDesktopWhatsApp({
+      phoneWithCode: '919824566262',
+      message: 'Hello test',
+      settings: { openwaSafeDelay: false, whatsappAutomateUrl: 'http://localhost:2785' },
+    });
+    assert.equal(outcome.transport, 'web');
+    assert.equal(outcome.deliveryStatus, 'opened');
+    assert.equal(calls.length, 1);
+    assert.equal(openedWindows.length, 1);
+    assert.ok(openedWindows[0].url.startsWith('https://wa.me/919824566262?text=Hello%20test'));
+  });
+  await check('desktop WhatsApp sends via OpenWA when ready without opening browser', async () => {
+    openedWindows.length = 0;
+    const calls = transport([
+      { body: [session] },
+      { body: [session] },
+      { body: { exists: true, whatsappId: 'canonical@c.us' } },
+      { body: { id: 'wa-msg-1' } },
+    ]);
+    const outcome = await api.sendDesktopWhatsApp({
+      phoneWithCode: '919824566262',
+      message: 'Notification OpenWA test',
+      settings: { openwaSafeDelay: false, whatsappAutomateUrl: 'http://localhost:2785' },
+    });
+    assert.equal(outcome.transport, 'openwa');
+    assert.equal(outcome.deliveryStatus, 'success');
+    assert.equal(openedWindows.length, 0);
+    const postCall = calls.find((c) => c.init?.method === 'POST');
+    assert.ok(postCall);
+    assert.equal(JSON.parse(postCall.init.body).skipTyping, true);
+  });
+  await check('desktop immediate send bypasses queue delay and sets skipTyping even when anti-ban delay is enabled', async () => {
+    openedWindows.length = 0;
+    const calls = transport([
+      { body: [session] },
+      { body: { exists: true, whatsappId: 'canonical@c.us' } },
+      { body: { id: 'wa-msg-instant' } },
+    ]);
+    const outcome = await api.sendDesktopWhatsApp({
+      phoneWithCode: '919824566262',
+      message: 'Instant record send',
+      immediate: true,
+      settings: { openwaSafeDelay: true, whatsappAutomateUrl: 'http://localhost:2785' },
+    });
+    assert.equal(outcome.transport, 'openwa');
+    assert.equal(outcome.deliveryStatus, 'success');
+    assert.equal(openedWindows.length, 0);
+    assert.equal(calls.length, 3);
+    const postCall = calls.find((c) => c.init?.method === 'POST');
+    assert.equal(JSON.parse(postCall.init.body).skipTyping, true);
+  });
+  await check('desktop WhatsApp falls back to WhatsApp Web on pre-send failure, never on uncertain delivery or no-WhatsApp', async () => {
+    openedWindows.length = 0;
+    transport([
+      { body: [session] },
+      { body: [session] },
+      new Error('Contact check failed'),
+    ]);
+    const preSendFail = await api.sendDesktopWhatsApp({
+      phoneWithCode: '919824566262',
+      message: 'Fallback check',
+      settings: { openwaSafeDelay: false, whatsappAutomateUrl: 'http://localhost:2785' },
+    });
+    assert.equal(preSendFail.transport, 'web');
+    assert.equal(openedWindows.length, 1);
+
+    openedWindows.length = 0;
+    transport([
+      { body: [session] },
+      { body: [session] },
+      { body: { exists: true, whatsappId: 'canonical@c.us' } },
+      new Error('Socket closed mid-send'),
+    ]);
+    const uncertain = await api.sendDesktopWhatsApp({
+      phoneWithCode: '919824566262',
+      message: 'Uncertain check',
+      settings: { openwaSafeDelay: false, whatsappAutomateUrl: 'http://localhost:2785' },
+    });
+    assert.equal(uncertain.transport, 'openwa');
+    assert.equal(uncertain.deliveryUncertain, true);
+    assert.equal(openedWindows.length, 0);
+
+    openedWindows.length = 0;
+    transport([
+      { body: [session] },
+      { body: [session] },
+      { body: { exists: false } },
+    ]);
+    const noWa = await api.sendDesktopWhatsApp({
+      phoneWithCode: '919824566262',
+      message: 'No WA check',
+      settings: { openwaSafeDelay: false, whatsappAutomateUrl: 'http://localhost:2785' },
+    });
+    assert.equal(noWa.transport, 'openwa');
+    assert.equal(noWa.deliveryStatus, 'failed_no_whatsapp');
+    assert.equal(openedWindows.length, 0);
+  });
   console.log(`${checks.length} regression checks passed. No real messages sent.`);
 })()
   .catch((error) => {
@@ -156,5 +267,6 @@ function transport(responses) {
   })
   .finally(() => {
     global.fetch = originalFetch;
-    global.window = originalWindow;
+    Object.defineProperty(global, 'window', { value: originalWindow, configurable: true });
+    Object.defineProperty(global, 'navigator', { value: originalNavigator, configurable: true });
   });

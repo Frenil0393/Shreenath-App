@@ -1,8 +1,8 @@
-/* Adapted from the supplied apple.design.md. Status colours remain semantic. */
+/* Core design system tokens. Status colours remain semantic. */
 :root {
   --desktop-header-height: 52px;
   --sidebar-motion: 300ms cubic-bezier(0.32, 0.72, 0, 1);
-  --apple-backdrop-blur: 6px;
+  --apple-backdrop-blur: 2.5px;
   --alert-secondary: #e5e5ea;
   --apple-blue: #0066cc;
   --apple-button: #0066cc;
@@ -17,7 +17,7 @@
   --apple-soft: #f0f0f0;
   --apple-selected: #eaf3fc;
   --apple-frosted: rgba(245, 245, 247, 0.88);
-  --apple-overlay: rgba(0, 0, 0, 0.10);
+  --apple-overlay: rgba(0, 0, 0, 0.08);
   --apple-error: #b42318;
   --apple-success: #287449;
   --apple-warning: #916000;
@@ -63,7 +63,7 @@
   --apple-soft: #333336;
   --apple-selected: #18334f;
   --apple-frosted: rgba(29, 29, 31, 0.9);
-  --apple-overlay: rgba(0, 0, 0, 0.42);
+  --apple-overlay: rgba(0, 0, 0, 0.34);
   --apple-error: #ff6961;
   --apple-success: #76c790;
   --apple-warning: #dfb56c;

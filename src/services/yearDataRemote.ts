@@ -34,6 +34,7 @@ export interface RemoteYearDataPayload {
   updatedAt: Date | null;
   version: number;
   usingShards?: boolean;
+  fromCache?: boolean;
 }
 
 /**
@@ -138,6 +139,7 @@ function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataP
       updatedAt: raw?.updatedAt?.toDate?.() ?? null,
       version: typeof raw?.schemaVersion === 'number' ? raw.schemaVersion : typeof raw?.version === 'number' ? raw.version : SCHEMA_VERSION,
       usingShards: result.usingShards,
+      fromCache: result.fromCache,
     };
   }
 
@@ -152,6 +154,7 @@ function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataP
     updatedAt: raw?.updatedAt?.toDate?.() ?? null,
     version: typeof raw?.version === 'number' ? raw.version : 0,
     usingShards: result.usingShards,
+    fromCache: result.fromCache,
   };
 }
 
@@ -202,12 +205,26 @@ export const subscribeToRemoteYearData = (
   );
 };
 
-export const fetchRemoteYearData = async (namespace?: string): Promise<RemoteYearDataPayload | null> => {
+export const fetchRemoteYearData = async (
+  namespace?: string,
+  options?: { fromServer?: boolean },
+): Promise<RemoteYearDataPayload | null> => {
   if (!firebaseFirestore || !isFirebaseConfigured) return null;
   const ns = namespace || resolveNamespace();
-  const result = await readAdaptiveDocument(DATA_COLLECTION, ns);
-  if (!result) return null;
-  return assembleYearDataFromResult(result);
+  const result = await readAdaptiveDocument(DATA_COLLECTION, ns, options);
+  const assembled = result ? assembleYearDataFromResult(result) : null;
+
+  if ((!result || (assembled && assembled.data.length === 0 && !result.rootData)) && (ns === 'jamkandorna' || !namespace)) {
+    const primaryRes = await readAdaptiveDocument(DATA_COLLECTION, 'primary', options).catch(() => null);
+    if (primaryRes) {
+      const primaryPayload = assembleYearDataFromResult(primaryRes);
+      if (primaryPayload.data.length > 0) {
+        return primaryPayload;
+      }
+    }
+  }
+
+  return assembled;
 };
 
 export const uploadRemoteYearData = async (yearData: YearData[], namespace?: string): Promise<void> => {

@@ -39,6 +39,8 @@ interface Props {
   testingRecordsDisabled?: boolean;
   autoApproveRenewals?: boolean;
   onToggleAutoApproveRenewals?: (value: boolean) => void;
+  openwaSafeDelay?: boolean;
+  onToggleOpenwaSafeDelay?: (value: boolean) => void;
   version: string;
   checkingUpdates?: boolean;
   onCheckForUpdates?: () => void;
@@ -297,6 +299,30 @@ export default function SettingsView(p: Props) {
                 className="sr-only peer"
                 checked={p.autoApproveRenewals ?? true}
                 onChange={(e) => p.onToggleAutoApproveRenewals?.(e.target.checked)}
+              />
+              <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#007aff]"></div>
+            </label>
+          </div>
+        </SettingsSection>
+        <SettingsSection
+          title="WhatsApp & OpenWA"
+          description="Protect your WhatsApp account with randomized delays between OpenWA sends."
+        >
+          <div className="flex items-center justify-between p-3.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/10">
+            <div className="pr-4">
+              <strong className="text-sm font-semibold text-black dark:text-white block">
+                Anti-ban random delay
+              </strong>
+              <small className="text-xs text-[#8e8e93] block mt-0.5">
+                Waits a random 5–10s pause between automated and notification OpenWA sends to protect your account (client record and instant message buttons always send immediately; disconnected OpenWA opens WhatsApp Web).
+              </small>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer flex-none">
+              <input
+                type="checkbox"
+                className="sr-only peer"
+                checked={p.openwaSafeDelay ?? true}
+                onChange={(e) => p.onToggleOpenwaSafeDelay?.(e.target.checked)}
               />
               <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#007aff]"></div>
             </label>

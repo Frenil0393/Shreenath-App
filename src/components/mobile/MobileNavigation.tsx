@@ -175,8 +175,6 @@ function Drawer({
   const panel = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  useModalScrollLock(true);
-  useDialogFocus(true, panel);
   const {
     present,
     reduced,
@@ -198,6 +196,8 @@ function Drawer({
     enterScale: 1,
     exitScale: 1,
   });
+  useModalScrollLock(present);
+  useDialogFocus(present, panel);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -223,11 +223,12 @@ function Drawer({
       className="m-drawer-layer"
       data-mobile-overlay="true"
       data-state={present ? "open" : "closing"}
+      style={{ pointerEvents: present ? "auto" : "none" }}
     >
       <motion.div
         className="m-drawer-scrim"
         aria-hidden="true"
-        style={scrimStyle}
+        style={{ ...scrimStyle, pointerEvents: present ? "auto" : "none" }}
         onClick={present ? onClose : undefined}
       />
       <motion.aside
@@ -244,9 +245,10 @@ function Drawer({
           boxShadow:
             "inset 0 1px 0 var(--m-rim), inset 0 -1px 0 var(--m-inner-rim), 0 20px 56px rgba(10, 16, 36, 0.24), 0 4px 16px rgba(0, 0, 0, 0.08)",
         }}
-        drag={reduced || !present ? false : "x"}
+        drag={reduced ? false : "x"}
         dragDirectionLock
-        dragConstraints={{ left: 0, right: 340 }}
+        dragMomentum={false}
+        dragConstraints={{ left: 0, right: 480 }}
         dragElastic={{ left: 0.02, right: 0.08 }}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}

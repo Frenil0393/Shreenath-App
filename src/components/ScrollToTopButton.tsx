@@ -23,7 +23,7 @@ export interface ScrollToTopButtonProps {
 
 /**
  * Centered floating "Scroll to Top" button styled matching the translucent
- * blue-accented edit action buttons with smooth Apple spring animations.
+ * blue-accented edit action buttons with smooth spring animations.
  */
 export default function ScrollToTopButton({
   containerRef,

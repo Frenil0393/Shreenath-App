@@ -1,6 +1,6 @@
 import { Cloud, HardDrive, RefreshCw, UploadCloud, LogOut, UserRound } from 'lucide-react';
 import IosSpinner from '../icons/IosSpinner';
-import ProgressBar from '../ProgressBar';
+import { CollapsibleProgress } from '../ProgressBar';
 import type { RemoteAccountDetails } from '../Settings';
 import {
   FIRESTORE_FREE_TIER_BYTES,
@@ -87,9 +87,20 @@ export default function AccountSync({ account: a, action, error, onSignIn, onSig
             )}
           </div>
         </div>
-        {a.isConfigured && (busy || syncing) && (
-          <ProgressBar className="account-progress" label={syncing ? 'Syncing records' : 'Updating account'} />
-        )}
+        <CollapsibleProgress
+          show={a.isConfigured && (busy || syncing)}
+          className="account-progress-wrap"
+          marginBottom={12}
+          label={
+            action === 'refresh'
+              ? 'Refreshing from server'
+              : action === 'sync'
+                ? 'Syncing records to cloud'
+                : syncing
+                  ? 'Syncing records'
+                  : 'Updating account'
+          }
+        />
         {a.isConfigured ? (
           <div className="account-sync-actions" aria-busy={busy}>
             {signedIn ? (

@@ -6,8 +6,8 @@ import {
   uploadRemotePendingInsurance,
   fetchRemotePendingInsurance,
 } from '../services/pendingInsuranceRemote';
-import { isFirebaseConfigured } from '../lib/firebase';
-import { ensureSharedUser } from '../services/firebaseAuth';
+import { firebaseAuth, isFirebaseConfigured } from '../lib/firebase';
+import { ensureSharedUser, hasSharedAuthCredentials } from '../services/firebaseAuth';
 
 export type PendingSyncStatus = 'offline' | 'connecting' | 'syncing' | 'online' | 'error';
 
@@ -97,7 +97,16 @@ export const usePendingInsuranceSync = (
     [branchId, isRemoteEnabled],
   );
 
-  // Subscribe to remote changes
+  const [authUid, setAuthUid] = useState<string | null>(() => firebaseAuth?.currentUser?.uid ?? null);
+
+  useEffect(() => {
+    if (!isRemoteEnabled || !firebaseAuth) return;
+    return firebaseAuth.onAuthStateChanged((user) => {
+      setAuthUid(user?.uid ?? null);
+    });
+  }, [isRemoteEnabled]);
+
+  // Subscribe to remote changes once auth is ready; automatically resubscribe on login/reconnect
   useEffect(() => {
     if (!isRemoteEnabled) {
       setStatus('offline');
@@ -105,33 +114,70 @@ export const usePendingInsuranceSync = (
     }
 
     let isSubscribed = true;
-    setStatus('connecting');
+    let unsubscribe: (() => void) | null = null;
+    let retryTimer: number | undefined;
+    let attached = false;
 
-    ensureSharedUser().catch((err) => {
-      console.warn('[PendingSync] Shared user auth error:', err);
-    });
+    const connect = async () => {
+      if (!isSubscribed || attached) return;
+      setStatus('connecting');
+      try {
+        if (!firebaseAuth?.currentUser && !hasSharedAuthCredentials()) {
+          setStatus('offline');
+          return;
+        }
+        await ensureSharedUser();
+        if (!isSubscribed) return;
 
-    const unsubscribe = subscribeToRemotePendingInsurance(
-      (payload) => {
+        unsubscribe?.();
+        attached = true;
+        unsubscribe = subscribeToRemotePendingInsurance(
+          (payload) => {
+            if (!isSubscribed) return;
+            if (payload.fromCache && payload.records.length === 0 && typeof navigator !== 'undefined' && navigator.onLine) {
+              return;
+            }
+            setPendingRecords(payload.records);
+            currentRecordsRef.current = payload.records;
+            persistToLocalStorage(branchId, payload.records);
+            setStatus('online');
+          },
+          (error) => {
+            if (!isSubscribed) return;
+            attached = false;
+            console.error('[PendingSync] Remote listener error:', error);
+            setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+          },
+          branchId,
+        );
+      } catch (err) {
         if (!isSubscribed) return;
-        setPendingRecords(payload.records);
-        currentRecordsRef.current = payload.records;
-        persistToLocalStorage(branchId, payload.records);
-        setStatus('online');
-      },
-      (error) => {
-        if (!isSubscribed) return;
-        console.error('[PendingSync] Remote listener error:', error);
-        setStatus('error');
-      },
-      branchId,
-    );
+        attached = false;
+        console.warn('[PendingSync] Shared user auth error:', err);
+        setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+        if (hasSharedAuthCredentials() && retryTimer === undefined) {
+          retryTimer = window.setTimeout(() => {
+            retryTimer = undefined;
+            void connect();
+          }, 5000);
+        }
+      }
+    };
+
+    const onOnline = () => {
+      if (!attached) void connect();
+    };
+
+    void connect();
+    window.addEventListener('online', onOnline);
 
     return () => {
       isSubscribed = false;
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
+      window.removeEventListener('online', onOnline);
       unsubscribe?.();
     };
-  }, [branchId, isRemoteEnabled]);
+  }, [branchId, isRemoteEnabled, authUid]);
 
   // Add new scanned records (deduplicating by vehicleNumber + year)
   const addPendingRecords = useCallback(
@@ -196,21 +242,21 @@ export const usePendingInsuranceSync = (
     await pushUpdate([]);
   }, [pushUpdate]);
 
-  // Refresh from remote
+  // Refresh from remote server directly
   const refreshFromRemote = useCallback(async () => {
     if (!isRemoteEnabled) return;
-    setStatus('connecting');
+    setStatus('syncing');
     try {
-      const payload = await fetchRemotePendingInsurance(branchId);
-      if (payload) {
-        setPendingRecords(payload.records);
-        currentRecordsRef.current = payload.records;
-        persistToLocalStorage(branchId, payload.records);
-        setStatus('online');
-      }
+      const payload = await fetchRemotePendingInsurance(branchId, { fromServer: true });
+      const records = payload?.records ?? [];
+      setPendingRecords(records);
+      currentRecordsRef.current = records;
+      persistToLocalStorage(branchId, records);
+      setStatus('online');
     } catch (err) {
       console.error('[PendingSync] Refresh error:', err);
-      setStatus('error');
+      setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+      throw err instanceof Error ? err : new Error(String(err));
     }
   }, [branchId, isRemoteEnabled]);
 

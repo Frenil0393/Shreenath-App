@@ -179,7 +179,46 @@ const path = require('node:path');
   assert.equal(failures, 2);
   recovering.stop();
   console.log('PASS a failed cycle does not permanently stop the scheduler');
-  console.log('6 automatic-reminder checks passed. No real messages or database writes.');
+  let manualCount = 0;
+  storage.clear();
+  const fastDispatch = api.dispatchReminder({
+    ...options(4),
+    settings: { ...settings, openwaSafeDelay: false },
+  });
+  await advance(0);
+  assert.equal((await fastDispatch).entry?.deliveryStatus, 'success');
+  assert.equal(sends.length, 3);
+  console.log('PASS disabling anti-ban delay sends queued reminders without delay');
+
+  const safeManualStart = now;
+  const manualSafe1 = api.enqueueOpenWASend({
+    safeDelay: true,
+    task: async () => ++manualCount,
+  });
+  await advance(2899);
+  assert.equal(manualCount, 0);
+  await advance(1);
+  assert.equal(await manualSafe1, 1);
+
+  const manualSafe2 = api.enqueueOpenWASend({
+    safeDelay: true,
+    task: async () => ++manualCount,
+  });
+  await advance(7499);
+  assert.equal(manualCount, 1);
+  await advance(1);
+  assert.equal(await manualSafe2, 2);
+
+  const manualDirect = api.enqueueOpenWASend({
+    safeDelay: false,
+    task: async () => ++manualCount,
+  });
+  await advance(0);
+  assert.equal(await manualDirect, 3);
+  assert.ok(now - safeManualStart === 10400);
+  console.log('PASS manual OpenWA sends honor randomized delay and switch off immediately');
+
+  console.log('8 automatic-reminder checks passed. No real messages or database writes.');
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

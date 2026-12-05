@@ -1371,9 +1371,13 @@ describe('resolveWebVersionPin (#251/#488 — explicit pin + auto-resolve curren
   it('honors a custom WWEBJS_WEB_VERSION_REMOTE_PATH template ({version} placeholder)', async () => {
     process.env.WWEBJS_WEB_VERSION = '2.9999.0';
     process.env.WWEBJS_WEB_VERSION_REMOTE_PATH = 'https://cdn.example.com/wa/{version}.html';
-    expect((await resolveWebVersionPin(fetcherFor('x')))?.webVersionCache.remotePath).toBe(
-      'https://cdn.example.com/wa/2.9999.0.html',
-    );
+    expect(await resolveWebVersionPin(fetcherFor('x'))).toEqual({
+      webVersion: '2.9999.0',
+      webVersionCache: {
+        type: 'remote',
+        remotePath: 'https://cdn.example.com/wa/2.9999.0.html',
+      },
+    });
   });
 
   it('"off" disables pinning (native whatsapp-web.js auto-select) with no network call', async () => {
@@ -1389,8 +1393,13 @@ describe('resolveWebVersionPin (#251/#488 — explicit pin + auto-resolve curren
       if (value === '') delete process.env.WWEBJS_WEB_VERSION;
       else process.env.WWEBJS_WEB_VERSION = value;
       const pin = await resolveWebVersionPin(fetcherFor('2.3000.1042251103-alpha'));
-      expect(pin?.webVersion).toBe('2.3000.1042251103-alpha');
-      expect(pin?.webVersionCache.remotePath).toContain('2.3000.1042251103-alpha.html');
+      expect(pin).toMatchObject({
+        webVersion: '2.3000.1042251103-alpha',
+        webVersionCache: {
+          type: 'remote',
+          remotePath: expect.stringContaining('2.3000.1042251103-alpha.html'),
+        },
+      });
     },
   );
 
@@ -3188,6 +3197,15 @@ describe('WhatsAppWebJsAdapter stale Singleton cleanup (pre-launch)', () => {
     expect(rmSpy).toHaveBeenCalledTimes(3); // all three attempted even though each failed
     expect(clientInitSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('passes crash-restore suppression flags in default Puppeteer launch args', async () => {
+    const adapter = newAdapter();
+    await adapter.initialize({});
+    const client = (adapter as unknown as { client: { options: { puppeteer: { args: string[] } } } }).client;
+    expect(client.options.puppeteer.args).toEqual(
+      expect.arrayContaining(['--disable-session-crashed-bubble', '--hide-crash-restore-bubble']),
+    );
+  });
 });
 
 describe('WhatsAppWebJsAdapter orphaned Chromium sweep (pre-launch)', () => {
@@ -3648,6 +3666,17 @@ describe('WhatsAppWebJsAdapter group join + settings + own profile', () => {
       expect(info?.announce).toBeUndefined();
       expect(info?.locked).toBeUndefined();
       expect(info?.ephemeralSeconds).toBeUndefined();
+    });
+  });
+
+  describe('getProfilePicture', () => {
+    it('skips system service JIDs such as 0@c.us without calling CDP', async () => {
+      const getProfilePicUrl = jest.fn().mockResolvedValue('https://example.com/pic.jpg');
+      const adapter = readyAdapter({ getProfilePicUrl });
+      await expect(adapter.getProfilePicture('0@c.us')).resolves.toBeNull();
+      await expect(adapter.getProfilePicture('0@s.whatsapp.net')).resolves.toBeNull();
+      await expect(adapter.getProfilePicture('status@broadcast')).resolves.toBeNull();
+      expect(getProfilePicUrl).not.toHaveBeenCalled();
     });
   });
 });

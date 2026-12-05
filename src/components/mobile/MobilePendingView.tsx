@@ -45,7 +45,7 @@ export default function MobilePendingView({
   // Filter records by branch and search query
   const filteredRecords = useMemo(() => {
     return pendingRecords.filter((rec) => {
-      if (rec.branchId !== activeBranch) return false;
+      if (rec.branchId && rec.branchId !== activeBranch) return false;
       if (!search.trim()) return true;
       const q = search.toLowerCase();
       return (
