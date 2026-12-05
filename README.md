@@ -26,7 +26,7 @@
 
 [Overview](#overview) • [Visual Showcase](#visual-showcase) • [120Hz Motion & Blur](#custom-6px-frosted-blur--gesture-physics) • [Core Features](#core-features) • [Architecture & DFDs](./Project-Diagrams/README.md) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
 
-> 📊 **Launch Presentation & Diagrams:** Open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx) for the animated Gujarati-English keynote deck, or browse [Project-Diagrams/](./Project-Diagrams/README.md) for complete DFDs, architecture maps, codebase line metrics, Indian pricing, and the [GitHub Release Guide](./Project-Diagrams/11-GitHub-Release-And-Update-Guide.md).
+> 📊 **Launch Presentation & Diagrams:** Open [Shreenath-Auto-v5.4.0-Launch.pptx](./Shreenath-Auto-v5.4.0-Launch.pptx) for the animated 19-slide big-screen Gujarati-English keynote deck, or browse [Project-Diagrams/](./Project-Diagrams/README.md) for complete DFDs, architecture maps, codebase line metrics, Indian pricing, and the [GitHub Release Guide](./Project-Diagrams/11-GitHub-Release-And-Update-Guide.md).
 
 </div>
 
@@ -300,7 +300,7 @@ V2/
 ├── electron-builder-win7.json          # Windows 7 32-bit NSIS installer config
 ├── firestore.rules                     # Firebase Firestore branch shard security rules
 ├── Project-Diagrams/                   # System Architecture, DFD L0-L2, Code Metrics, Indian Pricing & Release Guide
-├── Shreenath-Auto-v4.5.0-Launch.pptx   # Gujarati-English launch presentation
+├── Shreenath-Auto-v5.4.0-Launch.pptx   # Big-screen 19-slide launch presentation (v5.4.0)
 └── package.json                        # App manifest (v5.4.0) & npm scripts
 ```
 
