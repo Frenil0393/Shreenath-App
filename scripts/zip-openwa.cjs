@@ -216,6 +216,18 @@ const isIgnoredRuntimeFile = (name) =>
   /\.(d\.[cm]?ts|js\.map|mjs\.map|cjs\.map|css\.map|map|tsbuildinfo|md|markdown)$/i.test(name) ||
   /^(CHANGELOG|AUTHORS|CONTRIBUTORS)(\..*)?$/i.test(name);
 
+async function retryFsOp(op, attempts = 15, delayMs = 250) {
+  for (let i = 1; i <= attempts; i += 1) {
+    try {
+      return op();
+    } catch (err) {
+      const transient = err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES');
+      if (!transient || i === attempts) throw err;
+      await new Promise((r) => setTimeout(r, delayMs * Math.min(i, 4)));
+    }
+  }
+}
+
 async function run() {
   const startedAt = Date.now();
   const { buffer: sqliteBinaryBuffer, label: sqliteLabel } = await resolveSqliteBinary();
@@ -226,7 +238,7 @@ async function run() {
 
   console.log(`Staging pre-extracted ${targetDirName} runtime (${sqliteLabel})...`);
   const stagingDir = `${outputDirPath}.staging`;
-  fs.rmSync(stagingDir, { recursive: true, force: true });
+  await retryFsOp(() => fs.rmSync(stagingDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 }));
   fs.mkdirSync(stagingDir, { recursive: true });
 
   let fileCount = 0;
@@ -347,8 +359,16 @@ async function run() {
 
   copyStagedFile(path.join(rootDir, 'OpenWA', 'package.json'), 'package.json');
 
-  fs.rmSync(outputDirPath, { recursive: true, force: true });
-  fs.renameSync(stagingDir, outputDirPath);
+  await retryFsOp(() => fs.rmSync(outputDirPath, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }), 20, 400);
+  try {
+    await retryFsOp(() => fs.renameSync(stagingDir, outputDirPath), 20, 400);
+  } catch (err) {
+    const transient = err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES');
+    if (!transient) throw err;
+    console.warn(`Directory rename hit ${err.code}; copying staged runtime directly into ${targetDirName}...`);
+    fs.cpSync(stagingDir, outputDirPath, { recursive: true, force: true });
+    fs.rmSync(stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
+  }
 
   console.log(
     `Success: Staged ${targetDirName} (${fileCount} files, ${(totalBytes / 1048576).toFixed(1)} MB, maxRelPath=${maxRelLen}) in ${((Date.now() - startedAt) / 1000).toFixed(1)}s.`,

@@ -1,7 +1,7 @@
 {
   "name": "shreenath-auto",
   "productName": "Shreenath Auto",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "description": "Shreenath Auto - Client Record & Messaging App",
   "type": "module",
   "main": "electron/main.cjs",

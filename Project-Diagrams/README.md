@@ -1,6 +1,6 @@
-# Shreenath Auto (v5.0.0) — Complete System Architecture, DFDs, Code Metrics & Release Guide
+# Shreenath Auto (v5.5.0) — Complete System Architecture, DFDs, Code Metrics & Release Guide
 
-This folder organizes the complete end-to-end architecture, Data Flow Diagrams (DFDs), subsystem workflows, verified source line counts, Indian market development pricing, and GitHub auto-update publishing workflow for **Shreenath Auto v5.0.0**.
+This folder organizes the complete end-to-end architecture, Data Flow Diagrams (DFDs), subsystem workflows, verified source line counts, Indian market development pricing, and GitHub auto-update publishing workflow for **Shreenath Auto v5.5.0**.
 
 > [!NOTE]
 > Every document below includes **both** standard IDE-safe single-line Mermaid flowcharts (`Ctrl+Shift+V` / Preview / GitHub) **and** plain Unicode structure diagrams (`┌───┐ ──► ┌───┐`) so you can inspect every flow cleanly inside any code editor tab or preview pane.
@@ -21,4 +21,4 @@ This folder organizes the complete end-to-end architecture, Data Flow Diagrams (
 | **08** | **Backup, Export & Auto-Updater Flow** | Daily 5:00 PM Rolling Backup (7-day pruning), JSON Restore, PDF Exports, GitHub Updater & 7-day grace enforcement | [08-Backup-Export-And-Auto-Update-Flow.md](./08-Backup-Export-And-Auto-Update-Flow.md) |
 | **09** | **Codebase Metrics & Indian Pricing** | Exact measured file & line counts across all modules + Complete Indian market pricing estimate (INR ₹) | [09-Codebase-Line-Count-And-Indian-Pricing.md](./09-Codebase-Line-Count-And-Indian-Pricing.md) |
 | **10** | **Domain Models, Builds & Recovery** | TypeScript data contracts, Windows x64 / Win7 ia32 / Android build pipelines, Offline-to-Online recovery flow | [10-Build-Release-And-Type-Model.md](./10-Build-Release-And-Type-Model.md) |
-| **11** | **GitHub v5.0.0 Release & Update Guide** | Exact step-by-step instructions to publish `v5.0.0` on GitHub so `v4.5.0` PCs & Android apps auto-update cleanly | [11-GitHub-Release-And-Update-Guide.md](./11-GitHub-Release-And-Update-Guide.md) |
+| **11** | **GitHub Release & Auto-Update Guide** | Exact step-by-step instructions to publish `v5.5.0` on GitHub so earlier PCs & Android apps auto-update cleanly | [11-GitHub-Release-And-Update-Guide.md](./11-GitHub-Release-And-Update-Guide.md) |

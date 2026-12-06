@@ -1,6 +1,6 @@
 # 05 — Embedded OpenWA & Windows 7 (32-bit) Native Engine Flow
 
-Architecture explaining how **Shreenath Auto v5.0.0** automatically provisions OpenWA (`http://localhost:2785`), resolves system Chromium browsers, and natively supports both **Windows 10/11 (x64)** and **Windows 7 (32-bit `ia32`)**.
+Architecture explaining how **Shreenath Auto v5.5.0** automatically provisions OpenWA (`http://localhost:2785`), resolves system Chromium browsers, and natively supports both **Windows 10/11 (x64)** and **Windows 7 (32-bit `ia32`)**.
 
 ---
 

@@ -47,6 +47,7 @@ function runBrowserHost() {
   app.disableHardwareAcceleration();
   app.commandLine.appendSwitch('no-sandbox');
   app.commandLine.appendSwitch('disable-gpu');
+  app.commandLine.appendSwitch('disable-gpu-compositing');
   app.commandLine.appendSwitch('disable-software-rasterizer');
   app.commandLine.appendSwitch('disable-dev-shm-usage');
   app.commandLine.appendSwitch('disable-accelerated-2d-canvas');
@@ -88,7 +89,36 @@ function runBrowserHost() {
   app.whenReady().then(async () => {
     const ses = session.defaultSession;
     ses.setUserAgent(DEFAULT_CHROME_UA);
-    ses.clearStorageData({ storages: ['serviceworkers'] }).catch(() => {});
+    const ALLOWED_PERMISSIONS = new Set([
+      'persistent-storage',
+      'notifications',
+      'clipboard-read',
+      'clipboard-sanitized-write',
+    ]);
+    if (typeof ses.setPermissionRequestHandler === 'function') {
+      ses.setPermissionRequestHandler((webContents, permission, callback) => {
+        try {
+          const url = webContents?.getURL?.() || '';
+          const host = url ? new URL(url).hostname : '';
+          if (ALLOWED_PERMISSIONS.has(permission) && isAllowedLegacyCertHost(host)) {
+            callback(true);
+            return;
+          }
+        } catch {}
+        callback(false);
+      });
+    }
+    if (typeof ses.setPermissionCheckHandler === 'function') {
+      ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+        try {
+          const host = requestingOrigin ? new URL(requestingOrigin).hostname : '';
+          if (ALLOWED_PERMISSIONS.has(permission) && isAllowedLegacyCertHost(host)) {
+            return true;
+          }
+        } catch {}
+        return false;
+      });
+    }
     if (typeof ses.setCertificateVerifyProc === 'function') {
       ses.setCertificateVerifyProc((request, callback) => {
         if (!request || request.errorCode === 0) {
@@ -117,10 +147,91 @@ function runBrowserHost() {
     const childSessions = new Map();
     let seq = 1;
     let closing = false;
+    let flushInFlight = null;
 
-    const shutdownHost = () => {
+    const flushPersistentSessionData = async () => {
+      if (flushInFlight) return flushInFlight;
+      flushInFlight = Promise.allSettled([
+        typeof ses.flushStorageData === 'function'
+          ? Promise.resolve(ses.flushStorageData()).catch(() => {})
+          : Promise.resolve(),
+        ses.cookies && typeof ses.cookies.flushStore === 'function'
+          ? Promise.resolve(ses.cookies.flushStore()).catch(() => {})
+          : Promise.resolve(),
+      ]).finally(() => {
+        flushInFlight = null;
+      });
+      return flushInFlight;
+    };
+
+    // Periodically commit IndexedDB/LocalStorage/Cookies to disk so overnight keys survive even hard OS restarts.
+    const periodicFlushTimer = setInterval(() => {
+      if (!closing) void flushPersistentSessionData();
+    }, 45000);
+    periodicFlushTimer.unref?.();
+
+    const markNormalProfileExit = () => {
+      if (!waUserDataDir) return;
+      for (const baseDir of [waUserDataDir, path.join(waUserDataDir, 'Default')]) {
+        const prefsFile = path.join(baseDir, 'Preferences');
+        try {
+          if (!fs.existsSync(prefsFile)) continue;
+          const prefs = JSON.parse(fs.readFileSync(prefsFile, 'utf8'));
+          if (prefs && typeof prefs === 'object') {
+            if (!prefs.profile || typeof prefs.profile !== 'object') prefs.profile = {};
+            if (prefs.profile.exit_type !== 'Normal' || prefs.profile.exited_cleanly !== true) {
+              prefs.profile.exit_type = 'Normal';
+              prefs.profile.exited_cleanly = true;
+              fs.writeFileSync(prefsFile, JSON.stringify(prefs), 'utf8');
+            }
+          }
+        } catch {}
+      }
+    };
+
+    const shutdownHost = async () => {
       if (closing) return;
       closing = true;
+      clearInterval(periodicFlushTimer);
+
+      const hardExitTimer = setTimeout(() => {
+        markNormalProfileExit();
+        app.exit(0);
+      }, 3500);
+      hardExitTimer.unref?.();
+
+      const closePromises = [];
+      for (const rec of targets.values()) {
+        try {
+          if (rec.win && !rec.win.isDestroyed()) {
+            try {
+              if (rec.win.webContents && !rec.win.webContents.isDestroyed() && rec.win.webContents.debugger.isAttached()) {
+                rec.win.webContents.debugger.detach();
+              }
+            } catch {}
+            closePromises.push(
+              new Promise((resolve) => {
+                let done = false;
+                const finish = () => {
+                  if (done) return;
+                  done = true;
+                  resolve();
+                };
+                const t = setTimeout(finish, 600);
+                t.unref?.();
+                rec.win.once('closed', finish);
+                try {
+                  rec.win.close();
+                } catch {
+                  finish();
+                }
+              }),
+            );
+          }
+        } catch {}
+      }
+
+      await Promise.allSettled(closePromises);
       for (const rec of targets.values()) {
         try {
           if (rec.win && !rec.win.isDestroyed()) rec.win.destroy();
@@ -128,11 +239,40 @@ function runBrowserHost() {
       }
       targets.clear();
       childSessions.clear();
+
+      await flushPersistentSessionData();
       try {
         wss.close();
       } catch {}
-      setTimeout(() => app.exit(0), 50);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      markNormalProfileExit();
+      clearTimeout(hardExitTimer);
+      app.exit(0);
     };
+
+    app.once('before-quit', (event) => {
+      if (!closing) {
+        event.preventDefault();
+        void shutdownHost();
+      }
+    });
+    process.once('SIGTERM', () => void shutdownHost());
+    process.once('SIGINT', () => void shutdownHost());
+
+    const parentPid = Number(process.env.OPENWA_PARENT_PID || 0);
+    if (Number.isInteger(parentPid) && parentPid > 0) {
+      const parentWatchTimer = setInterval(() => {
+        try {
+          process.kill(parentPid, 0);
+        } catch (err) {
+          if (err && err.code === 'ESRCH') {
+            clearInterval(parentWatchTimer);
+            shutdownHost();
+          }
+        }
+      }, 3000);
+      parentWatchTimer.unref?.();
+    }
 
     const makeTargetInfo = (targetId, win, attached) => {
       const wc = win && !win.isDestroyed() ? win.webContents : null;

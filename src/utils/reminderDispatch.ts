@@ -25,6 +25,7 @@ export function dispatchCandidates(
   items: ExpiryNotification[],
   history: SentReminderEntry[],
   mode: 'pending' | 'retry' | 'auto',
+  leadDays = 7,
 ) {
   const outcomes = dispatchOutcomes(history);
   const seen = new Set<string>();
@@ -32,7 +33,7 @@ export function dispatchCandidates(
     const key = candidateKey(item);
     if (seen.has(key) || item.record[item.type]?.notified) return false;
     seen.add(key);
-    const status = notificationStatus(item.type, item.daysUntilExpiry);
+    const status = notificationStatus(item.type, item.daysUntilExpiry, leadDays);
     if (!status || (status === 'expired' && mode !== 'retry')) return false;
     const previous = outcomes.get(key);
     if (previous && blocksDispatch(previous)) return false;

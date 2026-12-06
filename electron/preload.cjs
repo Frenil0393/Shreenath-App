@@ -53,8 +53,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
   backup: {
-    saveDaily: (json) => ipcRenderer.invoke('backup:save-daily', { json }),
+    saveDaily: (json, options) => ipcRenderer.invoke('backup:save-daily', { json, ...(options || {}) }),
     getAutoFolder: () => ipcRenderer.invoke('backup:get-auto-folder'),
+    getAutoConfig: () => ipcRenderer.invoke('backup:get-auto-config'),
+    setAutoConfig: (partial) => ipcRenderer.invoke('backup:set-auto-config', partial),
+    selectAutoFolder: () => ipcRenderer.invoke('backup:select-auto-folder'),
     promptSaveManual: (json) => ipcRenderer.invoke('backup:prompt-save-manual', { json }),
     promptRestore: () => ipcRenderer.invoke('backup:prompt-restore'),
   },

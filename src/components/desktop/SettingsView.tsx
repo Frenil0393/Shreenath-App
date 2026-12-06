@@ -1,11 +1,69 @@
+import SmoothAccordion from '../SmoothAccordion';
 import Check from '../icons/Checkmark';
 import IosSpinner from '../icons/IosSpinner';
-import { useState, useEffect, type ReactNode, type KeyboardEvent } from 'react';
-import { Sun, Moon, Monitor, ChevronRight, Download, Upload, FileText, BookOpen, Compass, Building2, FolderOpen, X, RefreshCw } from 'lucide-react';
-import type { Settings, YearData, BranchId } from '../../types';
+import IosSelect from '../IosSelect';
+import MessageTemplatesCustomizer, { type ConfirmActionOptions } from '../settings/MessageTemplatesCustomizer';
+import { useState, useEffect, useRef, type ReactNode, type KeyboardEvent, type RefObject } from 'react';
+import { Sun, Moon, Monitor, ChevronRight, ChevronDown, Download, Upload, FileText, BookOpen, Compass, Building2, FolderOpen, X, RefreshCw, Clock, RotateCcw } from 'lucide-react';
+import {
+  DEFAULT_TEMPLATES,
+  type AutoBackupConfig,
+  type BranchId,
+  type BranchSignatureMap,
+  type MessageTemplate,
+  type RecordType,
+  type Settings,
+  type SidebarDefaultMode,
+  type StartupPage,
+  type TextScaleMode,
+  type YearData,
+} from '../../types';
 import AppLogo from '../../../icon-pc.png';
 import { PageHeading } from './Glass';
 import { getIntakeFolderPath, setIntakeFolderPath, promptIntakeFolder } from '../../services/pdfFolderWatcher';
+
+const LEAD_DAY_OPTIONS = [
+  { value: 3, label: '3 days' },
+  { value: 7, label: '7 days (1 wk)' },
+  { value: 15, label: '15 days' },
+  { value: 30, label: '30 days' },
+];
+
+const STARTUP_PAGE_OPTIONS: Array<{ value: StartupPage; label: string }> = [
+  { value: 'record', label: 'Client records' },
+  { value: 'dashboard', label: 'Dashboard' },
+  { value: 'pending', label: 'Pending policies' },
+  { value: 'notifications', label: 'Notifications' },
+  { value: 'instant', label: 'Messages' },
+];
+
+const CATEGORY_OPTIONS: Array<{ value: RecordType; label: string }> = [
+  { value: 'insurance', label: 'Insurance (વીમો)' },
+  { value: 'puc', label: 'PUC' },
+  { value: 'fitness', label: 'Fitness (ફિટનેસ)' },
+  { value: 'registration', label: 'Registration (રજીસ્ટ્રેશન)' },
+  { value: 'pending', label: 'Pending Due (બાકી રકમ)' },
+];
+
+const RETENTION_DAY_OPTIONS = [3, 7, 14, 30];
+
+const BACKUP_TIME_OPTIONS = Array.from({ length: 48 }, (_, index) => {
+  const hour = Math.floor(index / 2);
+  const minute = index % 2 === 0 ? 0 : 30;
+  const period = hour >= 12 ? 'PM' : 'AM';
+  const displayHour = hour % 12 === 0 ? 12 : hour % 12;
+  const label = `${displayHour}:${String(minute).padStart(2, '0')} ${period}`;
+  return {
+    value: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+    label,
+  };
+});
+
+function formatBackupTimeLabel(hour = 17, minute = 0): string {
+  const period = hour >= 12 ? 'PM' : 'AM';
+  const displayHour = hour % 12 === 0 ? 12 : hour % 12;
+  return `${displayHour}:${String(minute).padStart(2, '0')} ${period}`;
+}
 
 interface Props {
   theme: Settings['theme'];
@@ -41,6 +99,30 @@ interface Props {
   onToggleAutoApproveRenewals?: (value: boolean) => void;
   openwaSafeDelay?: boolean;
   onToggleOpenwaSafeDelay?: (value: boolean) => void;
+  messageTemplates?: MessageTemplate;
+  branchSignatures?: BranchSignatureMap;
+  onSaveTemplates?: (nextTemplates: MessageTemplate, nextBranchSignatures: BranchSignatureMap) => void;
+  onRequestConfirm?: (
+    title: string,
+    message: string,
+    onConfirm: () => void,
+    options?: ConfirmActionOptions,
+  ) => void;
+  onShowAlert?: (title: string, message: string) => void;
+  notificationLeadDays?: number;
+  onChangeNotificationLeadDays?: (days: number) => void;
+  startupPage?: StartupPage;
+  onChangeStartupPage?: (page: StartupPage) => void;
+  defaultCategory?: RecordType;
+  onChangeDefaultCategory?: (category: RecordType) => void;
+  desktopSidebarDefault?: SidebarDefaultMode;
+  onChangeDesktopSidebarDefault?: (mode: SidebarDefaultMode) => void;
+  textScale?: TextScaleMode;
+  onChangeTextScale?: (scale: TextScaleMode) => void;
+  autoBackup?: AutoBackupConfig;
+  onChangeAutoBackup?: (partial: Partial<AutoBackupConfig>) => void;
+  onSelectAutoBackupFolder?: () => void;
+  onResetAutoBackupFolder?: () => void;
   version: string;
   checkingUpdates?: boolean;
   onCheckForUpdates?: () => void;
@@ -49,15 +131,17 @@ function SettingsSection({
   tourId,
   title,
   description,
+  sectionRef,
   children,
 }: {
   tourId?: string;
   title: string;
   description: string;
+  sectionRef?: RefObject<HTMLElement>;
   children: ReactNode;
 }) {
   return (
-    <section className="settings-section" data-tour-id={tourId}>
+    <section ref={sectionRef} className="settings-section" data-tour-id={tourId}>
       <div className="settings-section-label">
         <h2>{title}</h2>
         <p>{description}</p>
@@ -69,6 +153,17 @@ function SettingsSection({
 
 export default function SettingsView(p: Props) {
   const branch = p.activeBranch || 'jamkandorna';
+  const [showAllCompanies, setShowAllCompanies] = useState(false);
+  const companiesSectionRef = useRef<HTMLElement>(null);
+  const [isTemplatesExpanded, setIsTemplatesExpanded] = useState(false);
+  const [isTemplatesDirty, setIsTemplatesDirty] = useState(false);
+  const templatesSectionRef = useRef<HTMLElement>(null);
+  const compactLimit = 4;
+  const primaryCompanies = p.companies.slice(0, compactLimit);
+  const overflowCompanies = p.companies.slice(compactLimit);
+  const hasMoreCompanies = overflowCompanies.length > 0;
+  const isCompaniesExpanded = showAllCompanies && hasMoreCompanies;
+
   const [desktopBgSettings, setDesktopBgSettings] = useState<{
     openAtLogin: boolean;
     runInBackground: boolean;
@@ -132,11 +227,19 @@ export default function SettingsView(p: Props) {
     setFolderMap((prev) => ({ ...prev, [year]: '' }));
   };
 
+  const backupHour = p.autoBackup?.hour ?? 17;
+  const backupMinute = p.autoBackup?.minute ?? 0;
+  const backupRetentionDays = p.autoBackup?.retentionDays ?? 7;
+  const backupFolder = p.autoBackup?.folderPath?.trim() || '';
+  const backupTimeValue = `${String(backupHour).padStart(2, '0')}:${String(backupMinute).padStart(2, '0')}`;
+  const backupTimeLabel = formatBackupTimeLabel(backupHour, backupMinute);
+  const hasElectronBackupPicker = typeof window !== 'undefined' && Boolean(window.electronAPI?.backup?.selectAutoFolder);
+
   return (
     <div className="glass-scroll-page settings-page">
       <PageHeading title="Settings" description="Manage your workspace and records." />
       <div className="settings-surface">
-        <SettingsSection tourId="tour-settings-appearance" title="Appearance" description="Choose how the app looks.">
+        <SettingsSection tourId="tour-settings-appearance" title="Appearance & display" description="Theme, text size, and sidebar layout.">
           <div className="settings-appearance" aria-label="Appearance">
             {(
               [
@@ -151,6 +254,94 @@ export default function SettingsView(p: Props) {
                 <Check size={16} aria-hidden="true" style={{ opacity: p.theme === value ? 1 : 0 }} />
               </button>
             ))}
+          </div>
+
+          <div className="settings-subgrid">
+            <div className="settings-subcard">
+              <div className="settings-subcard-copy">
+                <strong>Text size</strong>
+                <small>Increase size for comfortable reading</small>
+              </div>
+              <div className="settings-pill-group" role="group" aria-label="Text size">
+                {(
+                  [
+                    { value: 'default', label: 'Default' },
+                    { value: 'large', label: 'Large' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={(p.textScale ?? 'default') === opt.value}
+                    onClick={() => p.onChangeTextScale?.(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="settings-subcard">
+              <div className="settings-subcard-copy">
+                <strong>Sidebar layout</strong>
+                <small>Default state in Records &amp; Messages</small>
+              </div>
+              <div className="settings-pill-group" role="group" aria-label="Sidebar default">
+                {(
+                  [
+                    { value: 'expanded', label: 'Expanded' },
+                    { value: 'compact', label: 'Compact' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={(p.desktopSidebarDefault ?? 'expanded') === opt.value}
+                    onClick={() => p.onChangeDesktopSidebarDefault?.(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          tourId="tour-settings-startup"
+          title="Startup & defaults"
+          description="Choose which page and record category open automatically when the app starts."
+        >
+          <div className="settings-subgrid !mt-0">
+            <div className="settings-subcard !flex-col !items-stretch gap-2">
+              <div className="settings-subcard-copy">
+                <strong>Open on startup</strong>
+                <small>Initial workspace shown on launch</small>
+              </div>
+              <IosSelect
+                title="Open on startup"
+                aria-label="Open on startup"
+                value={p.startupPage ?? 'record'}
+                onChange={(val) => p.onChangeStartupPage?.(val as StartupPage)}
+                options={STARTUP_PAGE_OPTIONS}
+                className="settings-select-trigger"
+              />
+            </div>
+
+            <div className="settings-subcard !flex-col !items-stretch gap-2">
+              <div className="settings-subcard-copy">
+                <strong>Default record category</strong>
+                <small>Initial category selected on startup</small>
+              </div>
+              <IosSelect
+                title="Default record category"
+                aria-label="Default record category"
+                value={p.defaultCategory ?? 'insurance'}
+                onChange={(val) => p.onChangeDefaultCategory?.(val as RecordType)}
+                options={CATEGORY_OPTIONS}
+                className="settings-select-trigger"
+              />
+            </div>
           </div>
         </SettingsSection>
 
@@ -305,6 +496,89 @@ export default function SettingsView(p: Props) {
           </div>
         </SettingsSection>
         <SettingsSection
+          tourId="tour-settings-notifications"
+          title="Notifications & reminders"
+          description="Control how many days before expiry due alerts and automatic reminders trigger."
+        >
+          <div className="settings-subcard">
+            <div className="settings-subcard-copy">
+              <strong>Upcoming reminder window</strong>
+              <small>
+                Show upcoming renewals &amp; trigger auto-reminders within {(p.notificationLeadDays ?? 7)} days of expiry.
+              </small>
+            </div>
+            <div className="settings-pill-group" role="group" aria-label="Upcoming reminder window">
+              {LEAD_DAY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={(p.notificationLeadDays ?? 7) === opt.value}
+                  onClick={() => p.onChangeNotificationLeadDays?.(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </SettingsSection>
+
+        {p.onSaveTemplates && (
+          <SettingsSection
+            tourId="tour-settings-templates"
+            title="Message templates & signature"
+            description="Customize WhatsApp & SMS messages per category, branch signatures, and preview live output."
+            sectionRef={templatesSectionRef}
+          >
+            <div className="msg-summary-card">
+              <div className="settings-subcard-copy">
+                <strong className="msg-summary-title">
+                  <span>WhatsApp &amp; SMS message templates</span>
+                  {isTemplatesDirty && <span className="msg-unsaved-badge">Unsaved</span>}
+                </strong>
+                <small>
+                  5 category templates · Jamkandorna &amp; Dhoraji signatures (requires Save confirmation before applying).
+                </small>
+              </div>
+            </div>
+
+            <SmoothAccordion
+              isOpen={isTemplatesExpanded}
+              className="settings-templates-overflow"
+              scrollAnchorRef={templatesSectionRef}
+            >
+              <div className="pt-3">
+                <MessageTemplatesCustomizer
+                  activeBranch={branch}
+                  messageTemplates={p.messageTemplates ?? DEFAULT_TEMPLATES}
+                  branchSignatures={p.branchSignatures}
+                  onSaveAll={p.onSaveTemplates}
+                  onRequestConfirm={p.onRequestConfirm}
+                  onShowAlert={p.onShowAlert}
+                  onDirtyChange={setIsTemplatesDirty}
+                />
+              </div>
+            </SmoothAccordion>
+
+            <button
+              type="button"
+              className="settings-companies-toggle"
+              aria-expanded={isTemplatesExpanded}
+              onClick={() => setIsTemplatesExpanded((prev) => !prev)}
+            >
+              <span>{isTemplatesExpanded ? 'Show Less' : 'Customize Templates'}</span>
+              <span className="settings-companies-count-pill">
+                {isTemplatesDirty ? 'Unsaved' : '5'}
+              </span>
+              <ChevronDown
+                size={14}
+                className={`companies-toggle-chevron ${isTemplatesExpanded ? 'is-expanded' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          </SettingsSection>
+        )}
+
+        <SettingsSection
           title="WhatsApp & OpenWA"
           description="Protect your WhatsApp account with randomized delays between OpenWA sends."
         >
@@ -331,7 +605,7 @@ export default function SettingsView(p: Props) {
         {desktopBgSettings && (
           <SettingsSection
             title="Windows startup & background"
-            description="Keep automatic WhatsApp reminders, PDF scanning, and daily 5:00 PM backups active even when the window is closed."
+            description={`Keep automatic WhatsApp reminders, PDF scanning, and daily ${backupTimeLabel} backups active even when the window is closed.`}
           >
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between p-3.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/10">
@@ -380,25 +654,62 @@ export default function SettingsView(p: Props) {
           tourId="tour-settings-companies"
           title="Insurance companies"
           description="Companies available in record forms."
+          sectionRef={companiesSectionRef}
         >
-          <div className="settings-list">
+          <div className={`settings-list settings-companies-list ${hasMoreCompanies ? 'has-overflow' : ''}`}>
             {p.companies.length ? (
-              p.companies.map((company) => (
-                <div className="settings-list-row" key={company}>
-                  <span>{company}</span>
-                  <button
-                    className="settings-remove"
-                    onClick={() => p.onRemoveCompany(company)}
-                    aria-label={'Remove ' + company}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))
+              <>
+                {primaryCompanies.map((company) => (
+                  <div className="settings-list-row" key={company}>
+                    <span>{company}</span>
+                    <button
+                      className="settings-remove"
+                      onClick={() => p.onRemoveCompany(company)}
+                      aria-label={'Remove ' + company}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                <SmoothAccordion
+                  isOpen={isCompaniesExpanded}
+                  className="settings-companies-overflow"
+                  scrollAnchorRef={companiesSectionRef}
+                >
+                  {overflowCompanies.map((company) => (
+                    <div className="settings-list-row" key={company}>
+                      <span>{company}</span>
+                      <button
+                        className="settings-remove"
+                        onClick={() => p.onRemoveCompany(company)}
+                        aria-label={'Remove ' + company}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </SmoothAccordion>
+              </>
             ) : (
               <p className="settings-empty">No saved companies.</p>
             )}
           </div>
+          {hasMoreCompanies && (
+            <button
+              type="button"
+              className="settings-companies-toggle"
+              aria-expanded={isCompaniesExpanded}
+              onClick={() => setShowAllCompanies((prev) => !prev)}
+            >
+              <span>{isCompaniesExpanded ? 'Show Less' : 'View All'}</span>
+              <span className="settings-companies-count-pill">{p.companies.length}</span>
+              <ChevronDown
+                size={14}
+                className={`companies-toggle-chevron ${isCompaniesExpanded ? 'is-expanded' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
           <div className="settings-add-row">
             <label className="sr-only" htmlFor="settings-company-input">
               Company name
@@ -407,11 +718,23 @@ export default function SettingsView(p: Props) {
               id="settings-company-input"
               value={p.companyInput}
               onChange={(event) => p.onCompanyInput(event.target.value)}
-              onKeyDown={p.onCompanyKey}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && p.companyInput.trim()) {
+                  setShowAllCompanies(true);
+                }
+                p.onCompanyKey(event);
+              }}
               placeholder="Company name"
               maxLength={64}
             />
-            <button className="glass-button primary settings-add-btn" disabled={!p.companyInput.trim()} onClick={p.onAddCompany}>
+            <button
+              className="glass-button primary settings-add-btn"
+              disabled={!p.companyInput.trim()}
+              onClick={() => {
+                setShowAllCompanies(true);
+                p.onAddCompany();
+              }}
+            >
               Add company
             </button>
           </div>
@@ -419,14 +742,90 @@ export default function SettingsView(p: Props) {
         <SettingsSection
           tourId="tour-settings-data"
           title="Data & reports"
-          description="Back up, restore or export your records."
+          description="Back up, schedule daily snapshots, restore or export your records."
         >
+          <div className="settings-autobackup-card">
+            <div className="settings-autobackup-row">
+              <div className="settings-subcard-copy">
+                <strong>Daily backup schedule</strong>
+                <small>Runs automatically every day on desktop (catch-up on launch if missed).</small>
+              </div>
+              <div className="settings-autobackup-time">
+                <Clock size={14} className="text-[#007aff]" />
+                <IosSelect
+                  title="Daily backup time"
+                  aria-label="Daily backup time"
+                  value={backupTimeValue}
+                  onChange={(val) => {
+                    const [hStr, mStr] = val.split(':');
+                    p.onChangeAutoBackup?.({ hour: Number(hStr), minute: Number(mStr) });
+                  }}
+                  options={BACKUP_TIME_OPTIONS}
+                  className="settings-select-trigger !min-w-[126px]"
+                />
+              </div>
+            </div>
+
+            <div className="settings-autobackup-row">
+              <div className="settings-subcard-copy">
+                <strong>Keep daily backups for</strong>
+                <small>Older daily backup files are cleaned up automatically.</small>
+              </div>
+              <div className="settings-pill-group" role="group" aria-label="Backup retention days">
+                {RETENTION_DAY_OPTIONS.map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    aria-pressed={backupRetentionDays === days}
+                    onClick={() => p.onChangeAutoBackup?.({ retentionDays: days })}
+                  >
+                    {days}d
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {hasElectronBackupPicker && (
+              <div className="settings-autobackup-folder">
+                <div className="flex items-center gap-1.5 text-xs text-[#8e8e93] min-w-0 flex-1">
+                  <FolderOpen size={14} className="text-[#007aff] flex-none" />
+                  <span className="truncate" title={backupFolder || 'Documents/Shreenath Auto'}>
+                    <strong>Folder:</strong> {backupFolder || 'Documents/Shreenath Auto (default)'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 flex-none">
+                  <button
+                    type="button"
+                    className="msg-reset-pill"
+                    onClick={p.onSelectAutoBackupFolder}
+                  >
+                    Change folder
+                  </button>
+                  {backupFolder && (
+                    <button
+                      type="button"
+                      className="msg-reset-pill"
+                      onClick={p.onResetAutoBackupFolder}
+                      title="Reset to Documents/Shreenath Auto"
+                    >
+                      <RotateCcw size={12} />
+                      <span>Default</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="settings-action-list">
             <button onClick={p.onBackup}>
               <Download size={18} />
               <span>
                 Back up records
-                <small>Choose location to save backup file (Auto-backups saved daily at 5:00 PM in Documents/Shreenath Auto; past 7 days kept &amp; older deleted automatically)</small>
+                <small>
+                  Choose location to save backup file (Auto-backups run daily at {backupTimeLabel} in{' '}
+                  {backupFolder || 'Documents/Shreenath Auto'}; past {backupRetentionDays} days kept)
+                </small>
               </span>
               <ChevronRight size={16} />
             </button>

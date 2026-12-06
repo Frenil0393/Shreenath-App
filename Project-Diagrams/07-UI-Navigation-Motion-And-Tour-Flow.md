@@ -1,6 +1,6 @@
-# 07 — UI Navigation, 120Hz Motion Engine & Guided Tour
+# 07 — UI Navigation, 120Hz Motion, Smooth Scroll & Guided Tour
 
-Architecture of adaptive Desktop & Android navigation (`App.tsx`), **zero-jitter Frame-0 opening**, compositor-locked **`6px` frosted blur + drag-to-dismiss physics** (`src/utils/motion.ts`, `src/hooks/useSyncedOverlay.ts`), and interactive Gujarati Live Tour (`LiveTourOverlay.tsx`).
+Architecture of adaptive Desktop & Android navigation (`App.tsx`), **zero-jitter Frame-0 opening**, unified trackpad + mouse wheel physics (`useDesktopSmoothScroll.ts`), compositor-locked **`6px` frosted blur + drag-to-dismiss + SmoothAccordion physics** (`src/utils/motion.ts`, `src/hooks/useSyncedOverlay.ts`), and interactive Gujarati Live Tour (`LiveTourOverlay.tsx`).
 
 ---
 
@@ -75,8 +75,8 @@ sequenceDiagram
     Guide-->>Tour: Load Gujarati Steps (desktopTour.ts / mobileTour.ts)
     loop Each Step
         Tour->>Tour: Switch Page Safely If Required
-        Tour->>DOM: Measure Bounding Box (x, y, w, h)
-        Tour->>Tour: Cut Rounded Spotlight Path Leaving Target Sharp Over 6px Blur
+        Tour->>DOM: Measure Bounding Box via ResizeObserver + Window Resize
+        Tour->>Tour: Drive Critically Damped rAF Spotlight Over 6px Blur
         User->>Tour: Next / Previous / Keyboard Arrows
     end
     Tour-->>User: Restore Prior Page Cleanly

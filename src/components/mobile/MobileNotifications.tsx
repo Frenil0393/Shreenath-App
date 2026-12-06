@@ -64,7 +64,7 @@ export function MobileNotificationPermission({ inline = false }: { inline?: bool
 // OS-scheduled summaries run without leaving the web view or an interval alive.
 // Updates are serialized so a stale cancellation cannot erase a newer schedule.
 let scheduleQueue = Promise.resolve();
-export default function MobileNotifications({ years, sent, onOpen }: { years: YearData[]; sent: SentReminderEntry[]; onOpen: () => void }) {
+export default function MobileNotifications({ years, sent, leadDays = 7, onOpen }: { years: YearData[]; sent: SentReminderEntry[]; leadDays?: number; onOpen: () => void }) {
   const permission = usePermission();
   const day = useLocalDay();
   const open = useRef(onOpen);
@@ -103,7 +103,7 @@ export default function MobileNotifications({ years, sent, onOpen }: { years: Ye
         const counts = new Map<RecordType, number>();
         for (const { type, expiry } of records.values()) {
           const days = Math.round((expiry.getTime() - midnight.getTime()) / 86400000);
-          if (notificationStatus(type, days)) counts.set(type, (counts.get(type) ?? 0) + 1);
+          if (notificationStatus(type, days, leadDays)) counts.set(type, (counts.get(type) ?? 0) + 1);
         }
         const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
         if (!total) continue;
@@ -117,6 +117,6 @@ export default function MobileNotifications({ years, sent, onOpen }: { years: Ye
       if (!stale && notifications.length) await LocalNotifications.schedule({ notifications });
     }).catch(error => { console.warn('Unable to schedule mobile expiry summaries', error); });
     return () => { stale = true; };
-  }, [years, sent, permission, day, resume]);
+  }, [years, sent, permission, day, resume, leadDays]);
   return <MobileNotificationPermission />;
 }

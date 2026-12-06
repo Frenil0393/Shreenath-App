@@ -1,51 +1,51 @@
 # 09 — Exact Project Line Counts & Indian Market Valuation
 
-Measured source metrics across the entire **Shreenath Auto (v5.0.0)** codebase (`d:\Work\Shreenath App - PC-Mobile\V2`), paired with a realistic **Indian software engineering effort & pricing estimate (INR ₹)**.
+Measured source metrics across the entire **Shreenath Auto (v5.5.0)** codebase (`d:\Work\Shreenath App - PC-Mobile\V2`), paired with a realistic **Indian software engineering effort & pricing estimate (INR ₹)**.
 
 ---
 
 ## 1. Verified Codebase Line Count Audit
 
-All figures below were measured directly from disk after excluding `node_modules/`, compiled bundles (`dist/`, `release/`, `build/`, `.gradle/`), installer binaries (`Installers/`, `*.apk`), `package-lock.json`, runtime WhatsApp caches (`.wwebjs_cache/`, `data/`), binary images, and archival `Other/` files.
+All figures below were measured directly from disk after excluding `node_modules/`, compiled bundles (`dist/`, `release/`, `release-win7/`, `build/`, `.gradle/`, `.idea/`, Capacitor synced `assets/public/`, `capacitor-cordova-android-plugins/`), installer binaries (`Installers/`, `*.apk`), `package-lock.json`, runtime WhatsApp caches (`.wwebjs_cache/`, `data/`), binary images, and archival `Other/` files.
 
 ### A. Custom Application Core (`Shreenath Auto` Main Codebase)
 
 | Module / Directory | File Types Included | Files | Total Lines | Non-Blank Lines |
 | :--- | :--- | ---: | ---: | ---: |
-| **`src/` — Frontend UI & Core Logic** | `.tsx` (64), `.css` (16), `.ts` (50) | **130** | **36,870** | **34,693** |
-| &nbsp;&nbsp;↳ React UI Components & Views | `.tsx` | 64 | 16,953 | 15,940 |
-| &nbsp;&nbsp;↳ Custom Styling, Motion & Responsive CSS | `.css` | 16 | 10,721 | 10,435 |
-| &nbsp;&nbsp;↳ Hooks, Services, Parsers & Utilities | `.ts` | 50 | 9,196 | 8,318 |
-| **`electron/` — Windows x64 & Win7 32-bit Runtime** | `.cjs` | **11** | **3,258** | **2,933** |
-| **`scripts/` — Packaging, Icons & Automated Tests** | `.cjs` (14), `.mjs` (3), `.ts` (1) | **18** | **2,222** | **2,073** |
-| **`android/` — Native Capacitor Shell & Plugins** | `.java` (3), `.gradle` (8), `.xml` (14), `.json` (1), `.ts` (1) | **27** | **825** | **727** |
+| **`src/` — Frontend UI & Core Logic** | `.tsx` (69), `.css` (16), `.ts` (50) | **135** | **43,224** | **40,608** |
+| &nbsp;&nbsp;↳ React UI Components & Views | `.tsx` | 69 | 20,391 | 19,156 |
+| &nbsp;&nbsp;↳ Custom Styling, Motion & Responsive CSS | `.css` | 16 | 11,877 | 11,583 |
+| &nbsp;&nbsp;↳ Hooks, Services, Parsers & Utilities | `.ts` | 50 | 10,956 | 9,869 |
+| **`electron/` — Windows x64 & Win7 32-bit Runtime** | `.cjs` | **13** | **5,093** | **4,644** |
+| **`scripts/` — Packaging, Icons & Automated Tests** | `.cjs` (16), `.mjs` (3), `.ts` (1) | **20** | **3,685** | **3,462** |
+| **`android/` — Native Shell, Plugins & 8 Home Widgets** | `.java` (21), `.gradle` (6), `.xml` (158), `.json` (3), `.ts` (1) | **189** | **9,160** | **8,306** |
 | **`shared/` — Shared Helpers** | `.ts` | **1** | **5** | **5** |
-| **Root Configs, Security Rules & Docs** | `.md` (1), `.json` (5), `.ts` (2), `.html` (1), `.js` (2), `.rules` (1) | **12** | **866** | **770** |
-| **SUBTOTAL — CORE CUSTOM APPLICATION** | **All Custom App Modules** | **199** | **44,046** | **41,201** |
+| **Root Configs, Security Rules & Docs** | `.md` (1), `.json` (5), `.ts` (2), `.html` (1), `.js` (2), `.rules` (1) | **12** | **951** | **855** |
+| **SUBTOTAL — CORE CUSTOM APPLICATION** | **All Custom App Modules** | **370** | **62,118** | **57,880** |
 
-*(Note: Including this **`Project-Diagrams/`** architecture & pricing documentation suite (`12` Markdown files, `1,059` lines), the custom project totals **`211` files / `45,105` lines**.)*
+*(Note: Alongside **`Project-Diagrams/`** (`12` Markdown architecture & guide documents), all core modules above are tracked directly in source.)*
 
 ### B. Embedded WhatsApp Automation Stack (`OpenWA/`)
 
 | Module / Directory | File Types Included | Files | Total Lines | Non-Blank Lines |
 | :--- | :--- | ---: | ---: | ---: |
-| **`OpenWA/src/` — Core Automation Server** | `.ts` (510), `.json` (3) | **513** | **78,111** | **69,394** |
-| **`OpenWA/dashboard/src/` — Admin Dashboard UI** | `.tsx` (27), `.ts` (47), `.css` (21), `.json` (12) | **107** | **34,675** | **32,341** |
-| **`OpenWA/` — Tests, SDKs, Plugins & Docs** | `.md`, `.json`, `.py`, `.ts`, `.sh`, `.js`, `.mjs`, `.xml`, `.cjs` | **127** | **44,188** | **36,519** |
-| **SUBTOTAL — EMBEDDED OPENWA STACK** | **Full Automation Engine** | **747** | **156,974** | **138,254** |
+| **`OpenWA/src/` — Core Automation Server** | `.ts`, `.json` | **517** | **78,746** | **69,953** |
+| **`OpenWA/dashboard/src/` — Admin Dashboard UI** | `.tsx`, `.ts`, `.css`, `.json` | **107** | **34,675** | **32,341** |
+| **`OpenWA/` — Tests, SDKs, Plugins & Docs** | `.md`, `.json`, `.py`, `.ts`, `.sh`, `.js`, `.mjs`, `.xml`, `.cjs` | **159** | **66,917** | **58,914** |
+| **SUBTOTAL — EMBEDDED OPENWA STACK** | **Full Automation Engine** | **783** | **180,338** | **161,208** |
 
 ### C. Combined Project Totals
 
 | Metric | Files | Total Lines | Non-Blank Lines |
 | :--- | ---: | ---: | ---: |
-| **Custom Shreenath Auto Code (`Core App`)** | **199** | **44,046** | **41,201** |
-| **Combined Codebase (`Core App + Embedded OpenWA Engine`)** | **946** | **201,020** | **179,455** |
+| **Custom Shreenath Auto Code (`Core App`)** | **370** | **62,118** | **57,880** |
+| **Combined Codebase (`Core App + Embedded OpenWA Engine`)** | **1,153** | **242,456** | **219,088** |
 
 ---
 
 ## 2. Indian Software Development Pricing Estimate (INR ₹)
 
-> Pricing below reflects realistic **2025–2026 Indian software engineering market rates** for building this triple-platform system from scratch (custom `~43.7k` lines + OpenWA & Windows 7 native runtime engineering).
+> Pricing below reflects realistic **2025–2026 Indian software engineering market rates** for building this triple-platform system from scratch (custom `~62.1k` lines + OpenWA & Windows 7 native runtime engineering).
 
 ### A. Effort Breakdown Across Modules
 

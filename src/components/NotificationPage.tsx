@@ -101,9 +101,25 @@ export default function NotificationPage({
   onSetSentReminders,
 }: NotificationPageProps) {
   const desktop = useDesktopLayout();
+  const leadDays = settings?.notificationLeadDays ?? 7;
+  const sectionTitles: Record<keyof NotificationBuckets, string> = useMemo(
+    () => ({
+      ...SECTION_TITLES,
+      inWeek:
+        leadDays === 7
+          ? 'Within a week · 3–7 days'
+          : leadDays <= 3
+            ? `Within ${leadDays} days`
+            : `Within ${leadDays} days · 3–${leadDays} days`,
+    }),
+    [leadDays],
+  );
   const allNotifications = useMemo(
-    () => (notificationsOverride ? [...notificationsOverride] : collectExpiringNotifications(yearDataList)),
-    [notificationsOverride, yearDataList],
+    () =>
+      notificationsOverride
+        ? [...notificationsOverride]
+        : collectExpiringNotifications(yearDataList, Math.max(30, leadDays)),
+    [notificationsOverride, yearDataList, leadDays],
   );
 
   const notifications = useMemo<NotificationListItem[]>(() => {
@@ -126,7 +142,7 @@ export default function NotificationPage({
         return;
       }
 
-      const status = notificationStatus(notification.type, daysUntilExpiry);
+      const status = notificationStatus(notification.type, daysUntilExpiry, leadDays);
       if (!status) {
         return;
       }
@@ -151,7 +167,7 @@ export default function NotificationPage({
     });
 
     return sortNotifications(mapped);
-  }, [allNotifications, sentReminders]);
+  }, [allNotifications, sentReminders, leadDays]);
 
   const buckets = useMemo<NotificationBuckets>(() => {
     const grouped: NotificationBuckets = {
@@ -502,7 +518,7 @@ export default function NotificationPage({
           onViewMode={setViewMode}
           buckets={STATUS_ORDER.map(({ key }) => ({
             key,
-            label: SECTION_TITLES[key],
+            label: sectionTitles[key],
             items: buckets[key],
             onClear: () => requestBucketClear(key),
           }))}
@@ -524,7 +540,7 @@ export default function NotificationPage({
           onViewMode={setViewMode}
           buckets={STATUS_ORDER.map(({ key }) => ({
             key,
-            label: SECTION_TITLES[key],
+            label: sectionTitles[key],
             items: buckets[key],
             onClear: () => requestBucketClear(key),
           }))}
@@ -573,10 +589,10 @@ export default function NotificationPage({
         isOpen={bucketPendingClear !== null}
         onClose={() => setBucketPendingClear(null)}
         onConfirm={handleConfirmBucketClear}
-        title={bucketPendingClear ? `Clear ${SECTION_TITLES[bucketPendingClear]}` : 'Clear Notifications'}
+        title={bucketPendingClear ? `Clear ${sectionTitles[bucketPendingClear]}` : 'Clear Notifications'}
         message={
           bucketPendingClear
-            ? `Remove all ${SECTION_TITLES[bucketPendingClear].toLowerCase()} notifications? This action cannot be undone.`
+            ? `Remove all ${sectionTitles[bucketPendingClear].toLowerCase()} notifications? This action cannot be undone.`
             : ''
         }
         confirmText="Clear"

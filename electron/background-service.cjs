@@ -12,13 +12,80 @@ function getDocumentsShreenathFolder(app) {
   }
 }
 
-function parseBackupTimestamp(fileName, fallbackMtimeMs) {
+function getAutoBackupConfigPath(app) {
+  return path.join(app.getPath('userData'), 'auto-backup-config.json');
+}
+
+function normalizeAutoBackupConfig(app, raw = {}) {
+  const defaultFolder = getDocumentsShreenathFolder(app);
+  const folderPath = typeof raw.folderPath === 'string' ? raw.folderPath.trim() : '';
+  const hour = Number.isFinite(raw.hour) ? Math.max(0, Math.min(23, Math.trunc(raw.hour))) : 17;
+  const minute = Number.isFinite(raw.minute) ? Math.max(0, Math.min(59, Math.trunc(raw.minute))) : 0;
+  const retentionDays = Number.isFinite(raw.retentionDays)
+    ? Math.max(1, Math.min(365, Math.trunc(raw.retentionDays)))
+    : 7;
+  return {
+    folderPath,
+    effectiveFolder: folderPath || defaultFolder,
+    defaultFolder,
+    hour,
+    minute,
+    retentionDays,
+  };
+}
+
+function getAutoBackupConfig(app) {
+  try {
+    const filePath = getAutoBackupConfigPath(app);
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      return normalizeAutoBackupConfig(app, parsed);
+    }
+  } catch (err) {
+    console.warn('[Electron Backup] Failed to read auto-backup config:', err?.message || err);
+  }
+  return normalizeAutoBackupConfig(app, {});
+}
+
+function saveAutoBackupConfig(app, partial = {}) {
+  const current = getAutoBackupConfig(app);
+  const merged = normalizeAutoBackupConfig(app, {
+    folderPath: typeof partial.folderPath === 'string' ? partial.folderPath : current.folderPath,
+    hour: partial.hour !== undefined ? partial.hour : current.hour,
+    minute: partial.minute !== undefined ? partial.minute : current.minute,
+    retentionDays: partial.retentionDays !== undefined ? partial.retentionDays : current.retentionDays,
+  });
+  try {
+    const filePath = getAutoBackupConfigPath(app);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(
+      filePath,
+      JSON.stringify(
+        {
+          folderPath: merged.folderPath,
+          hour: merged.hour,
+          minute: merged.minute,
+          retentionDays: merged.retentionDays,
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+  } catch (err) {
+    console.warn('[Electron Backup] Failed to write auto-backup config:', err?.message || err);
+  }
+  return merged;
+}
+
+function parseBackupTimestamp(fileName, fallbackMtimeMs, backupHour = 17, backupMinute = 0) {
   const dateMatch = fileName.match(/(\d{4}-\d{2}-\d{2})/);
   if (dateMatch) {
-    // Parse at local 17:00 (scheduled daily backup hour) so 7-day retention aligns with local daily cycle
-    const localFivePm = new Date(`${dateMatch[1]}T17:00:00`).getTime();
-    if (!Number.isNaN(localFivePm)) {
-      return localFivePm;
+    const hh = String(Math.max(0, Math.min(23, Math.trunc(backupHour)))).padStart(2, '0');
+    const mm = String(Math.max(0, Math.min(59, Math.trunc(backupMinute)))).padStart(2, '0');
+    const localSlot = new Date(`${dateMatch[1]}T${hh}:${mm}:00`).getTime();
+    if (!Number.isNaN(localSlot)) {
+      return localSlot;
     }
   }
   return fallbackMtimeMs;
@@ -28,14 +95,15 @@ function parseBackupTimestamp(fileName, fallbackMtimeMs) {
  * Retains only the most recent `maxDays` daily backups in `folderPath`,
  * automatically deleting any files older than `maxDays` days or beyond count limit.
  */
-async function pruneOldBackups(folderPath, maxDays = 7) {
+async function pruneOldBackups(folderPath, maxDays = 7, backupHour = 17, backupMinute = 0) {
   try {
     if (!fs.existsSync(folderPath)) return 0;
+    const effectiveMaxDays = Number.isFinite(maxDays) ? Math.max(1, Math.min(365, Math.trunc(maxDays))) : 7;
     const entries = await fsp.readdir(folderPath, { withFileTypes: true });
     const backupFiles = [];
     const now = Date.now();
-    // Allow 1-hour grace on the 7th day boundary before expiry
-    const maxAgeMs = maxDays * 24 * 60 * 60 * 1000 + 60 * 60 * 1000;
+    // Allow 1-hour grace on the retention boundary before expiry
+    const maxAgeMs = effectiveMaxDays * 24 * 60 * 60 * 1000 + 60 * 60 * 1000;
 
     for (const entry of entries) {
       if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue;
@@ -45,7 +113,7 @@ async function pruneOldBackups(folderPath, maxDays = 7) {
         backupFiles.push({
           name: entry.name,
           fullPath,
-          time: parseBackupTimestamp(entry.name, stat.mtimeMs),
+          time: parseBackupTimestamp(entry.name, stat.mtimeMs, backupHour, backupMinute),
         });
       } catch {
         // Ignore transient locked files
@@ -58,7 +126,7 @@ async function pruneOldBackups(folderPath, maxDays = 7) {
     for (let i = 0; i < backupFiles.length; i++) {
       const file = backupFiles[i];
       const age = now - file.time;
-      if (i >= maxDays || age > maxAgeMs) {
+      if (i >= effectiveMaxDays || age > maxAgeMs) {
         try {
           await fsp.unlink(file.fullPath);
           deletedCount++;
@@ -81,8 +149,38 @@ async function pruneOldBackups(folderPath, maxDays = 7) {
 function registerBackupAndExportIpc({ ipcMain, dialog, BrowserWindow, app, exportPaths }) {
   const { desktopExportRoot, desktopPdfFolder, desktopBackupFolder } = exportPaths;
 
-  ipcMain.handle('backup:save-daily', async (_event, { json }) => {
-    const folder = getDocumentsShreenathFolder(app);
+  ipcMain.handle('backup:get-auto-config', () => getAutoBackupConfig(app));
+
+  ipcMain.handle('backup:set-auto-config', (_event, partial) => saveAutoBackupConfig(app, partial || {}));
+
+  ipcMain.handle('backup:select-auto-folder', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+    const cfg = getAutoBackupConfig(app);
+    await fsp.mkdir(cfg.effectiveFolder, { recursive: true });
+    const options = {
+      title: 'Select Daily Auto-Backup Folder',
+      defaultPath: cfg.effectiveFolder,
+      properties: ['openDirectory', 'createDirectory'],
+    };
+    const result =
+      win && !win.isDestroyed()
+        ? await dialog.showOpenDialog(win, options)
+        : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths || !result.filePaths.length) {
+      return { canceled: true };
+    }
+    return { folderPath: result.filePaths[0] };
+  });
+
+  ipcMain.handle('backup:save-daily', async (_event, payload = {}) => {
+    const json = typeof payload.json === 'string' ? payload.json : '';
+    const cfg = saveAutoBackupConfig(app, {
+      ...(typeof payload.folderPath === 'string' ? { folderPath: payload.folderPath } : {}),
+      ...(payload.hour !== undefined ? { hour: payload.hour } : {}),
+      ...(payload.minute !== undefined ? { minute: payload.minute } : {}),
+      ...(payload.retentionDays !== undefined ? { retentionDays: payload.retentionDays } : {}),
+    });
+    const folder = cfg.effectiveFolder;
     await fsp.mkdir(folder, { recursive: true });
 
     const now = new Date();
@@ -94,7 +192,7 @@ function registerBackupAndExportIpc({ ipcMain, dialog, BrowserWindow, app, expor
     const filePath = path.join(folder, fileName);
 
     await fsp.writeFile(filePath, json, 'utf8');
-    const deletedCount = await pruneOldBackups(folder, 7);
+    const deletedCount = await pruneOldBackups(folder, cfg.retentionDays, cfg.hour, cfg.minute);
 
     return {
       success: true,
@@ -106,9 +204,9 @@ function registerBackupAndExportIpc({ ipcMain, dialog, BrowserWindow, app, expor
   });
 
   ipcMain.handle('backup:get-auto-folder', async () => {
-    const folder = getDocumentsShreenathFolder(app);
-    await fsp.mkdir(folder, { recursive: true });
-    return folder;
+    const cfg = getAutoBackupConfig(app);
+    await fsp.mkdir(cfg.effectiveFolder, { recursive: true });
+    return cfg.effectiveFolder;
   });
 
   ipcMain.handle('backup:prompt-save-manual', async (event, { json }) => {
@@ -763,7 +861,7 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
             iconType: 'info',
             title: 'Shreenath Auto is running in the background',
             content:
-              'Auto-reminders, PDF policy scanning, and daily 5:00 PM backups stay active. Click the tray icon to reopen.',
+              'Auto-reminders, PDF policy scanning, and scheduled daily backups stay active. Click the tray icon to reopen.',
           });
         } catch {
           // Ignore balloon failure on older shells
@@ -819,6 +917,7 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
 
 module.exports = {
   getDocumentsShreenathFolder,
+  getAutoBackupConfig,
   pruneOldBackups,
   registerBackupAndExportIpc,
   applyBackgroundCommandLineSwitches,

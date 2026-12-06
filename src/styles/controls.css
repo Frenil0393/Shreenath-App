@@ -14,7 +14,7 @@
   --symbol-teal: #40c8e0;
 }
 :is(.desktop-app, .modal-layer, .ios-dialog-portal, .desktop-form-panel, .guide-panel, .tour-panel)
-  button:not([role='switch']):not([role='option']):not(.glass-record-open):not(.record-client-open):not(
+  button:not([role='switch']):not([role='option']):not(.export-category-card):not(.settings-select-trigger):not(.glass-record-open):not(.record-client-open):not(
     .glass-notification-open
   ):not(.notification-record):not(.notification-section-toggle):not(.settings-year):not(.settings-static-row):not(
     .settings-action-list button

@@ -218,7 +218,7 @@ export default function ExportPdfModal({
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedCategory(cat.id)}
-                        className={`relative flex items-center gap-1.5 sm:gap-2.5 p-2 sm:p-2.5 rounded-xl sm:rounded-2xl border transition-all duration-150 text-left active:scale-[0.98] ${
+                        className={`export-category-card relative flex items-center gap-1.5 sm:gap-2.5 p-2 sm:p-2.5 rounded-[14px] sm:rounded-2xl border transition-all duration-150 text-left active:scale-[0.98] ${
                           isSelected
                             ? 'border-[#007aff] bg-[#007aff]/10 dark:bg-[#007aff]/20 shadow-xs ring-1 ring-[#007aff]'
                             : 'border-black/5 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
@@ -242,7 +242,7 @@ export default function ExportPdfModal({
                           </small>
                         </div>
                         {isSelected && (
-                          <span className="absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-[#007aff] text-white flex items-center justify-center shadow-xs">
+                          <span className="absolute top-2 right-2 w-3.5 h-3.5 rounded-full bg-[#007aff] text-white flex items-center justify-center shadow-xs">
                             <Check size={9} strokeWidth={3} />
                           </span>
                         )}

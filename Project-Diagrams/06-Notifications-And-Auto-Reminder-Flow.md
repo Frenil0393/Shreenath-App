@@ -10,7 +10,8 @@ Visual mechanics of urgency bucketing (`src/utils/notifications.ts`), duplicate 
 YearData Records ──► Exclude notified=true or missing expiryDate
    │
    ├──► [Insurance / PUC / Fitness / Registration]
-   │        diffDays <= 7  ──►  <0: expired | 0: today | 1: tomorrow | 2: in2days | 3..7: inweek
+   │        diffDays <= leadDays (3/7/15/30d, default 7)
+   │        <0: expired | 0: today | 1: tomorrow | 2: in2days | 3..leadDays: inweek
    │
    └──► [Pending Fees (pending)]
             30-Day Grace + Day-24 Trigger:
@@ -38,8 +39,8 @@ flowchart TD
     BucketGate -->|"== 0"| BTod["today"]
     BucketGate -->|"== 1"| BTom["tomorrow"]
     BucketGate -->|"== 2"| B2D["in2days"]
-    BucketGate -->|"3 to 7"| BWk["inweek"]
-    BucketGate -->|"> 7"| SkipRecord
+    BucketGate -->|"3 to leadDays"| BWk["inweek"]
+    BucketGate -->|"> leadDays"| SkipRecord
 
     BExp --> DedupeKey["Normalize reminderKey(vehicleNumber, type, expiryDate)"]
     BTod --> DedupeKey

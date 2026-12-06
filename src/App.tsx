@@ -10,7 +10,7 @@ import { desktopLiveTourSteps } from './data/desktopTour';
 import CategoryTransition from './components/desktop/CategoryTransition';
 import { mobilePageMotion, pageMotion } from './utils/motion';
 import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense, lazy } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig, useReducedMotion } from 'motion/react';
 import type { Variants, Transition } from 'motion/react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -56,9 +56,10 @@ import { useAutoReminders } from './hooks/useAutoReminders';
 import { useWidgetSync, type WidgetActionsPayload } from './hooks/useWidgetSync';
 import { useTheme } from './hooks/useTheme';
 import { useSharedAuth } from './hooks/useSharedAuth';
-import { RecordType, AppMode, Settings as SettingsType, DEFAULT_TEMPLATES, DesktopView, BranchId, PendingInsuranceRecord, ClientRecord, getBranchSignature } from './types';
-import { collectExpiringNotifications } from './utils/notifications';
-import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig, resolveDesktopOpenWAServerUrl } from './utils/openwaConfig';
+import { useDesktopSmoothScroll } from './hooks/useDesktopSmoothScroll';
+import { RecordType, AppMode, Settings as SettingsType, DEFAULT_TEMPLATES, DesktopView, BranchId, PendingInsuranceRecord, ClientRecord, StartupPage, SidebarDefaultMode, getBranchSignature } from './types';
+import { collectExpiringNotifications, notificationStatus } from './utils/notifications';
+import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig, getElectronSystemInfo, resolveDesktopOpenWAServerUrl } from './utils/openwaConfig';
 
 // Web-compatible haptics stub
 const Haptics = {
@@ -179,10 +180,45 @@ const NOTIFICATION_TOUR_TARGET_IDS = new Set([
   'tour-notifications-sent',
 ]);
 
+const VALID_RECORD_TABS = new Set<RecordType>(['insurance', 'puc', 'fitness', 'registration', 'pending']);
+const VALID_STARTUP_PAGES = new Set<StartupPage>(['dashboard', 'record', 'instant', 'pending', 'notifications']);
+
+function readInitialWorkspacePrefs(): {
+  startupPage: StartupPage;
+  defaultCategory: RecordType;
+  sidebarCompact: boolean;
+} {
+  if (typeof window === 'undefined') {
+    return { startupPage: 'record', defaultCategory: 'insurance', sidebarCompact: false };
+  }
+  try {
+    const raw = window.localStorage.getItem('settings');
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SettingsType>;
+      const startupPage =
+        parsed.startupPage && VALID_STARTUP_PAGES.has(parsed.startupPage) ? parsed.startupPage : 'record';
+      const defaultCategory =
+        parsed.defaultCategory && VALID_RECORD_TABS.has(parsed.defaultCategory)
+          ? parsed.defaultCategory
+          : 'insurance';
+      const sidebarCompact = parsed.desktopSidebarDefault === 'compact';
+      return { startupPage, defaultCategory, sidebarCompact };
+    }
+  } catch {
+    // ignore corrupt JSON in storage
+  }
+  return { startupPage: 'record', defaultCategory: 'insurance', sidebarCompact: false };
+}
+
 const App: React.FC = () => {
   const reducedMotion = useReducedMotion();
-  const [appMode, setAppMode] = useState<AppMode>('record');
-  const [activeTab, setActiveTab] = useState<RecordType | 'settings' | 'notifications'>('insurance');
+  const initialPrefs = useMemo(() => readInitialWorkspacePrefs(), []);
+  const [appMode, setAppMode] = useState<AppMode>(() =>
+    initialPrefs.startupPage === 'instant' ? 'instant' : 'record',
+  );
+  const [activeTab, setActiveTab] = useState<RecordType | 'settings' | 'notifications'>(() =>
+    initialPrefs.startupPage === 'notifications' ? 'notifications' : initialPrefs.defaultCategory,
+  );
   const [showTutorial, setShowTutorial] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [autoUpdateInfo, setAutoUpdateInfo] = useState<AppUpdateInfo | null>(null);
@@ -216,10 +252,10 @@ const App: React.FC = () => {
     () => typeof document !== 'undefined' && document.readyState === 'loading',
   );
   const hasBooted = !isBooting;
-  const [lastMainTab, setLastMainTab] = useState<RecordType>('insurance');
+  const [lastMainTab, setLastMainTab] = useState<RecordType>(() => initialPrefs.defaultCategory);
   // remember last active tab per app mode so switching modes restores where the user left off
-  const [lastInstantTab, setLastInstantTab] = useState<RecordType>('insurance');
-  const [lastRecordTab, setLastRecordTab] = useState<RecordType>('insurance');
+  const [lastInstantTab, setLastInstantTab] = useState<RecordType>(() => initialPrefs.defaultCategory);
+  const [lastRecordTab, setLastRecordTab] = useState<RecordType>(() => initialPrefs.defaultCategory);
   const [isNotificationDetailOpen, setIsNotificationDetailOpen] = useState(false);
   const [notificationDetailCloseSignal, setNotificationDetailCloseSignal] = useState(0);
   const [openNewRecordTrigger, setOpenNewRecordTrigger] = useState(0);
@@ -235,13 +271,20 @@ const App: React.FC = () => {
   const keyboardBlurTimeoutRef = useRef<number | undefined>();
   const activeTextInputsRef = useRef(0);
   const [isTextInputFocused, setIsTextInputFocused] = useState(false);
-  const [desktopView, setDesktopView] = useState<DesktopView>('record');
-  const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(208);
+  const [desktopView, setDesktopView] = useState<DesktopView>(() =>
+    initialPrefs.startupPage === 'notifications'
+      ? 'record'
+      : (initialPrefs.startupPage as DesktopView),
+  );
+  const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(() =>
+    initialPrefs.sidebarCompact ? 64 : 208,
+  );
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const pendingSearchFocus = useRef(false);
   const [isDesktopLayout, setIsDesktopLayout] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : false,
   );
+  useDesktopSmoothScroll(isDesktopLayout);
   useEffect(() => {
     if (!supportsOpenWA() && desktopView === 'openwa') setDesktopView('dashboard');
   }, [isDesktopLayout, desktopView]);
@@ -369,10 +412,16 @@ const App: React.FC = () => {
 
   const [settings, setSettings] = useLocalStorage<SettingsType>('settings', {
     theme: 'system',
-    widgetTheme: 'light',
     showTutorial: true,
     language: 'gu',
     messageTemplates: DEFAULT_TEMPLATES,
+    branchSignatures: {},
+    notificationLeadDays: 7,
+    startupPage: 'record',
+    defaultCategory: 'insurance',
+    desktopSidebarDefault: 'expanded',
+    textScale: 'default',
+    autoBackup: { folderPath: '', hour: 17, minute: 0, retentionDays: 7 },
     activeYear: '',
     insuranceCompanies: [...DEFAULT_INSURANCE_COMPANIES],
     autoReminderEnabled: true,
@@ -466,17 +515,22 @@ const App: React.FC = () => {
   }, [isBooting]);
 
   const [activeBranch, setActiveBranch] = useLocalStorage<BranchId>('activeBranch', 'jamkandorna');
-  const activeSignature = useMemo(() => getBranchSignature(activeBranch), [activeBranch]);
+  const activeSignature = useMemo(
+    () => getBranchSignature(activeBranch, settings.branchSignatures),
+    [activeBranch, settings.branchSignatures],
+  );
+  const notificationLeadDays = settings.notificationLeadDays ?? 7;
   const effectiveSettings = useMemo(
     () => ({
       ...settings,
+      notificationLeadDays,
       messageTemplates: {
         ...DEFAULT_TEMPLATES,
         ...settings.messageTemplates,
         signature: activeSignature,
       },
     }),
-    [settings, activeSignature]
+    [settings, activeSignature, notificationLeadDays],
   );
 
   const {
@@ -708,14 +762,24 @@ const App: React.FC = () => {
     };
   }, [isDesktopLayout, hasElectronDesktop, activeBranch, settings.activeYear, intakeFolderVersion]);
 
-  // Daily Automated 5:00 PM Backup in Documents/Shreenath Auto (7-day retention)
+  // Daily Automated Backup in configured desktop folder (default: 5:00 PM, 7-day retention)
   useEffect(() => {
     if (!isDesktopLayout && !hasElectronDesktop) return;
-    const stopAutoBackup = startDesktopAutoBackup(() => backupBuilderRef.current());
+    const stopAutoBackup = startDesktopAutoBackup(
+      () => backupBuilderRef.current(),
+      settings.autoBackup,
+    );
     return () => {
       stopAutoBackup();
     };
-  }, [isDesktopLayout, hasElectronDesktop]);
+  }, [
+    isDesktopLayout,
+    hasElectronDesktop,
+    settings.autoBackup?.folderPath,
+    settings.autoBackup?.hour,
+    settings.autoBackup?.minute,
+    settings.autoBackup?.retentionDays,
+  ]);
 
   // Handle approving a pending insurance record into active client records
   const handleApprovePendingRecord = useCallback(
@@ -784,10 +848,10 @@ const App: React.FC = () => {
 
   const expiringNotifications = useMemo(() => {
     const handled = handledReminderKeys(sentReminders);
-    return collectExpiringNotifications(yearDataList).filter(
+    return collectExpiringNotifications(yearDataList, Math.max(30, notificationLeadDays)).filter(
       (item) => !handled.has(reminderKey(item.record.vehicleNumber, item.type, item.expiryDate)),
     );
-  }, [yearDataList, sentReminders, notificationDay]);
+  }, [yearDataList, sentReminders, notificationDay, notificationLeadDays]);
 
   // Persist handled renewal state for every send path and every synced device.
   // Wait until initial remote sync is complete to never overwrite cloud data on fresh devices!
@@ -913,36 +977,13 @@ const App: React.FC = () => {
 
   // Compute visible notifications count using same rules as NotificationPage
   const visibleNotificationsCount = useMemo(() => {
-    const getStatusFromDays = (daysUntilExpiry: number) => {
-      if (daysUntilExpiry < 0) return 'expired';
-      if (daysUntilExpiry === 0) return 'today';
-      if (daysUntilExpiry === 1) return 'tomorrow';
-      if (daysUntilExpiry === 2) return 'in2days';
-      if (daysUntilExpiry <= 7) return 'inweek';
-      return null;
-    };
-
-    const resolvePendingStatus = (notification: any) => {
-      if (notification.daysUntilExpiry >= 0) return null;
-      const overdueDays = Math.abs(notification.daysUntilExpiry);
-      if (overdueDays > 30) return 'expired';
-      if (overdueDays === 30) return 'today';
-      if (overdueDays === 29) return 'tomorrow';
-      if (overdueDays === 28) return 'in2days';
-      if (overdueDays >= 24) return 'inweek';
-      return null;
-    };
-
     let count = 0;
     for (const notification of expiringNotifications) {
-      const status =
-        notification.type === 'pending'
-          ? resolvePendingStatus(notification)
-          : getStatusFromDays(notification.daysUntilExpiry);
+      const status = notificationStatus(notification.type, notification.daysUntilExpiry, notificationLeadDays);
       if (status) count++;
     }
     return count;
-  }, [expiringNotifications]);
+  }, [expiringNotifications, notificationLeadDays]);
 
   useEffect(() => {
     if (yearDataList.length === 0) {
@@ -965,10 +1006,41 @@ const App: React.FC = () => {
   // Theme hook
   const { setTheme } = useTheme();
 
-  // Sync theme with settings
+  // Sync theme and readable text scale with settings
   useEffect(() => {
     setTheme(settings.theme);
   }, [settings.theme]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (settings.textScale === 'large') {
+      document.documentElement.dataset.textScale = 'large';
+    } else {
+      delete document.documentElement.dataset.textScale;
+    }
+  }, [settings.textScale]);
+
+  useEffect(() => {
+    const api = typeof window !== 'undefined' ? window.electronAPI?.backup : undefined;
+    if (!api?.getAutoConfig) return;
+    void api
+      .getAutoConfig()
+      .then((cfg) => {
+        setSettings((prev) => {
+          if (prev.autoBackup) return prev;
+          return {
+            ...prev,
+            autoBackup: {
+              folderPath: cfg.folderPath,
+              hour: cfg.hour,
+              minute: cfg.minute,
+              retentionDays: cfg.retentionDays,
+            },
+          };
+        });
+      })
+      .catch(() => {});
+  }, [setSettings]);
 
   const reinforceHistoryEntry = useCallback(() => {
     if (typeof window === 'undefined') {
@@ -1518,7 +1590,7 @@ const App: React.FC = () => {
     templates: effectiveSettings.messageTemplates,
     signature: activeSignature,
     theme: settings.theme,
-    widgetTheme: settings.widgetTheme ?? 'light',
+    leadDays: notificationLeadDays,
     notificationDay,
     onWidgetRoute: handleWidgetRoute,
     onWidgetActions: handleWidgetActions,
@@ -1569,8 +1641,27 @@ const App: React.FC = () => {
   }, [settings.showTutorial, setSettings, handleStartLiveTour]);
 
   const handleUpdateSettings = (newSettings: SettingsType) => {
+    if (newSettings.desktopSidebarDefault !== settings.desktopSidebarDefault) {
+      setDesktopSidebarWidth(newSettings.desktopSidebarDefault === 'compact' ? 64 : 208);
+    }
+    if (newSettings.autoBackup && window.electronAPI?.backup?.setAutoConfig) {
+      void window.electronAPI.backup.setAutoConfig(newSettings.autoBackup).catch(() => {});
+    }
     setSettings(newSettings);
   };
+
+  const handleDesktopSidebarWidthChange = useCallback(
+    (nextWidth: number) => {
+      setDesktopSidebarWidth(nextWidth);
+      const nextDefault: SidebarDefaultMode = nextWidth <= 64 ? 'compact' : 'expanded';
+      setSettings((prev) =>
+        (prev.desktopSidebarDefault ?? 'expanded') === nextDefault
+          ? prev
+          : { ...prev, desktopSidebarDefault: nextDefault },
+      );
+    },
+    [setSettings],
+  );
 
   const handleRecordModeTabChange = useCallback(
     (tab: RecordType) => {
@@ -1894,7 +1985,12 @@ const App: React.FC = () => {
           />
           <MobileKeyboard onFocusChange={setIsTextInputFocused} />
           {!showStartupLoader && (
-            <MobileNotifications years={yearDataList} sent={sentReminders} onOpen={handleNotificationClick} />
+            <MobileNotifications
+              years={yearDataList}
+              sent={sentReminders}
+              leadDays={notificationLeadDays}
+              onOpen={handleNotificationClick}
+            />
           )}
         </>
       )}
@@ -1960,7 +2056,7 @@ const App: React.FC = () => {
               onAddRecord={() => {
                 setOpenNewRecordTrigger((prev) => prev + 1);
               }}
-              onWidthChange={setDesktopSidebarWidth}
+              onWidthChange={handleDesktopSidebarWidthChange}
               width={desktopSidebarWidth}
               onResizingChange={setSidebarResizing}
             />
@@ -2096,6 +2192,7 @@ const App: React.FC = () => {
                               expiringNotifications={expiringNotifications}
                               sentReminders={sentReminders}
                               onSetSentReminders={setSentReminders}
+                              leadDays={notificationLeadDays}
                               onOpenNotifications={handleNotificationClick}
                               onOpenRecords={(category) => {
                                 handleMobileDesktopNavigate('record');
@@ -2234,12 +2331,22 @@ const App: React.FC = () => {
 const NotificationPreview = import.meta.env.DEV ? lazy(() => import('./components/NotificationPreview')) : null;
 
 export default function AppEntry() {
+  const win7Runtime = getElectronSystemInfo().isWin7;
+  if (win7Runtime && typeof document !== 'undefined') {
+    document.documentElement.dataset.win7 = 'true';
+  }
   if (NotificationPreview && new URLSearchParams(window.location.search).get('notificationPreview') === '1') {
     return (
-      <Suspense fallback={<WorkspaceLoader />}>
-        <NotificationPreview />
-      </Suspense>
+      <MotionConfig reducedMotion={win7Runtime ? 'never' : 'user'}>
+        <Suspense fallback={<WorkspaceLoader />}>
+          <NotificationPreview />
+        </Suspense>
+      </MotionConfig>
     );
   }
-  return <App />;
+  return (
+    <MotionConfig reducedMotion={win7Runtime ? 'never' : 'user'}>
+      <App />
+    </MotionConfig>
+  );
 }

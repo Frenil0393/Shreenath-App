@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, nativeTheme, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, nativeTheme, powerMonitor, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const isOpenWABrowserHost = process.argv.includes('--openwa-browser');
@@ -25,7 +25,7 @@ const {
 } = require('./openwa-lifecycle.cjs');
 const { createPdfIntakeService } = require('./pdf-intake-service.cjs');
 const {
-  getDocumentsShreenathFolder,
+  getAutoBackupConfig,
   pruneOldBackups,
   registerBackupAndExportIpc,
   applyBackgroundCommandLineSwitches,
@@ -33,7 +33,45 @@ const {
   createBackgroundService,
 } = require('./background-service.cjs');
 
-const USE_CUSTOM_WINDOW_FRAME = process.platform === 'win32';
+// Windows 7 (especially VirtualBox/Basic without Aero DWM) breaks Electron 22 frameless thickFrame windows; keep native frame cleanly on Win7.
+const USE_CUSTOM_WINDOW_FRAME = false;
+
+function detectVirtualOrBasicGraphics() {
+  if (process.platform !== 'win32') return false;
+  try {
+    const { execFileSync } = require('child_process');
+    const regQuery = (key, args) => {
+      try {
+        return String(
+          execFileSync('reg.exe', ['query', key, ...args], {
+            encoding: 'utf8',
+            windowsHide: true,
+            timeout: 500,
+          }) || '',
+        );
+      } catch {
+        return '';
+      }
+    };
+    const biosInfo =
+      regQuery('HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS', ['/v', 'SystemManufacturer']) +
+      '\n' +
+      regQuery('HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS', ['/v', 'SystemProductName']);
+    if (/virtualbox|vbox|innotek|vmware|qemu|bochs|parallels|xen|hyper-v/i.test(biosInfo)) {
+      return true;
+    }
+    const videoInfo = regQuery(
+      'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000',
+      ['/v', 'DriverDesc'],
+    );
+    if (/virtualbox|vbox|vmware|basic display|standard vga|microsoft basic|qxl|virtio|cirrus|parallels/i.test(videoInfo)) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+const isVirtualOrBasicDisplay = !isOpenWABrowserHost && detectVirtualOrBasicGraphics();
 
 let config = null;
 let deviceApiManager = null;
@@ -56,7 +94,22 @@ async function stopLocalOpenWAServer() {
 }
 
 if (!isOpenWABrowserHost) {
-  applyBackgroundCommandLineSwitches(app);
+  if (isVirtualOrBasicDisplay) {
+    // VirtualBox / VM / Basic VGA drivers deadlock DWM and freeze the guest OS under hardware D3D11/GPU drivers.
+    // Keep threaded compositor enabled (no --disable-gpu-compositing) so all animations still render smoothly.
+    if (typeof app.disableHardwareAcceleration === 'function') {
+      app.disableHardwareAcceleration();
+    }
+    app.commandLine.appendSwitch('disable-gpu');
+    app.commandLine.appendSwitch('disable-renderer-backgrounding');
+    app.commandLine.appendSwitch('disable-background-timer-throttling');
+    app.commandLine.appendSwitch('no-sandbox');
+    app.commandLine.appendSwitch('disable-features', 'Vulkan,CanvasOopRasterization,CalculateNativeWinOcclusion');
+  } else {
+    // Physical Windows 7 PCs with real GPUs keep full GPU compositing enabled for 60fps smooth animations.
+    applyBackgroundCommandLineSwitches(app);
+    app.commandLine.appendSwitch('disable-gpu-sandbox');
+  }
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.shreenath.auto.desktop');
   }
@@ -145,59 +198,65 @@ if (!isOpenWABrowserHost && gotSingleInstanceLock) {
       desktopBackupFolder: DESKTOP_BACKUP_FOLDER,
     },
   });
+
+  // ========== Device API & Session Management IPC Handlers ==========
+
+  // Get device info and API key status
+  ipcMain.handle('device:get-status', (_event) => {
+    return deviceApiManager.getAPIKeyStatus();
+  });
+
+  // Fetch device API key from server
+  ipcMain.handle('device:fetch-api-key', async (_event) => {
+    const result = await deviceApiManager.fetchDeviceAPIKey();
+    if (result.success) {
+      OPENWA_API_KEY = result.apiKey;
+    }
+    return result;
+  });
+
+  // Verify API key with backend
+  ipcMain.handle('device:verify-api-key', async (_event) => {
+    return await deviceApiManager.verifyAPIKey();
+  });
+
+  // Get all sessions
+  ipcMain.handle('sessions:list', async (_event) => {
+    return await deviceApiManager.listSessions();
+  });
+
+  // Create new session
+  ipcMain.handle('sessions:create', async (_event, sessionName) => {
+    return await deviceApiManager.createSession(sessionName);
+  });
+
+  // Start session
+  ipcMain.handle('sessions:start', async (_event, sessionId) => {
+    return await deviceApiManager.startSession(sessionId);
+  });
+
+  // Get session status
+  ipcMain.handle('sessions:status', async (_event, sessionId) => {
+    return await deviceApiManager.getSessionStatus(sessionId);
+  });
 }
-
-// ========== Device API & Session Management IPC Handlers ==========
-
-// Get device info and API key status
-ipcMain.handle('device:get-status', (_event) => {
-  return deviceApiManager.getAPIKeyStatus();
-});
-
-// Fetch device API key from server
-ipcMain.handle('device:fetch-api-key', async (_event) => {
-  const result = await deviceApiManager.fetchDeviceAPIKey();
-  if (result.success) {
-    OPENWA_API_KEY = result.apiKey;
-  }
-  return result;
-});
-
-// Verify API key with backend
-ipcMain.handle('device:verify-api-key', async (_event) => {
-  return await deviceApiManager.verifyAPIKey();
-});
-
-// Get all sessions
-ipcMain.handle('sessions:list', async (_event) => {
-  return await deviceApiManager.listSessions();
-});
-
-// Create new session
-ipcMain.handle('sessions:create', async (_event, sessionName) => {
-  return await deviceApiManager.createSession(sessionName);
-});
-
-// Start session
-ipcMain.handle('sessions:start', async (_event, sessionId) => {
-  return await deviceApiManager.startSession(sessionId);
-});
-
-// Get session status
-ipcMain.handle('sessions:status', async (_event, sessionId) => {
-  return await deviceApiManager.getSessionStatus(sessionId);
-});
 
 // ========== End Device API Handlers ==========
 
 function createWindow({ show = true } = {}) {
   Menu.setApplicationMenu(null);
+  const workAreaSize = screen?.getPrimaryDisplay?.()?.workAreaSize;
+  const initialWidth = workAreaSize?.width ? Math.min(1200, Math.max(640, workAreaSize.width - 16)) : 1200;
+  const initialHeight = workAreaSize?.height ? Math.min(800, Math.max(480, workAreaSize.height - 16)) : 800;
+  const winOpts = buildCustomWindowOptions({ useCustomFrame: USE_CUSTOM_WINDOW_FRAME, nativeTheme });
+  if (workAreaSize?.width) winOpts.minWidth = Math.min(1080, Math.max(640, workAreaSize.width - 16));
+  if (workAreaSize?.height) winOpts.minHeight = Math.min(620, Math.max(480, workAreaSize.height - 16));
   const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    show,
+    width: initialWidth,
+    height: initialHeight,
+    show: false,
     autoHideMenuBar: true,
-    ...buildCustomWindowOptions({ useCustomFrame: USE_CUSTOM_WINDOW_FRAME, nativeTheme }),
+    ...winOpts,
     icon: backgroundService.getWindowIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -218,6 +277,39 @@ function createWindow({ show = true } = {}) {
   if (USE_CUSTOM_WINDOW_FRAME) {
     attachCustomWindowStateEvents(win);
   }
+
+  if (show) {
+    let revealed = false;
+    const revealWindow = () => {
+      if (revealed || win.isDestroyed()) return;
+      revealed = true;
+      if (!win.isVisible()) {
+        win.show();
+      }
+      win.focus();
+    };
+    win.once('ready-to-show', revealWindow);
+    const showFallbackTimer = setTimeout(revealWindow, 1500);
+    showFallbackTimer.unref?.();
+    win.once('closed', () => clearTimeout(showFallbackTimer));
+  }
+
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error('[Electron Win7] did-fail-load:', errorCode, errorDescription, validatedURL);
+  });
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[Electron Win7] render-process-gone:', details?.reason, details?.exitCode);
+  });
+  win.on('unresponsive', () => {
+    console.warn('[Electron Win7] BrowserWindow became unresponsive');
+  });
+
+  win.webContents.on('dom-ready', () => {
+    const injectScript = isVirtualOrBasicDisplay
+      ? "document.documentElement.dataset.win7='true';document.documentElement.dataset.win7Vm='true';"
+      : "document.documentElement.dataset.win7='true';";
+    win.webContents.executeJavaScript(injectScript).catch(() => {});
+  });
 
   const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
   win.loadFile(indexPath).catch((err) => {
@@ -246,20 +338,29 @@ if (isOpenWABrowserHost) {
 
     backgroundService.syncSettingsFromOS();
     backgroundService.ensureTray();
-    void pruneOldBackups(getDocumentsShreenathFolder(app), 7);
+    const autoBackupCfg = getAutoBackupConfig(app);
+    void pruneOldBackups(
+      autoBackupCfg.effectiveFolder,
+      autoBackupCfg.retentionDays,
+      autoBackupCfg.hour,
+      autoBackupCfg.minute,
+    );
 
     const { prepareOpenWAServerTarget } = require('./openwa-health.cjs');
     const diskKey = readOpenWADiskApiKey([app.getPath('userData'), path.join(__dirname, '..', 'OpenWA')]);
     let openwaTarget = { alreadyRunning: false, port: 2785 };
     try {
-      openwaTarget = await prepareOpenWAServerTarget({
-        preferredPort: 2785,
-        isHealthyFn: isOpenWAHealthy,
-        stopFn: stopOpenWAServerGracefully,
-        apiKey: OPENWA_API_KEY,
-        candidateKeys: diskKey ? [diskKey] : [],
-        logPrefix: '[Electron Win7]',
-      });
+      openwaTarget = await Promise.race([
+        prepareOpenWAServerTarget({
+          preferredPort: 2785,
+          isHealthyFn: isOpenWAHealthy,
+          stopFn: stopOpenWAServerGracefully,
+          apiKey: OPENWA_API_KEY,
+          candidateKeys: diskKey ? [diskKey] : [],
+          logPrefix: '[Electron Win7]',
+        }),
+        new Promise((resolve) => setTimeout(() => resolve({ alreadyRunning: false, port: 2785 }), 3500)),
+      ]);
     } catch (err) {
       console.warn('[Electron Win7] Port resolution fallback:', err?.message || err);
     }
@@ -267,11 +368,28 @@ if (isOpenWABrowserHost) {
 
     const startHidden =
       isStartupHiddenLaunch(process.argv, app) && backgroundService.getPublicSettings().runInBackground;
-    createWindow({ show: !startHidden });
+    const mainWin = createWindow({ show: !startHidden });
 
     app.on('activate', function () {
       if (BrowserWindow.getAllWindows().length === 0) createWindow({ show: true });
       else backgroundService.showMainWindow();
+    });
+
+    // Let the main UI finish painting first so low-spec Win7/VirtualBox VMs never stall on OpenWA + browser startup.
+    await new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(fallbackTimer);
+        setTimeout(resolve, 900);
+      };
+      const fallbackTimer = setTimeout(done, 2500);
+      if (mainWin && !mainWin.isDestroyed()) {
+        mainWin.webContents.once('did-finish-load', done);
+      } else {
+        done();
+      }
     });
 
     try {

@@ -11,17 +11,19 @@ export interface ExpiryNotification {
 
 const RECORD_TYPES: RecordType[] = ['insurance', 'puc', 'fitness', 'registration', 'pending'];
 
-/** Pending fees retain the existing 30-day grace period and day-24 reminder start. */
-export function notificationStatus(type: RecordType, days: number): NotificationStatus | null {
+/** Pending fees retain the 30-day grace window, with reminder lead controlled by `leadDays` (default day 24 for 7-day lead). */
+export function notificationStatus(type: RecordType, days: number, leadDays = 7): NotificationStatus | null {
+  const effectiveLead = Math.max(1, Math.min(30, Math.round(leadDays || 7)));
   if (type === 'pending') {
-    if (days > -24) return null;
+    const startOffset = 30 - Math.min(29, effectiveLead - 1);
+    if (days > -startOffset) return null;
     days += 30;
   }
   if (days < 0) return 'expired';
   if (days === 0) return 'today';
   if (days === 1) return 'tomorrow';
   if (days === 2) return 'in2days';
-  return days <= 7 ? 'inweek' : null;
+  return days <= effectiveLead ? 'inweek' : null;
 }
 
 const normalizeDate = (value: string) => {

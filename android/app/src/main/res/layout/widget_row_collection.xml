@@ -47,7 +47,7 @@
             android:id="@+id/row_amount_btn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/widget_amount_pill_green_light"
+            android:background="@drawable/widget_amount_pill_green_system"
             android:fontFamily="sans-serif-medium"
             android:fontFeatureSettings="tnum"
             android:maxLines="1"
@@ -65,7 +65,7 @@
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_marginStart="6dp"
-            android:background="@drawable/widget_settle_idle_light">
+            android:background="@drawable/widget_settle_idle_system">
 
             <ImageView
                 android:id="@+id/row_settle_icon"

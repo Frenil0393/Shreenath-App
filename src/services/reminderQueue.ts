@@ -187,7 +187,7 @@ async function dispatch({
     clientName: record.clientName,
     documentType: documents[type],
     recordType: type,
-    status: notificationStatus(type, daysUntilExpiry) || 'inweek',
+    status: notificationStatus(type, daysUntilExpiry, settings.notificationLeadDays ?? 7) || 'inweek',
     sentAt: Date.now(),
     channel: 'whatsapp',
     expiryDateISO: expiryDate,

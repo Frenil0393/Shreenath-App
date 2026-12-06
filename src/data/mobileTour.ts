@@ -70,7 +70,7 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     page: 'dashboard',
     title: 'આજના કામની સ્થિતિ અને કોલ લિસ્ટ',
     description:
-      'કુલ રેકોર્ડ, નજીકની મુદત અને બાકી ફી જુઓ. કેટેગરી પર ટૅપ કરીને રેકોર્ડ ખોલો, રિમાઇન્ડર યાદી જુઓ અથવા વોટ્સએપ વગરના ગ્રાહકોના Calling List માંથી સીધો કોલ કરીને પૂર્ણ (✓) કરો.',
+      'કુલ રેકોર્ડ, સેટિંગ્સ મુજબ આગામી મુદત અને બાકી ફી જુઓ. કેટેગરી પર ટૅપ કરીને રેકોર્ડ ખોલો, રિમાઇન્ડર યાદી જુઓ અથવા વોટ્સએપ વગરના ગ્રાહકોના Calling List માંથી કોલ કરીને પૂર્ણ (✓) કરો. Android પર ફોનની Light/Dark થીમ મુજબ 8 હોમ સ્ક્રીન વિજેટ્સ પણ ઉપલબ્ધ છે.',
     placement: 'bottom',
   },
   {
@@ -101,30 +101,57 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     placement: 'bottom',
   },
   {
-    id: 'tour-settings-widget',
+    id: 'tour-settings-notifications',
     chapter: 'સેટિંગ્સ',
     page: 'settings',
-    title: 'હોમ સ્ક્રીન વિજેટ થીમ અને 8 વિજેટ્સ',
+    title: 'નોટિફિકેશન અને રીમાઇન્ડર અવધિ',
     description:
-      'ફક્ત મોબાઇલ સેટિંગ્સમાંથી Android હોમ સ્ક્રીન વિજેટ્સ માટે Frosted Glass, Light અથવા Dark બેકગ્રાઉન્ડ પસંદ કરો. Expiries Ring, Pending Policy, 5-Section Add, સ્ક્રોલેબલ યાદી, Combined 4×2 અને Mark Settled (✓) જેવા 8 સ્વચ્છ વિજેટ્સ હોમ સ્ક્રીન પર મૂકી શકો છો.',
+      'મુદત પૂરી થવાના કેટલા દિવસ પહેલાં (3d, 7d, 15d અથવા 30d) ચેતવણી અને લોકલ ફોન નોટિફિકેશન બતાવવી તે અહીંથી સેટ કરો.',
     placement: 'bottom',
+  },
+  {
+    id: 'tour-settings-appearance',
+    chapter: 'સેટિંગ્સ',
+    page: 'settings',
+    title: 'થીમ અને અક્ષરોનું કદ',
+    description:
+      'Light, Dark અથવા System થીમ સાથે વાંચનમાં સરળ રહે તેવું અક્ષરોનું કદ (Default કે Large) અહીંથી પસંદ કરો.',
+    placement: 'bottom',
+  },
+  {
+    id: 'tour-settings-startup',
+    chapter: 'સેટિંગ્સ',
+    page: 'settings',
+    title: 'શરૂઆતની સ્ક્રીન અને કેટેગરી',
+    description:
+      'એપ ખૂલતાં જ પહેલી કઈ સ્ક્રીન (Overview, Records, Pending, Notifications કે Messages) અને કઈ મૂળ કેટેગરી ખૂલે તે અહીંથી નક્કી કરો.',
+    placement: 'bottom',
+  },
+  {
+    id: 'tour-settings-templates',
+    chapter: 'સેટિંગ્સ',
+    page: 'settings',
+    title: 'સંદેશાના ટેમ્પ્લેટ અને બ્રાન્ચ સહી',
+    description:
+      'Customize Templates ખોલીને દરેક કેટેગરીનો સંદેશ, બ્રાન્ચની સહી અને લાઇવ WhatsApp પ્રિવ્યૂ સુધારો. ભૂલથી ફેરફાર ન થાય તે માટે Save Changes કે Discard ની પુષ્ટિ પછી જ બદલાવ લાગુ થાય છે.',
+    placement: 'top',
   },
   {
     id: 'tour-settings-year',
     chapter: 'સેટિંગ્સ',
     page: 'settings',
-    title: 'વર્ષ અને ફોલ્ડર',
+    title: 'વર્ષ, Auto-approve અને કંપનીઓ',
     description:
-      'કામનું વર્ષ પસંદ કરો કે ઉમેરો (ડેસ્કટોપમાં લિંક કરેલ ફોલ્ડરનું નામ પણ અહીં દેખાય છે). નીચે Auto-approve renewals ચાલુ-બંધ કરવા તથા વીમા કંપનીઓની યાદી ઉમેરવાના વિકલ્પો ઉપલબ્ધ છે.',
+      'કામનું વર્ષ પસંદ કરો કે ઉમેરો (ડેસ્કટોપમાં લિંક કરેલ ફોલ્ડરનું નામ પણ અહીં દેખાય છે). નીચે Auto-approve renewals અને 4 પછી View All / Show Less વાળી વીમા કંપનીઓની યાદી છે.',
     placement: 'top',
   },
   {
     id: 'tour-settings-data',
     chapter: 'સેટિંગ્સ',
     page: 'settings',
-    title: 'બેકઅપ અને રિસ્ટોર',
+    title: 'બેકઅપ, રિસ્ટોર અને PDF રિપોર્ટ',
     description:
-      'બંને બ્રાન્ચનો ડેટા બેકઅપ લો અથવા ફાઇલમાંથી રિસ્ટોર કરો. ડેસ્કટોપમાં દરરોજ સાંજે 5:00 વાગ્યે Documents/Shreenath Auto માં 7-દિવસીય ઓટો બેકઅપ લેવાય છે.',
+      'બંને બ્રાન્ચનો JSON બેકઅપ લો, ફાઇલમાંથી રિસ્ટોર કરો અથવા કેટેગરી કાર્ડ પસંદ કરીને PDF રિપોર્ટ બનાવો. ડેસ્કટોપમાં તમારા સેટ કરેલા સમય અને ફોલ્ડર પ્રમાણે રોજ ઓટો-બેકઅપ લેવાય છે.',
     placement: 'top',
   },
   {

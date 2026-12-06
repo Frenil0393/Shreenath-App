@@ -65,6 +65,7 @@ export interface DashboardMetrics {
 export const useDashboardMetrics = (
   yearDataList: YearData[],
   expiringNotifications: ExpiryNotification[],
+  leadDays = 7,
 ): DashboardMetrics => {
   return useMemo(() => {
     const recordWrappers = yearDataList.flatMap(year =>
@@ -109,7 +110,8 @@ export const useDashboardMetrics = (
         pending: year.records.filter(record => record.pending).length,
       }));
 
-    const soonExpiring = expiringNotifications.filter(item => item.daysUntilExpiry >= 0 && item.daysUntilExpiry <= 7).length;
+    const effectiveLead = Math.max(1, Math.min(30, Math.round(leadDays || 7)));
+    const soonExpiring = expiringNotifications.filter(item => item.daysUntilExpiry >= 0 && item.daysUntilExpiry <= effectiveLead).length;
     const overdueExpiring = expiringNotifications.filter(item => item.daysUntilExpiry < 0).length;
 
     const monthlyBuckets: DashboardMonthlyBucket[] = [];
@@ -168,5 +170,5 @@ export const useDashboardMetrics = (
       overdueExpiring,
       monthlyBuckets,
     };
-  }, [yearDataList, expiringNotifications]);
+  }, [yearDataList, expiringNotifications, leadDays]);
 };

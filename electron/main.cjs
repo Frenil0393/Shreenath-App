@@ -23,7 +23,7 @@ const {
 } = require('./openwa-lifecycle.cjs');
 const { createPdfIntakeService } = require('./pdf-intake-service.cjs');
 const {
-  getDocumentsShreenathFolder,
+  getAutoBackupConfig,
   pruneOldBackups,
   registerBackupAndExportIpc,
   applyBackgroundCommandLineSwitches,
@@ -225,7 +225,13 @@ app.whenReady().then(async () => {
 
   backgroundService.syncSettingsFromOS();
   backgroundService.ensureTray();
-  void pruneOldBackups(getDocumentsShreenathFolder(app), 7);
+  const autoBackupCfg = getAutoBackupConfig(app);
+  void pruneOldBackups(
+    autoBackupCfg.effectiveFolder,
+    autoBackupCfg.retentionDays,
+    autoBackupCfg.hour,
+    autoBackupCfg.minute,
+  );
 
   const { prepareOpenWAServerTarget, checkLocalDashboardServing, checkLocalOpenWAAuth } = require('./openwa-health.cjs');
   const diskKey = readOpenWADiskApiKey([app.getPath('userData'), path.join(__dirname, '..', 'OpenWA')]);

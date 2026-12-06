@@ -1,6 +1,7 @@
 import React, { useEffect, useState, type RefObject } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronUp } from "lucide-react";
+import { cancelDesktopSmoothScroll } from "../hooks/useDesktopSmoothScroll";
 
 export interface ScrollToTopButtonProps {
   /** The scroll container element to watch and scroll to top */
@@ -99,6 +100,7 @@ export default function ScrollToTopButton({
       containerRef?.current ||
       (targetSelector ? document.querySelector<HTMLElement>(targetSelector) : null);
     if (el) {
+      cancelDesktopSmoothScroll(el);
       el.scrollTo({ top: 0, behavior: "smooth" });
     }
   };

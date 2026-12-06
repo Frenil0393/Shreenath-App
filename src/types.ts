@@ -88,14 +88,31 @@ export interface MessageTemplate {
   signature: string;
 }
 
-export type WidgetTheme = 'frosted' | 'light' | 'dark';
+export type StartupPage = 'dashboard' | 'record' | 'instant' | 'pending' | 'notifications';
+export type TextScaleMode = 'default' | 'large';
+export type SidebarDefaultMode = 'expanded' | 'compact';
+
+export interface AutoBackupConfig {
+  folderPath?: string;
+  hour?: number;
+  minute?: number;
+  retentionDays?: number;
+}
+
+export type BranchSignatureMap = { [key in BranchId]?: string };
 
 export interface Settings {
   theme: 'light' | 'dark' | 'system';
-  widgetTheme?: WidgetTheme;
   showTutorial: boolean;
   language: 'gu';
   messageTemplates: MessageTemplate;
+  branchSignatures?: BranchSignatureMap;
+  notificationLeadDays?: number;
+  startupPage?: StartupPage;
+  defaultCategory?: RecordType;
+  desktopSidebarDefault?: SidebarDefaultMode;
+  textScale?: TextScaleMode;
+  autoBackup?: AutoBackupConfig;
   activeYear?: string;
   insuranceCompanies: string[];
   autoReminderEnabled?: boolean;
@@ -156,9 +173,14 @@ export const BRANCH_SIGNATURES: { [key in BranchId]: string } = {
   dhoraji: `શ્રીનાથ ઑટો એડવાઇઝર\nMo. 9099561439`,
 };
 
-export const getBranchSignature = (branchId?: BranchId | null): string => {
-  if (branchId === 'dhoraji') {
-    return BRANCH_SIGNATURES.dhoraji;
+export const getBranchSignature = (
+  branchId?: BranchId | null,
+  customSignatures?: BranchSignatureMap | null,
+): string => {
+  const resolved: BranchId = branchId === 'dhoraji' ? 'dhoraji' : 'jamkandorna';
+  const custom = customSignatures?.[resolved]?.trim();
+  if (custom) {
+    return custom;
   }
-  return BRANCH_SIGNATURES.jamkandorna;
+  return BRANCH_SIGNATURES[resolved];
 };

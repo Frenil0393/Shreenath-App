@@ -216,7 +216,22 @@ export async function restoreFullAppBackup(
         ...raw.settings,
       };
       if (raw.settings.messageTemplates) {
-        mergedSettings.messageTemplates = raw.settings.messageTemplates;
+        mergedSettings.messageTemplates = {
+          ...currentSettings.messageTemplates,
+          ...raw.settings.messageTemplates,
+        };
+      }
+      if (raw.settings.branchSignatures) {
+        mergedSettings.branchSignatures = {
+          ...currentSettings.branchSignatures,
+          ...raw.settings.branchSignatures,
+        };
+      }
+      if (raw.settings.autoBackup) {
+        mergedSettings.autoBackup = {
+          ...currentSettings.autoBackup,
+          ...raw.settings.autoBackup,
+        };
       }
       if (raw.settings.insuranceCompanies) {
         mergedSettings.insuranceCompanies = raw.settings.insuranceCompanies;

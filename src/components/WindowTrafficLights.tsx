@@ -71,8 +71,15 @@ export const WindowTrafficLights: React.FC = () => {
         aria-label="Close"
         title="Close"
       >
-        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">
-          <path d="M3.4 3.4L8.6 8.6M8.6 3.4L3.4 8.6" strokeWidth="1.55" strokeLinecap="round" />
+        <svg
+          viewBox="0 0 8 8"
+          fill="none"
+          stroke="currentColor"
+          shapeRendering="geometricPrecision"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M2 2L6 6M6 2L2 6" strokeWidth="1.2" strokeLinecap="round" />
         </svg>
       </button>
       <button
@@ -82,8 +89,15 @@ export const WindowTrafficLights: React.FC = () => {
         aria-label="Minimize"
         title="Minimize"
       >
-        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">
-          <path d="M2.6 6H9.4" strokeWidth="1.55" strokeLinecap="round" />
+        <svg
+          viewBox="0 0 8 8"
+          fill="none"
+          stroke="currentColor"
+          shapeRendering="geometricPrecision"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M1.5 4H6.5" strokeWidth="1.2" strokeLinecap="round" />
         </svg>
       </button>
       <button
@@ -94,14 +108,26 @@ export const WindowTrafficLights: React.FC = () => {
         title={isExpanded ? 'Restore' : 'Maximize'}
       >
         {isExpanded ? (
-          <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" focusable="false">
-            <path d="M6.5 5.5H9.6L6.5 2.4V5.5Z" />
-            <path d="M5.5 6.5H2.4L5.5 9.6V6.5Z" />
+          <svg
+            viewBox="0 0 8 8"
+            fill="currentColor"
+            shapeRendering="geometricPrecision"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="M4.4 3.6H6.9L4.4 1.1V3.6Z" />
+            <path d="M3.6 4.4H1.1L3.6 6.9V4.4Z" />
           </svg>
         ) : (
-          <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" focusable="false">
-            <path d="M5.6 2.9H9.1V6.4L5.6 2.9Z" />
-            <path d="M2.9 5.6V9.1H6.4L2.9 5.6Z" />
+          <svg
+            viewBox="0 0 8 8"
+            fill="currentColor"
+            shapeRendering="geometricPrecision"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="M2.75 1.15H6.85V5.25L2.75 1.15Z" />
+            <path d="M1.15 2.75V6.85H5.25L1.15 2.75Z" />
           </svg>
         )}
       </button>

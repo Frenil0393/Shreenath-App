@@ -1,19 +1,19 @@
-# 08 — Automated 5 PM Backups, PDF Reports & GitHub Auto-Updater
+# 08 — Automated Backups, PDF Reports & GitHub Auto-Updater
 
-Reliability architecture covering daily **5:00 PM** automated JSON snapshots (`src/services/desktopAutoBackup.ts`), manual restore & PDF generation (`src/utils/exportRecords.ts`), and cross-architecture in-app updates (`src/services/appUpdateService.ts`).
+Reliability architecture covering configurable daily automated JSON snapshots (`src/services/desktopAutoBackup.ts`), manual restore & PDF generation (`src/utils/exportRecords.ts` + rounded-rectangle `ExportPdfModal`), and cross-architecture in-app updates (`src/services/appUpdateService.ts`).
 
 ---
 
-## 1. Daily 5:00 PM Rolling Backup Pipeline
+## 1. Configurable Daily Rolling Backup Pipeline
 
 ```text
-Desktop App Start ──► Check localStorage 'shreenath_last_daily_backup_date'
-   ├── Time >= 17:00 & Missed Today? ──► Trigger Immediate Catch-up Backup
-   └── Else Schedule Timer @ Next 17:00:00 Local Time
+Desktop App Start ──► Read auto-backup-config.json & 'shreenath_last_daily_backup_date'
+   ├── Past Configured Time (Default 17:00) & Missed Today? ──► Trigger Catch-up Backup
+   └── Else Schedule Timer @ Next Configured Local Time
            │
            ▼ (IPC 'backup:save-daily')
-Documents/Shreenath Auto/shreenath-auto-backup-YYYY-MM-DD.json
-   └── pruneOldBackups(..., maxDays = 7) deletes backups older than 7 days
+Selected Folder (Default: Documents/Shreenath Auto)/shreenath-auto-backup-YYYY-MM-DD.json
+   └── pruneOldBackups(..., maxDays = 3/7/14/30) removes older snapshots
 ```
 
 ```mermaid
@@ -23,19 +23,19 @@ sequenceDiagram
     participant AutoB as desktopAutoBackup.ts
     participant Preload as preload.cjs
     participant Main as Electron Main Process
-    participant Folder as Documents/Shreenath Auto
+    participant Folder as Backup Folder (Default Documents/Shreenath Auto)
 
     App->>AutoB: startDesktopAutoBackup(getMultiBranchPayload)
-    AutoB->>AutoB: Check Last Backup Date Key
-    alt Local Time >= 17:00 & Not Saved Today
+    AutoB->>AutoB: Read Custom Schedule (Default 17:00) & Last Backup Key
+    alt Local Time >= Scheduled Time & Not Saved Today
         AutoB->>Preload: Catch-Up backup.saveDaily(json)
     else Schedule Next Trigger
-        AutoB->>AutoB: Set Timer for Next 17:00 Local Time
+        AutoB->>AutoB: Set Timer for Next Scheduled Local Time
     end
 
     Preload->>Main: ipcRenderer.invoke('backup:save-daily')
     Main->>Folder: Write shreenath-auto-backup-YYYY-MM-DD.json
-    Main->>Folder: Prune JSON Backups Keeping Most Recent 7 Days
+    Main->>Folder: Prune JSON Backups Keeping Configured Days (3/7/14/30, Default 7)
     Main-->>AutoB: Return Folder Path and Pruned Count
 ```
 

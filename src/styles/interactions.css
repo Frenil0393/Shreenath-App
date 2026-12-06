@@ -39,16 +39,16 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .apple-progress > span {
+  html:not([data-win7='true']) .apple-progress > span {
     animation: none !important;
     transition: none;
   }
-  .apple-progress[data-indeterminate='true'] > span {
+  html:not([data-win7='true']) .apple-progress[data-indeterminate='true'] > span {
     width: 40%;
     margin-inline: auto;
   }
-  .desktop-sidebar,
-  .desktop-main {
+  html:not([data-win7='true']) .desktop-sidebar,
+  html:not([data-win7='true']) .desktop-main {
     transition: none !important;
   }
 }
@@ -387,7 +387,8 @@ body {
   font-weight: 600;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(
+  html:not([data-win7='true'])
+    :is(
       .desktop-app,
       .desktop-form-panel,
       .glass-dialog-backdrop,

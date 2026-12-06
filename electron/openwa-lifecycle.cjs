@@ -69,20 +69,75 @@ function getSystemRuntimeInfo() {
   };
 }
 
+function hasValidFileSize(filePath, minBytes = 1024) {
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).size > minBytes;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Finds Puppeteer's cached Chrome if already present; otherwise returns system Chrome/Edge/Brave
- * so OpenWA works out-of-the-box on customer PCs without running CLI browser install.
+ * Verifies a Chrome/Edge/Brave binary actually ships ICU & resource packs alongside it.
+ * Prevents crashing with exit 2147483651 ("Invalid file descriptor to ICU data received")
+ * when ~/.cache/puppeteer contains an incomplete or partially extracted Chrome download.
+ */
+function hasValidChromiumRuntime(exePath) {
+  if (!exePath || !fs.existsSync(exePath)) return false;
+  if (process.platform !== 'win32') return true;
+
+  const appDir = path.dirname(exePath);
+  const hasFlatRuntime =
+    hasValidFileSize(path.join(appDir, 'icudtl.dat')) &&
+    (hasValidFileSize(path.join(appDir, 'resources.pak')) ||
+      hasValidFileSize(path.join(appDir, 'chrome_100_percent.pak')));
+  if (hasFlatRuntime) return true;
+
+  try {
+    const entries = fs.readdirSync(appDir, { withFileTypes: true });
+    return entries.some(
+      (entry) =>
+        entry.isDirectory() &&
+        /^\d+\./.test(entry.name) &&
+        hasValidFileSize(path.join(appDir, entry.name, 'icudtl.dat')),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Finds a complete Puppeteer-cached Chrome if valid; otherwise returns a verified system
+ * Chrome/Edge/Brave so OpenWA works cleanly even when ~/.cache/puppeteer is missing or corrupt.
  */
 function resolvePuppeteerExecutablePath() {
-  if (process.env.PUPPETEER_EXECUTABLE_PATH && fs.existsSync(process.env.PUPPETEER_EXECUTABLE_PATH)) {
-    return process.env.PUPPETEER_EXECUTABLE_PATH;
+  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
+    if (hasValidChromiumRuntime(process.env.PUPPETEER_EXECUTABLE_PATH)) {
+      return process.env.PUPPETEER_EXECUTABLE_PATH;
+    }
+    console.warn(
+      '[Electron] Ignoring invalid PUPPETEER_EXECUTABLE_PATH (missing ICU/resource files):',
+      process.env.PUPPETEER_EXECUTABLE_PATH,
+    );
   }
+
   const puppeteerChromeCache = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome');
   if (fs.existsSync(puppeteerChromeCache)) {
     try {
-      const entries = fs.readdirSync(puppeteerChromeCache);
-      if (entries.some((name) => fs.existsSync(path.join(puppeteerChromeCache, name, 'chrome-win64', 'chrome.exe')))) {
-        return undefined; // Let Puppeteer use its own installed Chrome binary
+      const entries = fs.readdirSync(puppeteerChromeCache).sort().reverse();
+      for (const name of entries) {
+        for (const archDir of ['chrome-win64', 'chrome-win32']) {
+          const cachedExe = path.join(puppeteerChromeCache, name, archDir, 'chrome.exe');
+          if (hasValidChromiumRuntime(cachedExe)) {
+            return cachedExe;
+          }
+          if (fs.existsSync(cachedExe)) {
+            console.warn(
+              '[Electron] Skipping incomplete Puppeteer Chrome cache (missing icudtl.dat/resources.pak):',
+              cachedExe,
+            );
+          }
+        }
       }
     } catch {}
   }
@@ -97,7 +152,7 @@ function resolvePuppeteerExecutablePath() {
   ].filter(Boolean);
 
   for (const exePath of candidates) {
-    if (fs.existsSync(exePath)) {
+    if (hasValidChromiumRuntime(exePath)) {
       console.log('[Electron] Using system Chromium browser for OpenWA:', exePath);
       return exePath;
     }
@@ -537,6 +592,8 @@ function buildOpenWAEnv({ dataFolder, apiKey, port = '2785', detectBrowser = tru
   });
   if (detectedBrowser) {
     env.PUPPETEER_EXECUTABLE_PATH = detectedBrowser;
+  } else if (detectBrowser) {
+    delete env.PUPPETEER_EXECUTABLE_PATH;
   }
   return env;
 }
@@ -941,6 +998,7 @@ module.exports = {
   prepareOpenWALogFile,
   readOpenWADiskApiKey,
   getSystemRuntimeInfo,
+  hasValidChromiumRuntime,
   resolvePuppeteerExecutablePath,
   registerRuntimeIpc,
   buildCustomWindowOptions,

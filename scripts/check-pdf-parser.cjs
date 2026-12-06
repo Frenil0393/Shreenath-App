@@ -233,6 +233,21 @@ const cases = [
     expectVehicle: 'SWARAJ 744 FE',
     expectCompany: 'IFFCO Tokio',
   },
+  {
+    name: 'Royal Sundaram Make of the Vehicle never leaks "of the Vehicle" prefix',
+    lines: [
+      'Royal Sundaram General Insurance Co. Limited',
+      'Insured & Vehicle Details',
+      'Name of the Insured CHAVDA KANTIBHAI',
+      'Vehicle Registration No. GJ01KP4137 Vehicle Registration Date 12/04/2012',
+      'Make of the Vehicle MARUTI SUZUKI Model Description SWIFT DZIRE VXI O BSIV',
+      'Vehicle Make/Model : MARUTI SUZUKI/ SWIFT DZIRE VXI O Fuel Type : Petrol',
+    ],
+    fileName: 'GJ01KP-4137.pdf',
+    expectClient: 'CHAVDA KANTIBHAI',
+    expectVehicle: 'MARUTI SUZUKI SWIFT DZIRE VXI O',
+    expectCompany: 'Royal Sundaram',
+  },
 ];
 
 for (const tc of cases) {

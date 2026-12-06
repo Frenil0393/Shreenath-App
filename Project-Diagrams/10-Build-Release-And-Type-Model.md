@@ -18,7 +18,7 @@ YearData { year: string, records: ClientRecord[] }
 
 PendingInsuranceRecord -> Promoted on Approve -> ClientRecord (Insurance)
 SentReminderEntry      -> Tracks delivery outcome per vehicleNumber + recordType + expiryDateISO
-Settings               -> theme, activeYear, insuranceCompanies, autoReminderEnabled, messageTemplates
+Settings               -> theme, textScale, desktopSidebarDefault, startupPage, defaultCategory, notificationLeadDays, activeYear, insuranceCompanies, autoReminderEnabled, messageTemplates, branchSignatures, autoBackup
 ```
 
 ```mermaid
@@ -40,15 +40,15 @@ flowchart TD
 
     BuildWeb -->|Target: Windows 10/11 x64| Swap64["swap-electron-main.cjs modern (electron/main.cjs)"]
     Swap64 --> PackOWA64["npm run build:openwa -> build/OpenWA.zip"]
-    PackOWA64 --> Exe64["electron-builder --win -> Shreenath Auto Setup 5.0.0-x64.exe"]
+    PackOWA64 --> Exe64["electron-builder --win -> Shreenath Auto Setup 5.5.0-x64.exe"]
 
     BuildWeb -->|Target: Windows 7 32-bit| Swap7["swap-electron-main.cjs win7 (electron/main-win7.cjs)"]
     Swap7 --> PackOWA7["npm run build:openwa-win7 -> build/OpenWA-win7.zip"]
-    PackOWA7 --> Exe7["electron-builder --config electron-builder-win7.json -> Shreenath Auto Setup 5.0.0-ia32-win7.exe"]
+    PackOWA7 --> Exe7["electron-builder --config electron-builder-win7.json -> Shreenath Auto Setup 5.5.0-ia32-win7.exe"]
     Exe7 --> RestoreMain["Restore package.json main -> electron/main.cjs"]
 
     BuildWeb -->|Target: Android Mobile| CapSync["npx cap sync android (Sync dist/ + Launcher Icons)"]
-    CapSync --> GradleAPK["Gradle assembleRelease -> Signed APK (versionCode 50, v5.0.0)"]
+    CapSync --> GradleAPK["Gradle assembleRelease -> Signed APK (versionCode 61, v5.5.0)"]
 ```
 
 ---

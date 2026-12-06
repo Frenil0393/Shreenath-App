@@ -1,4 +1,5 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { useState, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import SmoothAccordion from "../SmoothAccordion";
 import {
   Sun,
   Moon,
@@ -18,17 +19,33 @@ import {
   Compass,
   BookOpen,
   ChevronRight,
+  ChevronDown,
   Info,
   Phone,
   HardDrive,
   Sparkles,
+  MessageSquare,
   type LucideIcon,
 } from "lucide-react";
-import { BRANCHES, DEFAULT_BRANCH_ID, type Settings as SettingsType, type YearData, type BranchId, type WidgetTheme } from "../../types";
+import {
+  BRANCHES,
+  DEFAULT_BRANCH_ID,
+  DEFAULT_TEMPLATES,
+  type BranchId,
+  type BranchSignatureMap,
+  type MessageTemplate,
+  type RecordType,
+  type Settings as SettingsType,
+  type StartupPage,
+  type TextScaleMode,
+  type YearData,
+} from "../../types";
 import type { RemoteAccountDetails } from "../Settings";
 import { MobileNotificationPermission } from "./MobileNotifications";
 import { CollapsibleProgress } from "../ProgressBar";
 import IosSpinner from "../icons/IosSpinner";
+import IosSelect from "../IosSelect";
+import MessageTemplatesCustomizer, { type ConfirmActionOptions } from "../settings/MessageTemplatesCustomizer";
 import AppLogo from "../../../icon-mobile.png";
 import { getIntakeFolderPath } from "../../services/pdfFolderWatcher";
 import {
@@ -36,11 +53,32 @@ import {
   formatStorageBytes,
 } from "../../services/firestoreShards";
 
+const MOBILE_LEAD_DAY_OPTIONS = [
+  { value: 3, label: "3d" },
+  { value: 7, label: "7d" },
+  { value: 15, label: "15d" },
+  { value: 30, label: "30d" },
+];
+
+const MOBILE_STARTUP_OPTIONS: Array<{ value: StartupPage; label: string }> = [
+  { value: "record", label: "Client records" },
+  { value: "dashboard", label: "Overview" },
+  { value: "notifications", label: "Notifications" },
+  { value: "instant", label: "Messages" },
+  { value: "pending", label: "Pending policies" },
+];
+
+const MOBILE_CATEGORY_OPTIONS: Array<{ value: RecordType; label: string }> = [
+  { value: "insurance", label: "Insurance" },
+  { value: "puc", label: "PUC" },
+  { value: "fitness", label: "Fitness" },
+  { value: "registration", label: "Registration" },
+  { value: "pending", label: "Pending ₹" },
+];
+
 export interface MobileSettingsViewProps {
   theme: SettingsType["theme"];
   onTheme: (value: SettingsType["theme"]) => void;
-  widgetTheme?: WidgetTheme;
-  onWidgetTheme?: (value: WidgetTheme) => void;
   activeBranch?: BranchId;
   onBranchChange?: (branch: BranchId) => void;
   account: RemoteAccountDetails;
@@ -75,6 +113,24 @@ export interface MobileSettingsViewProps {
   testingRecordsDisabled?: boolean;
   autoApproveRenewals?: boolean;
   onToggleAutoApproveRenewals?: (value: boolean) => void;
+  messageTemplates?: MessageTemplate;
+  branchSignatures?: BranchSignatureMap;
+  onSaveTemplates?: (nextTemplates: MessageTemplate, nextBranchSignatures: BranchSignatureMap) => void;
+  onRequestConfirm?: (
+    title: string,
+    message: string,
+    onConfirm: () => void,
+    options?: ConfirmActionOptions,
+  ) => void;
+  onShowAlert?: (title: string, message: string) => void;
+  notificationLeadDays?: number;
+  onChangeNotificationLeadDays?: (days: number) => void;
+  startupPage?: StartupPage;
+  onChangeStartupPage?: (page: StartupPage) => void;
+  defaultCategory?: RecordType;
+  onChangeDefaultCategory?: (category: RecordType) => void;
+  textScale?: TextScaleMode;
+  onChangeTextScale?: (scale: TextScaleMode) => void;
   version: string;
   checkingUpdates?: boolean;
   onCheckForUpdates?: () => void;
@@ -88,15 +144,17 @@ function IOSSection({
   children,
   className = "",
   tourId,
+  sectionRef,
 }: {
   title?: string;
   footer?: string;
   children: ReactNode;
   className?: string;
   tourId?: string;
+  sectionRef?: RefObject<HTMLDivElement>;
 }) {
   return (
-    <div className={`m-settings-group-wrap ${className}`} data-tour-id={tourId}>
+    <div ref={sectionRef} className={`m-settings-group-wrap ${className}`} data-tour-id={tourId}>
       {title && <div className="m-settings-group-header">{title}</div>}
       <div className="m-settings-group-card">{children}</div>
       {footer && <div className="m-settings-group-footer">{footer}</div>}
@@ -173,7 +231,23 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
   const busy = p.accountAction !== "idle" || a.authStatus === "loading";
   const syncing = a.syncStatus === "syncing" || a.syncStatus === "connecting";
   const accountName = "Shreenath Auto";
-  const activeWidgetTheme: WidgetTheme = p.widgetTheme ?? "light";
+  const [showAllCompanies, setShowAllCompanies] = useState(false);
+  const companiesSectionRef = useRef<HTMLDivElement>(null);
+  const compactLimit = 4;
+  const primaryCompanies = p.companies.slice(0, compactLimit);
+  const overflowCompanies = p.companies.slice(compactLimit);
+  const hasMoreCompanies = overflowCompanies.length > 0;
+  const isCompaniesExpanded = showAllCompanies && hasMoreCompanies;
+  const [isTemplatesExpanded, setIsTemplatesExpanded] = useState(false);
+  const [isTemplatesDirty, setIsTemplatesDirty] = useState(false);
+  const templatesSectionRef = useRef<HTMLDivElement>(null);
+
+  const leadDays = p.notificationLeadDays ?? 7;
+  const leadIndex = Math.max(
+    0,
+    MOBILE_LEAD_DAY_OPTIONS.findIndex((o) => o.value === leadDays),
+  );
+  const textScale = p.textScale ?? "default";
 
   return (
     <div className="m-settings-container">
@@ -379,112 +453,225 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
         })}
       </IOSSection>
 
-      {/* 3. System Notifications */}
+      {/* 3. System Notifications & Reminder Lead Window */}
       <IOSSection
+        tourId="tour-settings-notifications"
         title="NOTIFICATIONS"
-        footer="Get timely local reminders on your device for expiring vehicle documents."
+        footer={`Show upcoming renewals and local expiry alerts within ${leadDays} days of expiry.`}
       >
         <MobileNotificationPermission inline />
-      </IOSSection>
-
-      {/* 3. Appearance (Segmented control) */}
-      <IOSSection
-        title="APPEARANCE"
-        footer="Customize how Shreenath Auto looks on your device."
-      >
-        <div className="m-settings-segmented-track" role="group" aria-label="Theme selection">
+        <div className="m-settings-subblock">
+          <div className="m-settings-subblock-head">
+            <span>Reminder lead window</span>
+            <small>{leadDays} days</small>
+          </div>
           <div
-            className="m-settings-segment-pill"
-            style={{
-              transform: `translateX(${
-                p.theme === "dark" ? "100%" : p.theme === "system" ? "200%" : "0%"
-              })`,
-            }}
-          />
-          {(
-            [
-              { value: "light", label: "Light", Icon: Sun },
-              { value: "dark", label: "Dark", Icon: Moon },
-              { value: "system", label: "System", Icon: Monitor },
-            ] as const
-          ).map(({ value, label, Icon }) => {
-            const isActive = p.theme === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                className={`m-settings-segment-btn ${isActive ? "is-active" : ""}`}
-                onClick={() => p.onTheme(value)}
-                aria-pressed={isActive}
-              >
-                <span className="m-settings-segment-content">
-                  <Icon size={16} />
-                  <span>{label}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </IOSSection>
-
-      {/* 3B. Home Screen Widget Theme (Mobile Only) */}
-      {p.onWidgetTheme && (
-        <IOSSection
-          tourId="tour-settings-widget"
-          title="HOME SCREEN WIDGETS"
-          footer="Choose the background style for your Android home screen widgets: Frosted Glass, Light, or Dark."
-        >
-          <div className="m-widget-theme-grid" role="group" aria-label="Home screen widget theme">
-            {(
-              [
-                {
-                  value: "frosted" as const,
-                  label: "Frosted Glass",
-                  sub: "Translucent",
-                },
-                {
-                  value: "light" as const,
-                  label: "Light",
-                  sub: "Clean white",
-                },
-                {
-                  value: "dark" as const,
-                  label: "Dark",
-                  sub: "Night card",
-                },
-              ] as const
-            ).map(({ value, label, sub }) => {
-              const selected = activeWidgetTheme === value;
+            className="m-settings-segmented-track is-4col"
+            role="group"
+            aria-label="Reminder lead window"
+          >
+            <div
+              className="m-settings-segment-pill is-4col"
+              style={{ transform: `translateX(${leadIndex * 100}%)` }}
+            />
+            {MOBILE_LEAD_DAY_OPTIONS.map((opt) => {
+              const active = leadDays === opt.value;
               return (
                 <button
-                  key={value}
+                  key={opt.value}
                   type="button"
-                  className={`m-widget-theme-option is-${value} ${selected ? "is-selected" : ""}`}
-                  onClick={() => p.onWidgetTheme?.(value)}
-                  aria-pressed={selected}
+                  className={`m-settings-segment-btn ${active ? "is-active" : ""}`}
+                  onClick={() => p.onChangeNotificationLeadDays?.(opt.value)}
+                  aria-pressed={active}
                 >
-                  <span className={`m-widget-theme-preview is-${value}`} aria-hidden="true">
-                    <span className="m-widget-mini-card">
-                      <span className="m-widget-mini-ring" />
-                      <span className="m-widget-mini-bars">
-                        <i />
-                        <i />
-                      </span>
-                    </span>
+                  <span className="m-settings-segment-content">
+                    <span>{opt.label}</span>
                   </span>
-                  <span className="m-widget-theme-meta">
-                    <strong>{label}</strong>
-                    <small>{sub}</small>
-                  </span>
-                  {selected && (
-                    <span className="m-widget-theme-check" aria-hidden="true">
-                      <Check size={12} strokeWidth={3} />
-                    </span>
-                  )}
                 </button>
               );
             })}
           </div>
+        </div>
+      </IOSSection>
+
+      {/* 3. Appearance & Text Size */}
+      <IOSSection
+        tourId="tour-settings-appearance"
+        title="APPEARANCE"
+        footer="Customize theme and text size for comfortable reading."
+      >
+        <div className="m-settings-subblock">
+          <div className="m-settings-subblock-head">
+            <span>Theme</span>
+            <small>{p.theme === "light" ? "Light" : p.theme === "dark" ? "Dark" : "System"}</small>
+          </div>
+          <div className="m-settings-segmented-track" role="group" aria-label="Theme selection">
+            <div
+              className="m-settings-segment-pill"
+              style={{
+                transform: `translateX(${
+                  p.theme === "dark" ? "100%" : p.theme === "system" ? "200%" : "0%"
+                })`,
+              }}
+            />
+            {(
+              [
+                { value: "light", label: "Light", Icon: Sun },
+                { value: "dark", label: "Dark", Icon: Moon },
+                { value: "system", label: "System", Icon: Monitor },
+              ] as const
+            ).map(({ value, label, Icon }) => {
+              const isActive = p.theme === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={`m-settings-segment-btn ${isActive ? "is-active" : ""}`}
+                  onClick={() => p.onTheme(value)}
+                  aria-pressed={isActive}
+                >
+                  <span className="m-settings-segment-content">
+                    <Icon size={16} />
+                    <span>{label}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="m-settings-subblock">
+          <div className="m-settings-subblock-head">
+            <span>Text size</span>
+            <small>{textScale === "large" ? "Large" : "Default"}</small>
+          </div>
+          <div className="m-settings-segmented-track is-2col" role="group" aria-label="Text size">
+            <div
+              className="m-settings-segment-pill is-2col"
+              style={{ transform: `translateX(${textScale === "large" ? "100%" : "0%"})` }}
+            />
+            {(
+              [
+                { value: "default", label: "Default" },
+                { value: "large", label: "Large" },
+              ] as const
+            ).map((opt) => {
+              const active = textScale === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`m-settings-segment-btn ${active ? "is-active" : ""}`}
+                  onClick={() => p.onChangeTextScale?.(opt.value)}
+                  aria-pressed={active}
+                >
+                  <span className="m-settings-segment-content">
+                    <span>{opt.label}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </IOSSection>
+
+      {/* Startup Defaults */}
+      <IOSSection
+        tourId="tour-settings-startup"
+        title="STARTUP DEFAULTS"
+        footer="Choose initial startup screen and default record category."
+      >
+        <div className="m-settings-row justify-between gap-3">
+          <div className="flex flex-col min-w-0">
+            <span className="font-semibold text-[14px] text-black dark:text-white">Startup screen</span>
+            <small className="text-[11.5px] text-[#8e8e93]">First view shown on app open</small>
+          </div>
+          <IosSelect
+            title="Startup screen"
+            aria-label="Startup screen"
+            value={p.startupPage ?? "record"}
+            onChange={(val) => p.onChangeStartupPage?.(val as StartupPage)}
+            options={MOBILE_STARTUP_OPTIONS}
+            className="m-settings-select-btn"
+          />
+        </div>
+        <div className="m-settings-row is-last justify-between gap-3">
+          <div className="flex flex-col min-w-0">
+            <span className="font-semibold text-[14px] text-black dark:text-white">Default category</span>
+            <small className="text-[11.5px] text-[#8e8e93]">Initial tab for records</small>
+          </div>
+          <IosSelect
+            title="Default category"
+            aria-label="Default category"
+            value={p.defaultCategory ?? "insurance"}
+            onChange={(val) => p.onChangeDefaultCategory?.(val as RecordType)}
+            options={MOBILE_CATEGORY_OPTIONS}
+            className="m-settings-select-btn"
+          />
+        </div>
+      </IOSSection>
+
+      {/* Message Templates & Signature (Smooth Accordion Expand / Shrink) */}
+      {p.onSaveTemplates && (
+        <IOSSection
+          tourId="tour-settings-templates"
+          title="MESSAGE TEMPLATES & SIGNATURE"
+          footer="Customize WhatsApp & SMS messages per category. Edits stay in draft until verified and saved."
+          sectionRef={templatesSectionRef}
+        >
+          <div className="m-settings-row">
+            <span
+              className="m-settings-icon-squircle"
+              style={{ backgroundColor: "#34c759", color: "#ffffff" }}
+            >
+              <MessageSquare size={18} />
+            </span>
+            <div className="m-settings-row-text">
+              <span className="m-settings-row-title flex items-center gap-2">
+                <span>Templates &amp; branch signatures</span>
+                {isTemplatesDirty && <span className="msg-unsaved-badge">Unsaved</span>}
+              </span>
+              <span className="m-settings-row-sub">
+                5 categories · Live WhatsApp preview
+              </span>
+            </div>
+          </div>
+
+          <SmoothAccordion
+            isOpen={isTemplatesExpanded}
+            className="m-settings-companies-overflow"
+            scrollAnchorRef={templatesSectionRef}
+          >
+            <div className="m-msg-customizer-wrap">
+              <MessageTemplatesCustomizer
+                compact
+                activeBranch={p.activeBranch || DEFAULT_BRANCH_ID}
+                messageTemplates={p.messageTemplates ?? DEFAULT_TEMPLATES}
+                branchSignatures={p.branchSignatures}
+                onSaveAll={p.onSaveTemplates}
+                onRequestConfirm={p.onRequestConfirm}
+                onShowAlert={p.onShowAlert}
+                onDirtyChange={setIsTemplatesDirty}
+              />
+            </div>
+          </SmoothAccordion>
+
+          <button
+            type="button"
+            className="m-settings-companies-toggle"
+            aria-expanded={isTemplatesExpanded}
+            onClick={() => setIsTemplatesExpanded((prev) => !prev)}
+          >
+            <span>{isTemplatesExpanded ? "Show Less" : "Customize Templates"}</span>
+            <span className="m-settings-companies-count-pill">
+              {isTemplatesDirty ? "Unsaved" : "5"}
+            </span>
+            <ChevronDown
+              size={15}
+              className={`companies-toggle-chevron ${isTemplatesExpanded ? "is-expanded" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
         </IOSSection>
       )}
 
@@ -608,31 +795,77 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
       <IOSSection
         title="INSURANCE COMPANIES"
         footer="Registered insurance companies available in the client record creation popup."
+        sectionRef={companiesSectionRef}
       >
         <div className="m-settings-companies-list">
           {p.companies.length ? (
-            p.companies.map((company, idx) => (
-              <div
-                key={company}
-                className={`m-settings-row ${idx === p.companies.length - 1 ? "is-last" : ""}`}
-              >
-                <span
-                  className="m-settings-icon-squircle"
-                  style={{ backgroundColor: "#34c759", color: "#ffffff" }}
+            <>
+              {primaryCompanies.map((company, idx) => (
+                <div
+                  key={company}
+                  className={`m-settings-row ${!hasMoreCompanies && idx === primaryCompanies.length - 1 ? "is-last" : ""}`}
                 >
-                  <Building2 size={18} />
-                </span>
-                <span className="m-settings-company-name">{company}</span>
-                <button
-                  type="button"
-                  className="m-settings-trash-btn"
-                  onClick={() => p.onRemoveCompany(company)}
-                  aria-label={"Remove " + company}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            ))
+                  <span
+                    className="m-settings-icon-squircle"
+                    style={{ backgroundColor: "#34c759", color: "#ffffff" }}
+                  >
+                    <Building2 size={18} />
+                  </span>
+                  <span className="m-settings-company-name">{company}</span>
+                  <button
+                    type="button"
+                    className="m-settings-trash-btn"
+                    onClick={() => p.onRemoveCompany(company)}
+                    aria-label={"Remove " + company}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+              {hasMoreCompanies && (
+                <>
+                  <SmoothAccordion
+                    isOpen={isCompaniesExpanded}
+                    className="m-settings-companies-overflow"
+                    scrollAnchorRef={companiesSectionRef}
+                  >
+                    {overflowCompanies.map((company) => (
+                      <div key={company} className="m-settings-row">
+                        <span
+                          className="m-settings-icon-squircle"
+                          style={{ backgroundColor: "#34c759", color: "#ffffff" }}
+                        >
+                          <Building2 size={18} />
+                        </span>
+                        <span className="m-settings-company-name">{company}</span>
+                        <button
+                          type="button"
+                          className="m-settings-trash-btn"
+                          onClick={() => p.onRemoveCompany(company)}
+                          aria-label={"Remove " + company}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    ))}
+                  </SmoothAccordion>
+                  <button
+                    type="button"
+                    className="m-settings-companies-toggle"
+                    aria-expanded={isCompaniesExpanded}
+                    onClick={() => setShowAllCompanies((prev) => !prev)}
+                  >
+                    <span>{isCompaniesExpanded ? "Show Less" : "View All"}</span>
+                    <span className="m-settings-companies-count-pill">{p.companies.length}</span>
+                    <ChevronDown
+                      size={15}
+                      className={`companies-toggle-chevron ${isCompaniesExpanded ? "is-expanded" : ""}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </>
+              )}
+            </>
           ) : (
             <p className="m-settings-empty-notice">No insurance companies added yet.</p>
           )}
@@ -648,13 +881,21 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
             className="m-settings-text-input"
             maxLength={64}
             onChange={(e) => p.onCompanyInput(e.target.value)}
-            onKeyDown={p.onCompanyKey}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && p.companyInput.trim()) {
+                setShowAllCompanies(true);
+              }
+              p.onCompanyKey(e);
+            }}
           />
           <button
             type="button"
             className="m-form-save-btn m-settings-add-btn"
             disabled={!p.companyInput.trim()}
-            onClick={p.onAddCompany}
+            onClick={() => {
+              setShowAllCompanies(true);
+              p.onAddCompany();
+            }}
           >
             Add company
           </button>

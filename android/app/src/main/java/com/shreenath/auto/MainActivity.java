@@ -1,6 +1,7 @@
 package com.shreenath.auto;
 
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
@@ -56,9 +57,11 @@ public class MainActivity extends BridgeActivity {
 	private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
 	private volatile boolean updateDownloadCancelled = false;
 	private Boolean lastKnownDarkMode = null;
+	private Boolean lastKnownWidgetNightMode = null;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
+		setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
 		registerPlugin(WidgetBridgePlugin.class);
 		captureWidgetRoute(getIntent(), false);
 		isInitializingBridge = true;
@@ -84,12 +87,24 @@ public class MainActivity extends BridgeActivity {
 		registerThemeBridge();
 		applyNavigationBarStyle();
 		ensureTransparentWebView();
+		syncWidgetsIfSystemNightChanged();
 	}
 
 	@Override
 	public void onConfigurationChanged(@NonNull Configuration newConfig) {
 		super.onConfigurationChanged(newConfig);
 		applyNavigationBarStyle();
+		syncWidgetsIfSystemNightChanged();
+	}
+
+	private void syncWidgetsIfSystemNightChanged() {
+		boolean currentNight =
+			(getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) ==
+			Configuration.UI_MODE_NIGHT_YES;
+		if (lastKnownWidgetNightMode == null || lastKnownWidgetNightMode != currentNight) {
+			lastKnownWidgetNightMode = currentNight;
+			WidgetUpdater.updateAllWidgets(getApplicationContext());
+		}
 	}
 
 	private void applyNavigationBarStyle() {
@@ -231,13 +246,6 @@ public class MainActivity extends BridgeActivity {
 		@JavascriptInterface
 		public String consumePendingWidgetActions() {
 			return WidgetDataStore.consumePendingActionsJson(getApplicationContext());
-		}
-
-		@JavascriptInterface
-		public void setWidgetTheme(String theme) {
-			final Context appContext = getApplicationContext();
-			WidgetDataStore.saveWidgetTheme(appContext, theme);
-			runOnUiThread(() -> WidgetUpdater.updateAllWidgets(appContext));
 		}
 	}
 

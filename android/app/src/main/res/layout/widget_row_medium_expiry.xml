@@ -79,7 +79,7 @@
             android:id="@+id/row_sms_btn"
             android:layout_width="28dp"
             android:layout_height="28dp"
-            android:background="@drawable/widget_btn_circle_light">
+            android:background="@drawable/widget_btn_circle_system">
 
             <ImageView
                 android:id="@+id/row_sms_icon"
@@ -95,7 +95,7 @@
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_marginStart="5dp"
-            android:background="@drawable/widget_btn_wa_light">
+            android:background="@drawable/widget_btn_wa_system">
 
             <ImageView
                 android:id="@+id/row_wa_icon"

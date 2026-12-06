@@ -6,7 +6,6 @@ import {
   type PendingInsuranceRecord,
   type RecordType,
   type YearData,
-  type WidgetTheme,
 } from '../types';
 import { formatIndianAmount } from '../hooks/useDashboardMetrics';
 import { notificationStatus, type ExpiryNotification } from './notifications';
@@ -60,7 +59,6 @@ export interface WidgetSnapshot {
   branchLabel: string;
   activeYear: string;
   theme: 'light' | 'dark' | 'system';
-  widgetTheme: WidgetTheme;
   totalRecords: number;
   expiries: {
     expiredCount: number;
@@ -175,7 +173,7 @@ export interface BuildWidgetSnapshotInput {
   templates: MessageTemplate;
   signature: string;
   theme?: 'light' | 'dark' | 'system';
-  widgetTheme?: WidgetTheme;
+  leadDays?: number;
 }
 
 /**
@@ -191,7 +189,7 @@ export function buildWidgetSnapshot({
   templates,
   signature,
   theme = 'system',
-  widgetTheme = 'light',
+  leadDays = 7,
 }: BuildWidgetSnapshotInput): WidgetSnapshot {
   const branchInfo = BRANCHES.find((b) => b.id === activeBranch);
   const categories: Record<RecordType, number> = {
@@ -287,7 +285,7 @@ export function buildWidgetSnapshot({
   const activeQueueItems: Array<{ item: ExpiryNotification; urgencyDays: number }> = [];
 
   for (const notif of expiringNotifications) {
-    const status = notificationStatus(notif.type, notif.daysUntilExpiry);
+    const status = notificationStatus(notif.type, notif.daysUntilExpiry, leadDays);
     if (!status) continue;
     const urgencyDays = notif.type === 'pending' ? notif.daysUntilExpiry + 30 : notif.daysUntilExpiry;
     if (status === 'expired') {
@@ -371,7 +369,6 @@ export function buildWidgetSnapshot({
     branchLabel: branchInfo?.name || 'Jamkandorna',
     activeYear: activeYear || '',
     theme,
-    widgetTheme,
     totalRecords,
     expiries: {
       expiredCount,

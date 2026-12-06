@@ -13,12 +13,12 @@
   </tr>
 </table>
 
-# Shreenath Auto (v5.4.0)
+# Shreenath Auto (v5.5.0)
 
 **Dual-Branch Vehicle Insurance, Compliance & Automated Gujarati Reminder Platform**
 *Windows 10/11 (x64) • Windows 7 (32-bit `ia32`) • Android (`com.shreenath.auto`) • Web*
 
-[![Version](https://img.shields.io/badge/version-5.4.0-007AFF?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-5.5.0-007AFF?style=flat-square)](#)
 [![Desktop](https://img.shields.io/badge/Desktop-Electron%2033%20%7C%20Win7%2022-1D1D1F?style=flat-square)](#windows-7-32-bit--windows-1011-x64-architecture)
 [![Android](https://img.shields.io/badge/Android-Capacitor%206-34C759?style=flat-square)](#project-structure)
 [![WhatsApp](https://img.shields.io/badge/Automation-Embedded%20OpenWA-25D366?style=flat-square)](#3-zero-config-embedded-openwa--automated-messaging)
@@ -26,7 +26,7 @@
 
 [Overview](#overview) • [Visual Showcase](#visual-showcase) • [120Hz Motion & Blur](#custom-6px-frosted-blur--gesture-physics) • [Core Features](#core-features) • [Architecture & DFDs](./Project-Diagrams/README.md) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
 
-> 📊 **Launch Presentation & Diagrams:** Open [Shreenath-Auto-v5.4.0-Launch.pptx](./Shreenath-Auto-v5.4.0-Launch.pptx) for the animated 19-slide big-screen Gujarati-English keynote deck, or browse [Project-Diagrams/](./Project-Diagrams/README.md) for complete DFDs, architecture maps, codebase line metrics, Indian pricing, and the [GitHub Release Guide](./Project-Diagrams/11-GitHub-Release-And-Update-Guide.md).
+> 📊 **Launch Presentation & Diagrams:** Open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx) for the big-screen Gujarati-English keynote deck, or browse [Project-Diagrams/](./Project-Diagrams/README.md) for complete DFDs, architecture maps, codebase line metrics, Indian pricing, and the [GitHub Release Guide](./Project-Diagrams/11-GitHub-Release-And-Update-Guide.md).
 
 </div>
 
@@ -38,19 +38,19 @@
 
 It tracks five compliance categories (**Insurance**, **PUC**, **Fitness**, **Registration**, and **Pending Fees**), extracts details directly from policy PDFs, synchronizes branch data in real time across PC and Android via Firebase Firestore, backs up daily at **5:00 PM**, and dispatches personalized Gujarati WhatsApp and SMS renewal alerts through a **zero-config embedded OpenWA engine** — including full native support on legacy **Windows 7 32-bit** branch machines.
 
-### Highlights in v5.4.0
-- **8 Redesigned Android Home Screen Widgets (`RemoteViews` + `RemoteViewsService`)**:
-  - **1 · Expiries Ring (`2×2`)**: Clean dual-ring gauge with soft feathered curved tip shadows behind active arcs ([`WidgetRingRenderer.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRingRenderer.java)) and bottom status counts (`Exp · Today · Wk`).
-  - **2 · Pending Policy (`2×2`)**: Full unclipped branch name (`Jamkandorna` / `Dhoraji`), compact summary row, and direct deep-link (`Review ›`).
-  - **3 · 5-Section Add (`2×2`)**: Five crisp direct-entry tiles (**Insurance**, **PUC**, **Fitness**, **Passing**, **Pending ₹**) opening straight into category creation (`add:<section>`).
-  - **4A · Scrollable Expiries (`4×2`)**: Left dual progress ring paired with a genuine scrollable `ListView` queue and 1-tap SMS & WhatsApp actions.
-  - **4B · Expiries & 5-Section Add (`4×2`)**: Combined dual progress ring on the left and 5-section quick-add tiles on the right.
-  - **5 · Daily Desk (`4×4`)**: Summary counters, scrollable expiring-reminders `ListView` with Call, WhatsApp, and in-place **`✓ Mark Settled`** toggle buttons that sync back into app reminders, plus 5 bottom quick-add buttons.
-  - **6 · Pending Collections (`4×4`)**: Hero `₹` pending balance, full branch name, scrollable `ListView` with `₹ Amount` WhatsApp reminders and **`✓ Mark Settled`** fee clearing.
-  - **7 · Quick Bar (`4×1`)**: Capsule bar using `@android:id/background` and finite `31dp` corner radius for smooth launcher resize and open/close transitions.
-- **Mobile-Only Home Screen Widget Theme Switcher**: Choose **Frosted Glass**, **Light**, or **Dark** widget surfaces inside Mobile Settings ([`MobileSettingsView.tsx`](./src/components/mobile/MobileSettingsView.tsx)), synced live to [`WidgetUpdater.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetUpdater.java) and [`WidgetRemoteListService.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRemoteListService.java) while keeping Desktop Settings clutter-free.
-- **Updated Guides, Live Tours & Verified Desktop Keyboard Shortcuts**: Updated Gujarati guides and Live Tours across Desktop and Mobile layouts, hardened template fallback safety across message composers, fixed repeat `Ctrl + N` trigger reset and `Alt + Shift` / `Ctrl + Tab` category cycling, and verified every shortcut end-to-end (`Alt + 1..5`, `Alt + Shift + 1..5`, `Ctrl + N/S/Enter/F/K/B/,/Tab`, `F1`, `Esc`, `←/→`).
-- **Desktop Stability & Automation Foundation**: Graceful OpenWA & `LocalAuth` session persistence across Windows restarts/tray/updates, native **Windows 7 32-bit (`ia32`)** and **Windows 10/11 (`x64`)** desktop installers, daily **5:00 PM** rolling JSON backups, anti-ban randomized OpenWA delays (`5–10s`), auto-renewal PDF parsing, and in-app GitHub release updates.
+### Highlights in v5.5.0
+- **Complete Settings & Workflow Customizations (`Desktop` & `Mobile`)**:
+  - **Appearance, Typography & Startup Defaults**: Choose `Default` or `Large` reading text size across tables, lists, notifications, and previews (`Text size`), pick your initial Desktop sidebar layout (`Expanded` or `Compact`), and set **Open on startup** + **Default record category** so the workspace opens right where your team works.
+  - **Flexible Reminder Lead Window**: Adjust **Upcoming reminder window** (`3d`, `7d`, `15d`, or `30d`) across Dashboard metrics, Due notification buckets, automatic reminders, and Android Home Screen Widgets.
+  - **Expandable Message Templates & Safe Draft Verification**: Customize WhatsApp & SMS templates for all 5 categories and edit branch signatures (`Jamkandorna` & `Dhoraji`) inside a smooth accordion (`Customize Templates` / `Show Less`) with live WhatsApp preview and **Save / Discard / Reset** confirmation prompts so templates are never changed accidentally.
+  - **Custom Desktop Backup Schedule, Retention & Folder**: Configure daily auto-backup time (default `5:00 PM`), rolling retention (`3d / 7d / 14d / 30d`), and backup destination folder (default `Documents/Shreenath Auto`).
+- **8 System-Themed Android Home Screen Widgets (`RemoteViews` + `RemoteViewsService`) with Demo Picker Previews**:
+  - **System Light / Dark Adaptation**: Widgets follow Android system Light and Dark theme natively via Day/Night qualifiers and [`WidgetTheme.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetTheme.java) — no manual Settings switcher or frosted glass needed.
+  - **Demo List Previews**: Android Widget Picker cards (`Scrollable Expiries 4×2`, `Daily Desk 4×4`, `Pending Collections 4×4`) and initial un-synced states display rich realistic demo lists so every widget is easy to preview before adding.
+- **Unified Trackpad & Mouse Smooth Scrolling + Responsive UI**:
+  - Subpixel `requestAnimationFrame` scrolling (`useDesktopSmoothScroll.ts`) delivers responsive trackpad inertia and crisp mouse-wheel smoothing across every Desktop view, alongside rounded-rectangle PDF Export category cards and compact 4-company **`View All` / `Show Less`** drawers.
+- **Live Tour Spotlight Physics, Portrait Lock & Windows 7 Stability**:
+  - Critically damped spotlight springs (`LiveTourOverlay.tsx`) resize cleanly when maximizing or resizing the Desktop window, Android APK locks cleanly to portrait (`MainActivity`), Windows 11 traffic lights render sharply, Royal Sundaram `"Make of the Vehicle"` prefix leakage is fixed, and Windows 7 systems keep 100% of UI animations and persistent OpenWA sessions intact.
 
 ---
 
@@ -161,11 +161,11 @@ Preview live templated Gujarati messages with automatic branch signatures before
     </td>
     <td width="38%" align="center">
       <img src="./docs/screenshots/desktop_settings.png" alt="Desktop Settings" /><br/>
-      <sub><b>Desktop Settings</b> — Branch switch, folder link & 5 PM auto-backup</sub>
+      <sub><b>Desktop Settings</b> — Branch switch, folder link, message templates &amp; custom daily backup</sub>
     </td>
     <td width="26%" align="center">
       <img src="./docs/screenshots/mobile_settings.png" alt="Mobile Settings" width="205" /><br/>
-      <sub><b>Mobile Settings</b> — Sync, branch, theme, widget style & Gujarati guide</sub>
+      <sub><b>Mobile Settings</b> — Sync, branch, 3–30d alerts, theme, text size, templates &amp; Gujarati guide</sub>
     </td>
   </tr>
 </table>
@@ -200,11 +200,11 @@ Records are organized per working year (`YearData`) with category-specific field
   - Jamkandorna signature: `શ્રીનાથ ઑટો એડવાઇઝર / Mo. 9825866262 / Mo. 9925466261`
   - Dhoraji signature: `શ્રીનાથ ઑટો એડવાઇઝર / Mo. 9099561439`
 - **Firestore Sharding & Security**: Large record sets are automatically sharded into compact chunks ([`src/services/firestoreShards.ts`](./src/services/firestoreShards.ts)) protected by authenticated branch namespace rules in [`firestore.rules`](./firestore.rules).
-- **Daily 5:00 PM Auto-Backup**: [`src/services/desktopAutoBackup.ts`](./src/services/desktopAutoBackup.ts) writes `Documents/Shreenath Auto/shreenath-auto-backup-YYYY-MM-DD.json` automatically at `17:00` daily and keeps the latest **7 days** (`pruneOldBackupsSync`), alongside manual JSON multi-branch export/restore and printable PDF exports ([`src/utils/exportRecords.ts`](./src/utils/exportRecords.ts)).
+- **Configurable Daily Auto-Backup**: [`src/services/desktopAutoBackup.ts`](./src/services/desktopAutoBackup.ts) writes `shreenath-auto-backup-YYYY-MM-DD.json` into your chosen backup folder (default `Documents/Shreenath Auto`) at your scheduled time (default `5:00 PM`) and automatically retains recent snapshots (**`3 / 7 / 14 / 30` days**, default **7 days**) via `pruneOldBackupsSync`, alongside manual JSON multi-branch export/restore and printable PDF exports ([`src/utils/exportRecords.ts`](./src/utils/exportRecords.ts)).
 
 ### 5. In-App GitHub Auto-Updater & Android Home Screen Widgets
 - **GitHub Auto-Updater**: [`src/services/appUpdateService.ts`](./src/services/appUpdateService.ts) checks `Frenil0393/Shreenath-App` GitHub Releases automatically, picks the exact asset for your OS/architecture (`selectDesktopUpdateAsset` matches `-ia32-win7.exe` on Windows 7 32-bit, `-x64.exe` on 64-bit Windows, or `.apk` on Android), renders formatted Markdown release notes in [`src/components/UpdateModal.tsx`](./src/components/UpdateModal.tsx), streams download progress in real time, shuts down background processes cleanly before installer handoff, and enforces a 7-day grace window before mandatory updates.
-- **Android Home Screen Widgets**: 8 native widgets powered by [`WidgetUpdater.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetUpdater.java), [`WidgetRingRenderer.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRingRenderer.java), [`WidgetRemoteListService.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRemoteListService.java), and [`useWidgetSync.ts`](./src/hooks/useWidgetSync.ts) featuring customizable **Frosted Glass / Light / Dark** themes (in Mobile Settings), genuine scrollable queues, direct 5-section add routes, and 2-way **`✓ Mark Settled`** persistence.
+- **Android Home Screen Widgets**: 8 native widgets powered by [`WidgetUpdater.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetUpdater.java), [`WidgetRingRenderer.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRingRenderer.java), [`WidgetRemoteListService.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRemoteListService.java), and [`useWidgetSync.ts`](./src/hooks/useWidgetSync.ts) adapting automatically to **Android System Light / Dark Theme** via Day/Night resources, with scrollable queues, direct 5-section add routes, and 2-way **`✓ Mark Settled`** persistence.
 
 ---
 
@@ -218,7 +218,8 @@ Records are organized per working year (`YearData`) with category-specific field
 | [`src/components/ModalBackdrop.tsx`](./src/components/ModalBackdrop.tsx) | Shared desktop & cross-platform modal overlay with synced `6px` blur, mobile swipe-down handle, `Esc` support, and clear `transform: none` settle for sharp text on Windows DPI scaling. |
 | [`src/components/mobile/MobileDialog.tsx`](./src/components/mobile/MobileDialog.tsx), [`MobileReminderDetail.tsx`](./src/components/mobile/MobileReminderDetail.tsx), [`MobileRecordPeek.tsx`](./src/components/mobile/MobileRecordPeek.tsx) | 1:1 finger-tracked swipe-down dismissal smoothly ramping scrim blur from `6px` down to `0px`. |
 | [`src/components/mobile/MobileNavigation.tsx`](./src/components/mobile/MobileNavigation.tsx) | Right-edge drawer (`Sort` & main navigation drawer) with staggered spring items and swipe-right dismissal synced to the `6px` backdrop blur. |
-| [`src/components/LiveTourOverlay.tsx`](./src/components/LiveTourOverlay.tsx) | Rounded `clip-path: path(evenodd, ...)` spotlight cutout leaving the focused target crisp while blurring surrounding UI at `6px`. |
+| [`src/components/LiveTourOverlay.tsx`](./src/components/LiveTourOverlay.tsx) | Analytical critically damped `rAF` spotlight (`path(evenodd, ...)`) with live resize/maximize viewport tracking keeping the focused element crisp over `6px` blur. |
+| [`src/hooks/useDesktopSmoothScroll.ts`](./src/hooks/useDesktopSmoothScroll.ts) & [`SmoothAccordion.tsx`](./src/components/SmoothAccordion.tsx) | Subpixel `rAF` trackpad & wheel scrolling across Desktop pages (`scrollTo`/`scrollBy`) plus spring-measured height accordions for Templates and Insurance Companies. |
 
 ---
 
@@ -289,19 +290,19 @@ V2/
 ├── scripts/                            # Build scripts, icon generators, OpenWA dev/zip tools & checks
 ├── shared/                             # Shared TypeScript utilities
 ├── src/
-│   ├── components/                     # Desktop views, WindowTrafficLights, UpdateModal, LiveTourOverlay, TutorialModal
+│   ├── components/                     # Desktop views, WindowTrafficLights, UpdateModal, LiveTourOverlay, TutorialModal, SmoothAccordion, settings/MessageTemplatesCustomizer
 │   ├── components/mobile/              # Mobile navigation drawer, sheets, clean peek, guide & pending views
 │   ├── data/                           # desktopTour.ts, mobileTour.ts, shortcuts.ts, notificationFixtures.ts
-│   ├── hooks/                          # useSyncedOverlay, useAutoReminders, useYearDataSync, useSentRemindersSync
+│   ├── hooks/                          # useSyncedOverlay, useDesktopSmoothScroll, useAutoReminders, useYearDataSync, useSentRemindersSync
 │   ├── services/                       # openwaConnection, reminderQueue, pdfFolderWatcher, desktopAutoBackup, appUpdateService
-│   ├── styles/                         # Custom theme tokens, interaction curves, mobile, desktop & tour stylesheets
+│   ├── styles/                         # Custom theme tokens, interaction curves, scrolling, mobile, desktop & tour stylesheets
 │   └── utils/                          # motion.ts, pdfInsuranceParser.ts, notifications.ts, reminderDispatch.ts, exportRecords.ts
 ├── capacitor.config.ts                 # Capacitor 6 configuration
 ├── electron-builder-win7.json          # Windows 7 32-bit NSIS installer config
 ├── firestore.rules                     # Firebase Firestore branch shard security rules
 ├── Project-Diagrams/                   # System Architecture, DFD L0-L2, Code Metrics, Indian Pricing & Release Guide
-├── Shreenath-Auto-v5.4.0-Launch.pptx   # Big-screen 19-slide launch presentation (v5.4.0)
-└── package.json                        # App manifest (v5.4.0) & npm scripts
+├── Shreenath-Auto-v4.5.0-Launch.pptx   # Big-screen launch keynote presentation (v4.5.0)
+└── package.json                        # App manifest (v5.5.0) & npm scripts
 ```
 
 > **Ignored folders & build outputs (`.gitignore`):** `node_modules/`, `OpenWA/node_modules/`, `OpenWA/dashboard/node_modules/`, `dist/`, `release/`, `Installers/`, `*.apk`, `OpenWA/dist/`, `OpenWA/dashboard/dist/`, `OpenWA/.wwebjs_cache/`, `OpenWA/data/`, `OpenWA/sdk/java/target/`, `build/OpenWA*.zip`, `build/cache/`, `android/.gradle/`, `android/app/build/`, `*.log`, and temporary tool caches are excluded from Git so only source code, configuration, assets, and documentation are pushed.
@@ -364,9 +365,9 @@ node scripts/check-release-ui-and-icons.cjs
 
 | Target Platform | Command | Output Artifact |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.4.0-x64.exe` |
-| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.4.0-ia32-win7.exe` |
-| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.4.0.apk` |
+| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.5.0-x64.exe` |
+| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.5.0-ia32-win7.exe` |
+| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.5.0.apk` |
 
 > Note: `npm run build:desktop-win7` automatically switches `package.json` main to `electron/main-win7.cjs`, packages `OpenWA-win7.zip`, builds the `ia32` NSIS installer via [`electron-builder-win7.json`](./electron-builder-win7.json), and restores `electron/main.cjs`.
 
@@ -399,7 +400,7 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
   - After scanning the QR code once, exit cleanly or let Windows shut down normally so Chromium flushes `LocalAuth` storage; if PC boots offline before Wi-Fi connects, OpenWA automatically retries startup with backoff.
   - Open the **OpenWA** tab and click **Retry** if port `2785` is still initializing right after cold boot.
 - **Windows 7 (32-bit) PC issues**:
-  - Ensure the **`Shreenath Auto Setup 5.4.0-ia32-win7.exe`** installer is installed (not the `x64` installer) along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
+  - Ensure the **`Shreenath Auto Setup 5.5.0-ia32-win7.exe`** installer is installed (not the `x64` installer) along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
 - **Automatic reminders paused**:
   - Check **Dashboard -> Auto Reminder** toggle and confirm the **OpenWA** session status shows **Connected** (`ready`).
   - Clients whose phone numbers lack WhatsApp appear in **Follow-up Calls** (`failed_no_whatsapp`) so staff can contact them by phone.
@@ -418,5 +419,5 @@ For technical help, branch onboarding, installation assistance, backups, or upda
 ---
 
 <div align="center">
-  <sub>Built by <b>Shreenath Developers</b> · v5.4.0 · Jamkandorna &amp; Dhoraji</sub>
+  <sub>Built by <b>Shreenath Developers</b> · v5.5.0 · Jamkandorna &amp; Dhoraji</sub>
 </div>

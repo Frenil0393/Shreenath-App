@@ -26,7 +26,6 @@ import java.util.Set;
 public final class WidgetDataStore {
     private static final String PREFS_NAME = "shreenath_widget_prefs";
     private static final String KEY_SNAPSHOT_JSON = "widget_snapshot_json";
-    private static final String KEY_WIDGET_THEME = "widget_theme";
     private static final String KEY_SETTLED_REMINDERS = "widget_settled_reminders";
     private static final String KEY_SETTLED_FEES = "widget_settled_fees";
     private static final double MS_PER_DAY = 86400000.0;
@@ -52,28 +51,14 @@ public final class WidgetDataStore {
 
         try {
             JSONObject root = new JSONObject(json);
-            String theme = root.optString("widgetTheme", "");
-            if (theme != null && !theme.trim().isEmpty()) {
-                editor.putString(KEY_WIDGET_THEME, WidgetTheme.normalize(theme));
-            }
             pruneSettledCaches(prefs, editor, root);
         } catch (Exception ignored) {
         }
         editor.commit();
     }
 
-    public static synchronized void saveWidgetTheme(Context context, String theme) {
-        if (context == null) return;
-        SharedPreferences prefs = context.getApplicationContext()
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit().putString(KEY_WIDGET_THEME, WidgetTheme.normalize(theme)).commit();
-    }
-
     public static String getWidgetTheme(Context context) {
-        if (context == null) return WidgetTheme.LIGHT;
-        SharedPreferences prefs = context.getApplicationContext()
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        return WidgetTheme.normalize(prefs.getString(KEY_WIDGET_THEME, WidgetTheme.LIGHT));
+        return WidgetTheme.resolveSystemKey(context);
     }
 
     /**
@@ -244,41 +229,35 @@ public final class WidgetDataStore {
     }
 
     public static synchronized Snapshot loadSnapshot(Context context) {
+        String systemTheme = WidgetTheme.resolveSystemKey(context);
         if (context == null) {
-            return Snapshot.empty();
+            return Snapshot.demoPreview(systemTheme);
         }
         SharedPreferences prefs = context.getApplicationContext()
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String theme = WidgetTheme.normalize(prefs.getString(KEY_WIDGET_THEME, WidgetTheme.LIGHT));
         String raw = prefs.getString(KEY_SNAPSHOT_JSON, null);
         if (raw == null || raw.trim().isEmpty()) {
-            Snapshot empty = Snapshot.empty();
-            empty.widgetTheme = theme;
-            return empty;
+            return Snapshot.demoPreview(systemTheme);
         }
         JSONObject settledReminders = loadJsonObject(prefs.getString(KEY_SETTLED_REMINDERS, "{}"));
         JSONObject settledFees = loadJsonObject(prefs.getString(KEY_SETTLED_FEES, "{}"));
-        return parseAndRollDates(raw, theme, settledReminders, settledFees);
+        return parseAndRollDates(raw, systemTheme, settledReminders, settledFees);
     }
 
     private static Snapshot parseAndRollDates(
         String raw,
-        String themeOverride,
+        String systemTheme,
         JSONObject settledReminders,
         JSONObject settledFees
     ) {
         Snapshot snapshot = new Snapshot();
         snapshot.hasSynced = true;
+        snapshot.widgetTheme = WidgetTheme.normalize(systemTheme);
         try {
             JSONObject root = new JSONObject(raw);
             snapshot.branchId = root.optString("branchId", "jamkandorna");
             snapshot.branchLabel = root.optString("branchLabel", "Jamkandorna");
             snapshot.activeYear = root.optString("activeYear", "");
-            snapshot.widgetTheme = WidgetTheme.normalize(
-                themeOverride != null && !themeOverride.isEmpty()
-                    ? themeOverride
-                    : root.optString("widgetTheme", WidgetTheme.LIGHT)
-            );
             snapshot.totalRecords = root.optInt("totalRecords", 0);
             snapshot.urgentCategory = root.optString("urgentCategory", "insurance");
 
@@ -520,6 +499,7 @@ public final class WidgetDataStore {
 
     public static final class Snapshot {
         public boolean hasSynced = false;
+        public boolean isDemoPreview = false;
         public String branchId = "jamkandorna";
         public String branchLabel = "Jamkandorna";
         public String activeYear = "";
@@ -556,11 +536,99 @@ public final class WidgetDataStore {
         public static Snapshot empty() {
             return new Snapshot();
         }
+
+        public static Snapshot demoPreview(String themeKey) {
+            Snapshot demo = new Snapshot();
+            demo.hasSynced = false;
+            demo.isDemoPreview = true;
+            demo.widgetTheme = WidgetTheme.normalize(themeKey);
+            demo.branchId = "jamkandorna";
+            demo.branchLabel = "Jamkandorna (Demo)";
+            demo.urgentCategory = "insurance";
+            demo.expiredCount = 2;
+            demo.todayCount = 3;
+            demo.weekCount = 11;
+            demo.urgentCount = 5;
+            demo.queueTotalCount = 16;
+            demo.allNotificationsCount = 16;
+
+            demo.pendingPolicyCount = 4;
+            demo.pendingPolicyWithPhone = 2;
+            demo.pendingPolicyMissingPhone = 2;
+            PendingPolicyItem pol = new PendingPolicyItem();
+            pol.id = "demo-policy-1";
+            pol.vehicleNumber = "GJ01KP4137";
+            pol.clientName = "CHAVDA KANTIBHAI";
+            pol.insuranceCompany = "Royal Sundaram";
+            pol.expiryDate = "2027-04-18";
+            pol.phoneNumber = "";
+            pol.hasPhone = false;
+            demo.pendingPolicyItems.add(pol);
+
+            demo.pendingFeesCount = 14;
+            demo.pendingFeesOverdueCount = 4;
+            demo.pendingFeesFormatted = "₹1,42,500";
+            demo.pendingFeesCompact = "₹1.4L";
+
+            String[][] demoExpRows = {
+                {"demo-e1", "GJ01KP4137", "CHAVDA KANTIBHAI", "insurance", "INS", "Insurance", "-2"},
+                {"demo-e2", "GJ03AB4821", "PATEL RAJESH", "puc", "PUC", "PUC", "0"},
+                {"demo-e3", "GJ13CC2966", "SOJITRA JASMIN", "fitness", "FIT", "Fitness", "3"},
+                {"demo-e4", "GJ11CD9012", "DOSHI VIKRAM", "registration", "REG", "Passing", "5"},
+            };
+            for (String[] row : demoExpRows) {
+                ExpiryItem e = new ExpiryItem();
+                e.id = row[0];
+                e.reminderKey = row[0];
+                e.isDemo = true;
+                e.settled = false;
+                e.vehicleNumber = row[1];
+                e.clientName = row[2];
+                e.phoneNumber = "";
+                e.recordType = row[3];
+                e.typeCode = row[4];
+                e.typeLabel = row[5];
+                e.expiryDate = "";
+                e.daysUntilExpiry = Integer.parseInt(row[6]);
+                e.effectiveUrgencyDays = e.daysUntilExpiry;
+                e.amount = "";
+                e.waUrl = "";
+                e.waWebUrl = "";
+                e.smsUrl = "";
+                e.telUrl = "";
+                demo.expiryItems.add(e);
+            }
+
+            String[][] demoFeeRows = {
+                {"demo-f1", "GJ01KP4137", "CHAVDA KANTIBHAI", "₹24,500", "4", "false"},
+                {"demo-f2", "GJ03AB4821", "PATEL RAJESH", "₹18,000", "0", "true"},
+                {"demo-f3", "GJ13CC2966", "SOJITRA JASMIN", "₹12,500", "-3", "false"},
+                {"demo-f4", "GJ11CD9012", "DOSHI VIKRAM", "₹8,200", "-5", "false"},
+            };
+            for (String[] row : demoFeeRows) {
+                PendingFeeItem f = new PendingFeeItem();
+                f.id = row[0];
+                f.isDemo = true;
+                f.vehicleNumber = row[1];
+                f.clientName = row[2];
+                f.phoneNumber = "";
+                f.amount = row[3];
+                f.formattedAmount = row[3];
+                f.daysOverdue = Integer.parseInt(row[4]);
+                f.settled = Boolean.parseBoolean(row[5]);
+                f.waUrl = "";
+                f.waWebUrl = "";
+                demo.pendingFeeItems.add(f);
+            }
+
+            return demo;
+        }
     }
 
     public static final class ExpiryItem {
         public String id;
         public String reminderKey;
+        public boolean isDemo;
         public boolean settled;
         public String vehicleNumber;
         public String clientName;
@@ -599,6 +667,7 @@ public final class WidgetDataStore {
 
     public static final class PendingFeeItem {
         public String id;
+        public boolean isDemo;
         public boolean settled;
         public String vehicleNumber;
         public String clientName;

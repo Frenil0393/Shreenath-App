@@ -6,7 +6,7 @@
     android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_expiries_medium"
-    android:previewLayout="@layout/widget_expiries_medium"
+    android:previewLayout="@layout/widget_preview_expiries_medium"
     android:description="@string/widget_expiries_medium_desc"
     android:minResizeWidth="180dp"
     android:minResizeHeight="110dp"

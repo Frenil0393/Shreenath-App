@@ -25,6 +25,7 @@ export const useAutoReminders = (
         current.current.expiringNotifications,
         current.current.sentReminders,
         'auto',
+        current.current.settings.notificationLeadDays ?? 7,
       );
       if (!candidates.length) return;
       const config = current.current.settings;
@@ -48,7 +49,12 @@ export const useAutoReminders = (
             cancelled: () =>
               cancelled ||
               !current.current.enabled ||
-              !dispatchCandidates(current.current.expiringNotifications, current.current.sentReminders, 'auto').some(
+              !dispatchCandidates(
+                current.current.expiringNotifications,
+                current.current.sentReminders,
+                'auto',
+                current.current.settings.notificationLeadDays ?? 7,
+              ).some(
                 (n) =>
                   n.record.id === candidate.record.id &&
                   n.type === candidate.type &&

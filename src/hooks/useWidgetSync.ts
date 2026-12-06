@@ -6,7 +6,6 @@ import type {
   BranchId,
   MessageTemplate,
   PendingInsuranceRecord,
-  WidgetTheme,
   YearData,
 } from '../types';
 import type { ExpiryNotification } from '../utils/notifications';
@@ -16,7 +15,6 @@ interface AndroidWidgetBridgeApi {
   syncWidgetState?: (json: string) => void;
   consumePendingRoute?: () => string;
   consumePendingWidgetActions?: () => string;
-  setWidgetTheme?: (theme: string) => void;
 }
 
 interface WidgetBridgePluginApi {
@@ -68,7 +66,7 @@ export interface UseWidgetSyncParams {
   templates: MessageTemplate;
   signature: string;
   theme?: 'light' | 'dark' | 'system';
-  widgetTheme?: WidgetTheme;
+  leadDays?: number;
   notificationDay: string;
   onWidgetRoute: (route: string) => void;
   onWidgetActions?: (actions: WidgetActionsPayload) => void;
@@ -76,7 +74,7 @@ export interface UseWidgetSyncParams {
 
 /**
  * Keeps Android home screen widgets synchronized with live app state (records,
- * expiring notifications, pending policies, pending fees, widget theme, and active branch),
+ * expiring notifications, pending policies, pending fees, and active branch),
  * persists in-place widget Mark Settled actions back to the app, and dispatches routes.
  */
 export function useWidgetSync({
@@ -88,7 +86,7 @@ export function useWidgetSync({
   templates,
   signature,
   theme = 'system',
-  widgetTheme = 'light',
+  leadDays = 7,
   notificationDay,
   onWidgetRoute,
   onWidgetActions,
@@ -109,7 +107,7 @@ export function useWidgetSync({
         templates,
         signature,
         theme,
-        widgetTheme,
+        leadDays,
       }),
     // Include notificationDay so midnight date transitions recompute cleanly
     [
@@ -121,7 +119,7 @@ export function useWidgetSync({
       templates,
       signature,
       theme,
-      widgetTheme,
+      leadDays,
       notificationDay,
     ],
   );
@@ -164,18 +162,12 @@ export function useWidgetSync({
 
   // Sync immediately (micro-debounced) whenever data/branch/day/pending policies change
   useEffect(() => {
-    const bridge = getAndroidWidgetBridge();
-    try {
-      bridge?.setWidgetTheme?.(widgetTheme);
-    } catch {
-      /* ignore native bridge errors */
-    }
     const timer = window.setTimeout(() => {
       pushToAndroid(false);
     }, 80);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fingerprint, widgetTheme]);
+  }, [fingerprint]);
 
   // Flush synchronously when backgrounding and consume widget launch routes on resume/startup
   useEffect(() => {

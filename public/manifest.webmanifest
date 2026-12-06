@@ -2,6 +2,7 @@
   "name": "Shreenath Auto",
   "short_name": "Shreenath Auto",
   "description": "Client Record & Messaging App",
+  "orientation": "portrait",
   "icons": [
     {
       "src": "/icons/icon-48.png",

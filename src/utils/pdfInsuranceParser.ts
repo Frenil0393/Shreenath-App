@@ -694,9 +694,9 @@ function cleanVehicleCandidate(raw: string): string {
   if (!raw) return '';
   let val = raw.replace(/\s+/g, ' ').trim();
 
-  // Iteratively peel leading column/field labels ("Variant :", "Make / Model :", "Sub-Type:")
+  // Iteratively peel leading column/field labels ("Variant :", "Make / Model :", "Make of the Vehicle", "Sub-Type:")
   const leadingLabel =
-    /^[\s:|\/\-•]*(?:make\s*(?:&|\/|and)?\s*model(?:\s*\/\s*variant)?|model\s*(?:&|\/|and)?\s*(?:vehicle\s*)?variant|model\s*description|model\s*name|vehicle\s*(?:make|model|variant|details?|name|description)|sub[\s\-]*(?:type|variant)|variant(?:\s*\([^\)]*\))?|manufacturer|description|make|model)[\s:|\/\-]*/i;
+    /^[\s:|\/\-•]*(?:make\s*(?:&|\/|and)?\s*model(?:\s*\/\s*variant)?(?:\s*of\s+(?:the\s+)?vehicle)?|model\s*(?:&|\/|and)?\s*(?:vehicle\s*)?variant|model\s*description|model\s*name|make\s*of\s+(?:the\s+)?vehicle|of\s+(?:the\s+)?vehicle|vehicle\s*(?:make|model|variant|details?|name|description)|sub[\s\-]*(?:type|variant)|variant(?:\s*\([^\)]*\))?|manufacturer|description|make|model)[\s:|\/\-]*/i;
   for (let pass = 0; pass < 3; pass++) {
     const next = val.replace(leadingLabel, '').trim();
     if (next === val) break;
@@ -821,8 +821,9 @@ export function extractVehicleDetails(lines: string[], text: string): string {
     }
 
     // 4. Separate Make and Model on the same line: e.g. 'Make HYUNDAI Model/Vehicle Variant (Sub-Type) SANTRO XING/ERLX XO'
+    //    or Royal Sundaram: 'Make of the Vehicle MARUTI SUZUKI Model Description SWIFT DZIRE VXI O BSIV'
     const sameLineSeparate = l.match(
-      /\b(?:make|manufacturer)\s*[:\-]?\s+([A-Za-z0-9&.\s]{2,28}?)\s+(?:model(?:\s*[\/&]\s*vehicle|\s*[\/&])?\s*(?:variant|description|name)(?:\s*\([^\)]*\))?|model(?:\s*\/\s*vehicle)?(?:\s*\([^\)]*\))?|sub[\s\-]*(?:type|variant)(?:\s*\([^\)]*\))?|variant(?:\s*\([^\)]*\))?)\s*[:\-]?\s+([A-Za-z0-9\s.\-\/+]{2,45})/i,
+      /\b(?:make\s*(?:of\s*(?:the\s*)?vehicle|name)|manufacturer\s*(?:name)?|make)\s*[:\-]?\s+([A-Za-z0-9&.\s]{2,28}?)\s+(?:model(?:\s*[\/&]\s*vehicle|\s*[\/&])?\s*(?:variant|description|name)(?:\s*\([^\)]*\))?|model(?:\s*\/\s*vehicle)?(?:\s*\([^\)]*\))?|sub[\s\-]*(?:type|variant)(?:\s*\([^\)]*\))?|variant(?:\s*\([^\)]*\))?)\s*[:\-]?\s+([A-Za-z0-9\s.\-\/+]{2,45})/i,
     );
     if (sameLineSeparate && sameLineSeparate[1] && sameLineSeparate[2]) {
       pushVehicle(`${sameLineSeparate[1]} ${sameLineSeparate[2]}`, 96);
@@ -830,7 +831,7 @@ export function extractVehicleDetails(lines: string[], text: string): string {
 
     // 5. Make on line i -> Model/Variant on lines i+1 .. i+4 (Go Digit, HDFC, ICICI, Zuno, Tata)
     const makeOnlyMatch = l.match(
-      /\b(?:make|manufacturer|make\s*(?:of\s*vehicle|name))\s*[:\-]?\s+([A-Za-z][A-Za-z0-9&\s.\-]{1,30})/i,
+      /\b(?:make\s*(?:of\s*(?:the\s*)?vehicle|name)|manufacturer\s*(?:name)?|make)\s*[:\-]?\s+([A-Za-z][A-Za-z0-9&\s.\-]{1,30})/i,
     );
     if (makeOnlyMatch && makeOnlyMatch[1]) {
       let makePart = makeOnlyMatch[1]

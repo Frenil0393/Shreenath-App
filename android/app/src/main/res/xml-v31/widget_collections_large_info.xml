@@ -6,7 +6,7 @@
     android:targetCellHeight="4"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_collections_large"
-    android:previewLayout="@layout/widget_collections_large"
+    android:previewLayout="@layout/widget_preview_collections_large"
     android:description="@string/widget_collections_large_desc"
     android:minResizeWidth="180dp"
     android:minResizeHeight="180dp"

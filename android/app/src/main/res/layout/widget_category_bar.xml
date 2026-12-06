@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="@dimen/widget_bar_height"
         android:layout_gravity="center"
-        android:background="@drawable/widget_pill_light"
+        android:background="@drawable/widget_pill_system"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="7dp"
@@ -23,7 +23,7 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_capsule_light"
+            android:background="@drawable/widget_capsule_system"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="16dp"
@@ -34,7 +34,7 @@
                 android:layout_width="17dp"
                 android:layout_height="17dp"
                 android:contentDescription="Search"
-                android:src="@drawable/ic_widget_search" />
+                android:src="@drawable/ic_widget_search_muted" />
 
             <TextView
                 android:id="@+id/bar_search_label"
@@ -55,7 +55,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:layout_marginStart="7dp"
-            android:background="@drawable/widget_btn_blue_solid_light">
+            android:background="@drawable/widget_btn_blue_solid_system">
 
             <ImageView
                 android:id="@+id/bar_add_icon"
@@ -71,7 +71,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:layout_marginStart="7dp"
-            android:background="@drawable/widget_btn_blue_soft_light">
+            android:background="@drawable/widget_btn_blue_soft_system">
 
             <ImageView
                 android:id="@+id/bar_message_icon"

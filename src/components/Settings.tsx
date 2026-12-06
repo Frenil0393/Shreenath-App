@@ -9,7 +9,20 @@ import { useDesktopLayout } from '../hooks/useDesktopLayout';
 import React, { useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
-import { Settings as SettingsType, YearData, SentReminderEntry, BranchId, WidgetTheme } from '../types';
+import {
+  DEFAULT_TEMPLATES,
+  type AutoBackupConfig,
+  type BranchId,
+  type BranchSignatureMap,
+  type MessageTemplate,
+  type RecordType,
+  type SentReminderEntry,
+  type Settings as SettingsType,
+  type SidebarDefaultMode,
+  type StartupPage,
+  type TextScaleMode,
+  type YearData,
+} from '../types';
 import IOSDialog from './IosDialog';
 import { requestStoragePermission } from '../utils/permissions';
 import { SHARED_BACKUP_SUBFOLDER, SHARED_DOWNLOAD_FOLDER_LABEL } from '../utils/exportRecords';
@@ -630,13 +643,82 @@ const Settings: React.FC<SettingsProps> = ({
     });
   };
 
-  const handleWidgetThemeChange = (widgetTheme: WidgetTheme) => {
+  const handleSaveTemplatesAndSignatures = (
+    nextTemplates: MessageTemplate,
+    nextBranchSignatures: BranchSignatureMap,
+  ) => {
     onUpdateSettings({
       ...settings,
-      widgetTheme,
+      messageTemplates: nextTemplates,
+      branchSignatures: nextBranchSignatures,
     });
   };
-  // end renderThemeOption
+
+  const handleChangeLeadDays = (days: number) => {
+    onUpdateSettings({
+      ...settings,
+      notificationLeadDays: days,
+    });
+  };
+
+  const handleChangeStartupPage = (page: StartupPage) => {
+    onUpdateSettings({
+      ...settings,
+      startupPage: page,
+    });
+  };
+
+  const handleChangeDefaultCategory = (category: RecordType) => {
+    onUpdateSettings({
+      ...settings,
+      defaultCategory: category,
+    });
+  };
+
+  const handleChangeSidebarDefault = (mode: SidebarDefaultMode) => {
+    onUpdateSettings({
+      ...settings,
+      desktopSidebarDefault: mode,
+    });
+  };
+
+  const handleChangeTextScale = (scale: TextScaleMode) => {
+    onUpdateSettings({
+      ...settings,
+      textScale: scale,
+    });
+  };
+
+  const handleChangeAutoBackup = (partial: Partial<AutoBackupConfig>) => {
+    onUpdateSettings({
+      ...settings,
+      autoBackup: {
+        folderPath: '',
+        hour: 17,
+        minute: 0,
+        retentionDays: 7,
+        ...settings.autoBackup,
+        ...partial,
+      },
+    });
+  };
+
+  const handleSelectAutoBackupFolder = async () => {
+    const selectFn = window.electronAPI?.backup?.selectAutoFolder;
+    if (!selectFn) return;
+    try {
+      const result = await selectFn();
+      if (!result?.canceled && result?.folderPath) {
+        handleChangeAutoBackup({ folderPath: result.folderPath });
+      }
+    } catch (err) {
+      console.warn('[Settings] Could not pick auto-backup folder:', err);
+    }
+  };
+
+  const handleResetAutoBackupFolder = () => {
+    handleChangeAutoBackup({ folderPath: '' });
+  };
 
   return (
     <>
@@ -692,6 +774,25 @@ const Settings: React.FC<SettingsProps> = ({
           onToggleAutoApproveRenewals={handleToggleAutoApproveRenewals}
           openwaSafeDelay={settings.openwaSafeDelay ?? true}
           onToggleOpenwaSafeDelay={handleToggleOpenwaSafeDelay}
+          messageTemplates={{ ...DEFAULT_TEMPLATES, ...settings.messageTemplates }}
+          branchSignatures={settings.branchSignatures}
+          onSaveTemplates={handleSaveTemplatesAndSignatures}
+          onRequestConfirm={showConfirm}
+          onShowAlert={showAlert}
+          notificationLeadDays={settings.notificationLeadDays ?? 7}
+          onChangeNotificationLeadDays={handleChangeLeadDays}
+          startupPage={settings.startupPage ?? 'record'}
+          onChangeStartupPage={handleChangeStartupPage}
+          defaultCategory={settings.defaultCategory ?? 'insurance'}
+          onChangeDefaultCategory={handleChangeDefaultCategory}
+          desktopSidebarDefault={settings.desktopSidebarDefault ?? 'expanded'}
+          onChangeDesktopSidebarDefault={handleChangeSidebarDefault}
+          textScale={settings.textScale ?? 'default'}
+          onChangeTextScale={handleChangeTextScale}
+          autoBackup={settings.autoBackup}
+          onChangeAutoBackup={handleChangeAutoBackup}
+          onSelectAutoBackupFolder={handleSelectAutoBackupFolder}
+          onResetAutoBackupFolder={handleResetAutoBackupFolder}
           version={appVersion}
           checkingUpdates={checkingUpdates}
           onCheckForUpdates={handleManualCheckUpdates}
@@ -700,8 +801,6 @@ const Settings: React.FC<SettingsProps> = ({
         <MobileSettingsView
           theme={settings.theme}
           onTheme={handleThemeChange}
-          widgetTheme={settings.widgetTheme ?? 'light'}
-          onWidgetTheme={handleWidgetThemeChange}
           activeBranch={activeBranch}
           onBranchChange={onBranchChange}
           account={remoteAccount}
@@ -740,6 +839,19 @@ const Settings: React.FC<SettingsProps> = ({
           }
           autoApproveRenewals={settings.autoApproveRenewals ?? true}
           onToggleAutoApproveRenewals={handleToggleAutoApproveRenewals}
+          messageTemplates={{ ...DEFAULT_TEMPLATES, ...settings.messageTemplates }}
+          branchSignatures={settings.branchSignatures}
+          onSaveTemplates={handleSaveTemplatesAndSignatures}
+          onRequestConfirm={showConfirm}
+          onShowAlert={showAlert}
+          notificationLeadDays={settings.notificationLeadDays ?? 7}
+          onChangeNotificationLeadDays={handleChangeLeadDays}
+          startupPage={settings.startupPage ?? 'record'}
+          onChangeStartupPage={handleChangeStartupPage}
+          defaultCategory={settings.defaultCategory ?? 'insurance'}
+          onChangeDefaultCategory={handleChangeDefaultCategory}
+          textScale={settings.textScale ?? 'default'}
+          onChangeTextScale={handleChangeTextScale}
           version={appVersion}
           checkingUpdates={checkingUpdates}
           onCheckForUpdates={handleManualCheckUpdates}

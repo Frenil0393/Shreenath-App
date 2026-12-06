@@ -1,9 +1,9 @@
-/* Native scrolling preserves trackpad inertia; programmatic navigation eases into place. */
+/* Keep native wheel updates jitter-free; smooth navigation (ScrollToTopButton, LiveTourOverlay) sets behavior explicitly. */
 html,
 .desktop-app *,
 .anchored-popover,
 .desktop-form-panel * {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
 }
 @media (min-width: 1024px) {
   .desktop-workspace.desktop-workspace-edge {

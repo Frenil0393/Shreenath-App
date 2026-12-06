@@ -1,6 +1,6 @@
 # 01 — System Architecture & Cross-Platform Runtime
 
-Overview of how **Shreenath Auto v5.0.0** runs across **Windows 10/11 (x64)**, **Windows 7 (32-bit `ia32`)**, and **Android (`Capacitor 6`)**, sharing one React/TypeScript frontend and Firebase Firestore backend.
+Overview of how **Shreenath Auto v5.5.0** runs across **Windows 10/11 (x64)**, **Windows 7 (32-bit `ia32`)**, and **Android (`Capacitor 6`)**, sharing one React/TypeScript frontend and Firebase Firestore backend.
 
 ---
 

@@ -16,6 +16,16 @@ type ElectronBackupResult = {
 	canceled?: boolean;
 };
 
+type ElectronAutoBackupConfig = {
+	folderPath: string;
+	effectiveFolder: string;
+	defaultFolder: string;
+	hour: number;
+	minute: number;
+	retentionDays: number;
+	canceled?: boolean;
+};
+
 type ElectronPdfMeta = {
 	name: string;
 	fullPath: string;
@@ -62,8 +72,19 @@ interface Window {
 			onNewFile: (callback: (file: ElectronPdfFile) => void) => () => void;
 		};
 		backup?: {
-			saveDaily: (json: string) => Promise<ElectronBackupResult>;
+			saveDaily: (
+				json: string,
+				options?: { folderPath?: string; hour?: number; minute?: number; retentionDays?: number },
+			) => Promise<ElectronBackupResult>;
 			getAutoFolder: () => Promise<string>;
+			getAutoConfig: () => Promise<ElectronAutoBackupConfig>;
+			setAutoConfig: (partial: {
+				folderPath?: string;
+				hour?: number;
+				minute?: number;
+				retentionDays?: number;
+			}) => Promise<ElectronAutoBackupConfig>;
+			selectAutoFolder: () => Promise<{ canceled?: boolean; folderPath?: string }>;
 			promptSaveManual: (json: string) => Promise<ElectronBackupResult>;
 			promptRestore: () => Promise<ElectronBackupResult>;
 		};

@@ -13,7 +13,7 @@ import com.shreenath.auto.R;
 
 /**
  * Central renderer pushing live Shreenath Auto snapshot data, soft feathered
- * dual progress rings, explicit Frosted Glass / Light / Dark widget themes,
+ * dual progress rings, system-matched Light / Dark widget palettes,
  * genuine scrollable ListViews, responsive 1:1 scaling, and deep-link intents
  * across all 8 home screen widgets.
  */
@@ -101,7 +101,7 @@ public final class WidgetUpdater {
         float availH,
         boolean canResize
     ) {
-        WidgetTheme theme = WidgetTheme.fromKey(snapshot.widgetTheme);
+        WidgetTheme theme = WidgetTheme.fromContext(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_expiries_small);
         float sideDp = WidgetScaleHelper.applySquareCardBounds(
             views, android.R.id.background, availW, availH, 110f, 540f, canResize
@@ -116,18 +116,10 @@ public final class WidgetUpdater {
         );
         views.setImageViewBitmap(R.id.ring_image, ringBitmap);
         views.setTextViewText(R.id.ring_center_value, String.valueOf(snapshot.urgentCount));
-        views.setTextColor(R.id.ring_center_value, theme.ink);
 
         views.setTextViewText(R.id.legend_expired, snapshot.expiredCount + " Exp");
         views.setTextViewText(R.id.legend_today, snapshot.todayCount + " Today");
         views.setTextViewText(R.id.legend_week, snapshot.weekCount + " Wk");
-        views.setTextColor(R.id.legend_expired, theme.ink);
-        views.setTextColor(R.id.legend_today, theme.ink);
-        views.setTextColor(R.id.legend_week, theme.ink);
-
-        views.setInt(R.id.small_dot_exp, "setColorFilter", theme.redDot);
-        views.setInt(R.id.small_dot_today, "setColorFilter", theme.amberDot);
-        views.setInt(R.id.small_dot_week, "setColorFilter", theme.blue);
 
         WidgetScaleHelper.setPaddingDp(context, views, android.R.id.background, 14f * s, 14f * s, 14f * s, 13f * s);
         WidgetScaleHelper.setSizeDp(views, R.id.small_ring_box, ringDp, ringDp, canResize);
@@ -179,7 +171,7 @@ public final class WidgetUpdater {
         float availH,
         boolean canResize
     ) {
-        WidgetTheme theme = WidgetTheme.fromKey(snapshot.widgetTheme);
+        WidgetTheme theme = WidgetTheme.fromContext(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_pending_policy);
         float sideDp = WidgetScaleHelper.applySquareCardBounds(
             views, android.R.id.background, availW, availH, 110f, 540f, canResize
@@ -187,21 +179,20 @@ public final class WidgetUpdater {
         float s = WidgetScaleHelper.clamp(sideDp / BASE_SMALL_SIDE_DP, 0.72f, 2.5f);
 
         views.setInt(android.R.id.background, "setBackgroundResource", theme.cardBgRes);
-        views.setInt(R.id.pending_doc_icon, "setColorFilter", theme.muted);
         views.setTextViewText(R.id.pending_branch_label, snapshot.branchLabel);
-        views.setTextColor(R.id.pending_branch_label, theme.muted);
 
         views.setTextViewText(R.id.pending_policy_count, String.valueOf(snapshot.pendingPolicyCount));
-        views.setTextColor(R.id.pending_policy_count, theme.ink);
         views.setTextViewText(
             R.id.pending_policy_unit,
             snapshot.pendingPolicyCount == 1 ? "Policy" : "Policies"
         );
-        views.setTextColor(R.id.pending_policy_unit, theme.muted);
-        views.setTextColor(R.id.pending_policy_preview, theme.muted);
-        views.setTextColor(R.id.pending_action_text, theme.blue);
 
-        if (!snapshot.hasSynced) {
+        if (snapshot.isDemoPreview) {
+            views.setTextViewText(R.id.pending_policy_preview, "GJ01KP4137 · Royal Sundaram");
+            views.setTextViewText(R.id.pending_ready_text, "2 Ready");
+            views.setTextColor(R.id.pending_ready_text, theme.green);
+            views.setTextViewText(R.id.pending_action_text, "Demo ›");
+        } else if (!snapshot.hasSynced) {
             views.setTextViewText(R.id.pending_policy_preview, "Open app once to sync branch");
             views.setTextViewText(R.id.pending_ready_text, "Not Synced");
             views.setTextColor(R.id.pending_ready_text, theme.muted);
@@ -278,7 +269,7 @@ public final class WidgetUpdater {
         float availH,
         boolean canResize
     ) {
-        WidgetTheme theme = WidgetTheme.fromKey(snapshot.widgetTheme);
+        WidgetTheme theme = WidgetTheme.fromContext(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_quick_categories);
         float sideDp = WidgetScaleHelper.applySquareCardBounds(
             views, android.R.id.background, availW, availH, 110f, 540f, canResize
@@ -295,40 +286,26 @@ public final class WidgetUpdater {
             views.setInt(tileId, "setBackgroundResource", theme.tileBgRes);
         }
 
-        views.setInt(R.id.quick_icon_ins, "setColorFilter", theme.blue);
-        views.setInt(R.id.quick_icon_puc, "setColorFilter", theme.green);
-        views.setInt(R.id.quick_icon_fit, "setColorFilter", theme.purple);
-        views.setInt(R.id.quick_icon_reg, "setColorFilter", theme.amber);
-        views.setInt(R.id.quick_icon_pending, "setColorFilter", theme.redDot);
-
-        int[] labelIds = {
-            R.id.quick_label_ins, R.id.quick_label_puc, R.id.quick_label_fit,
-            R.id.quick_label_reg, R.id.quick_pending_label
-        };
-        for (int labelId : labelIds) {
-            views.setTextColor(labelId, theme.ink);
-        }
         views.setTextViewText(R.id.quick_pending_count, snapshot.pendingFeesCount + " ›");
-        views.setTextColor(R.id.quick_pending_count, theme.muted);
 
-        WidgetScaleHelper.setUniformPaddingDp(context, views, android.R.id.background, 12f * s);
-        WidgetScaleHelper.setMarginTopDp(views, R.id.quick_grid_row2, 7f * s, canResize);
-        WidgetScaleHelper.setMarginStartDp(views, R.id.quick_tile_puc, 7f * s, canResize);
-        WidgetScaleHelper.setMarginStartDp(views, R.id.quick_tile_reg, 7f * s, canResize);
-        WidgetScaleHelper.setMarginTopDp(views, R.id.quick_tile_pending, 7f * s, canResize);
+        WidgetScaleHelper.setUniformPaddingDp(context, views, android.R.id.background, 10f * s);
+        WidgetScaleHelper.setMarginTopDp(views, R.id.quick_grid_row2, 6f * s, canResize);
+        WidgetScaleHelper.setMarginStartDp(views, R.id.quick_tile_puc, 6f * s, canResize);
+        WidgetScaleHelper.setMarginStartDp(views, R.id.quick_tile_reg, 6f * s, canResize);
+        WidgetScaleHelper.setMarginTopDp(views, R.id.quick_tile_pending, 6f * s, canResize);
 
         float iconDp = 15f * s;
-        float labelSp = WidgetScaleHelper.safeSp(context, 11.5f * s);
+        float labelSp = WidgetScaleHelper.safeSp(context, 10f * s);
         int[] gridTiles = {R.id.quick_tile_ins, R.id.quick_tile_puc, R.id.quick_tile_fit, R.id.quick_tile_reg};
         int[] gridIcons = {R.id.quick_icon_ins, R.id.quick_icon_puc, R.id.quick_icon_fit, R.id.quick_icon_reg};
         int[] gridLabels = {R.id.quick_label_ins, R.id.quick_label_puc, R.id.quick_label_fit, R.id.quick_label_reg};
         for (int i = 0; i < gridTiles.length; i++) {
-            WidgetScaleHelper.setPaddingDp(context, views, gridTiles[i], 10f * s, 8f * s, 10f * s, 8f * s);
+            WidgetScaleHelper.setPaddingDp(context, views, gridTiles[i], 7f * s, 8f * s, 7f * s, 8f * s);
             WidgetScaleHelper.setSizeDp(views, gridIcons[i], iconDp, iconDp, canResize);
             WidgetScaleHelper.setTextSp(views, gridLabels[i], labelSp);
         }
 
-        WidgetScaleHelper.setPaddingDp(context, views, R.id.quick_tile_pending, 11f * s, 8f * s, 11f * s, 8f * s);
+        WidgetScaleHelper.setPaddingDp(context, views, R.id.quick_tile_pending, 9f * s, 8f * s, 9f * s, 8f * s);
         WidgetScaleHelper.setSizeDp(views, R.id.quick_icon_pending, 14f * s, 14f * s, canResize);
         WidgetScaleHelper.setMarginStartDp(views, R.id.quick_pending_label, 6f * s, canResize);
         WidgetScaleHelper.setTextSp(views, R.id.quick_pending_label, labelSp);
@@ -383,7 +360,7 @@ public final class WidgetUpdater {
         float availH,
         boolean canResize
     ) {
-        WidgetTheme theme = WidgetTheme.fromKey(snapshot.widgetTheme);
+        WidgetTheme theme = WidgetTheme.fromContext(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_expiries_medium);
         WidgetScaleHelper.applyFullSlotBounds(views, android.R.id.background, canResize);
 
@@ -393,7 +370,6 @@ public final class WidgetUpdater {
         float textScale = WidgetScaleHelper.clamp(Math.min(scaleW * 1.15f, scaleW * 0.65f + scaleH * 0.35f), 0.75f, 1.65f);
 
         views.setInt(android.R.id.background, "setBackgroundResource", theme.cardBgRes);
-        views.setInt(R.id.medium_divider, "setBackgroundColor", theme.hairline);
 
         int ringDp = Math.max(48, Math.round(72f * WidgetScaleHelper.clamp(Math.min(scaleW, scaleH), 0.72f, 1.9f)));
         Bitmap ringBitmap = WidgetRingRenderer.renderDualExpiryRing(
@@ -401,9 +377,7 @@ public final class WidgetUpdater {
         );
         views.setImageViewBitmap(R.id.ring_image, ringBitmap);
         views.setTextViewText(R.id.ring_center_value, String.valueOf(snapshot.urgentCount));
-        views.setTextColor(R.id.ring_center_value, theme.ink);
         views.setTextViewText(R.id.medium_week_link, snapshot.queueTotalCount + " Queue");
-        views.setTextColor(R.id.medium_week_link, theme.muted);
 
         WidgetScaleHelper.setUniformPaddingDp(context, views, android.R.id.background, 14f * uniScale);
         WidgetScaleHelper.setWidthDp(views, R.id.left_summary_area, 90f * WidgetScaleHelper.clamp(scaleW, 0.75f, 1.55f), canResize);
@@ -417,8 +391,6 @@ public final class WidgetUpdater {
         WidgetScaleHelper.setMarginEndDp(views, R.id.medium_divider, divMargin, canResize);
 
         views.setInt(R.id.medium_empty_box, "setBackgroundResource", theme.tileBgRes);
-        views.setTextColor(R.id.medium_empty_title, theme.ink);
-        views.setTextColor(R.id.medium_empty_sub, theme.muted);
         if (!snapshot.hasSynced) {
             views.setTextViewText(R.id.medium_empty_title, "Syncing Shreenath Auto");
             views.setTextViewText(R.id.medium_empty_sub, "Tap to open app & load data");
@@ -488,7 +460,7 @@ public final class WidgetUpdater {
         float availH,
         boolean canResize
     ) {
-        WidgetTheme theme = WidgetTheme.fromKey(snapshot.widgetTheme);
+        WidgetTheme theme = WidgetTheme.fromContext(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_category_overview);
         WidgetScaleHelper.applyFullSlotBounds(views, android.R.id.background, canResize);
 
@@ -498,7 +470,6 @@ public final class WidgetUpdater {
         float textScale = WidgetScaleHelper.clamp(Math.min(scaleW * 1.15f, scaleW * 0.65f + scaleH * 0.35f), 0.75f, 1.65f);
 
         views.setInt(android.R.id.background, "setBackgroundResource", theme.cardBgRes);
-        views.setInt(R.id.combo_divider, "setBackgroundColor", theme.hairline);
 
         // Left: Expiries Ring
         int ringDp = Math.max(54, Math.round(88f * WidgetScaleHelper.clamp(Math.min(scaleW, scaleH), 0.72f, 1.9f)));
@@ -507,18 +478,10 @@ public final class WidgetUpdater {
         );
         views.setImageViewBitmap(R.id.combo_ring_image, ringBitmap);
         views.setTextViewText(R.id.combo_ring_center, String.valueOf(snapshot.urgentCount));
-        views.setTextColor(R.id.combo_ring_center, theme.ink);
 
         views.setTextViewText(R.id.combo_legend_exp, snapshot.expiredCount + " Exp");
         views.setTextViewText(R.id.combo_legend_today, snapshot.todayCount + " Today");
         views.setTextViewText(R.id.combo_legend_week, snapshot.weekCount + " Wk");
-        views.setTextColor(R.id.combo_legend_exp, theme.ink);
-        views.setTextColor(R.id.combo_legend_today, theme.ink);
-        views.setTextColor(R.id.combo_legend_week, theme.ink);
-
-        views.setInt(R.id.combo_dot_exp, "setColorFilter", theme.redDot);
-        views.setInt(R.id.combo_dot_today, "setColorFilter", theme.amberDot);
-        views.setInt(R.id.combo_dot_week, "setColorFilter", theme.blue);
 
         WidgetScaleHelper.setUniformPaddingDp(context, views, android.R.id.background, 13f * uniScale);
         WidgetScaleHelper.setSizeDp(views, R.id.combo_ring_box, ringDp, ringDp, canResize);
@@ -546,21 +509,7 @@ public final class WidgetUpdater {
             views.setInt(id, "setBackgroundResource", theme.tileBgRes);
         }
 
-        views.setInt(R.id.combo_ico_ins, "setColorFilter", theme.blue);
-        views.setInt(R.id.combo_ico_puc, "setColorFilter", theme.green);
-        views.setInt(R.id.combo_ico_fit, "setColorFilter", theme.purple);
-        views.setInt(R.id.combo_ico_reg, "setColorFilter", theme.amber);
-        views.setInt(R.id.combo_ico_pen, "setColorFilter", theme.redDot);
-
-        int[] labels = {
-            R.id.combo_lbl_ins, R.id.combo_lbl_puc, R.id.combo_lbl_fit,
-            R.id.combo_lbl_reg, R.id.combo_lbl_pen
-        };
-        for (int id : labels) {
-            views.setTextColor(id, theme.ink);
-        }
         views.setTextViewText(R.id.combo_cnt_pen, snapshot.pendingFeesCount + " ›");
-        views.setTextColor(R.id.combo_cnt_pen, theme.muted);
 
         WidgetScaleHelper.setMarginTopDp(views, R.id.combo_grid_row2, 6f * uniScale, canResize);
         WidgetScaleHelper.setMarginTopDp(views, R.id.combo_tile_pending, 6f * uniScale, canResize);
@@ -568,12 +517,12 @@ public final class WidgetUpdater {
         WidgetScaleHelper.setMarginStartDp(views, R.id.combo_tile_reg, 6f * textScale, canResize);
 
         float iconDp = 14f * uniScale;
-        float tileSp = WidgetScaleHelper.safeSp(context, 10.5f * textScale);
+        float tileSp = WidgetScaleHelper.safeSp(context, 9.5f * textScale);
         int[] gTiles = {R.id.combo_tile_ins, R.id.combo_tile_puc, R.id.combo_tile_fit, R.id.combo_tile_reg};
         int[] gIcons = {R.id.combo_ico_ins, R.id.combo_ico_puc, R.id.combo_ico_fit, R.id.combo_ico_reg};
         int[] gLabels = {R.id.combo_lbl_ins, R.id.combo_lbl_puc, R.id.combo_lbl_fit, R.id.combo_lbl_reg};
         for (int i = 0; i < gTiles.length; i++) {
-            WidgetScaleHelper.setPaddingDp(context, views, gTiles[i], 8f * textScale, 6f * uniScale, 8f * textScale, 6f * uniScale);
+            WidgetScaleHelper.setPaddingDp(context, views, gTiles[i], 6.5f * textScale, 6f * uniScale, 6.5f * textScale, 6f * uniScale);
             WidgetScaleHelper.setSizeDp(views, gIcons[i], iconDp, iconDp, canResize);
             WidgetScaleHelper.setTextSp(views, gLabels[i], tileSp);
         }
@@ -637,7 +586,7 @@ public final class WidgetUpdater {
         float availH,
         boolean canResize
     ) {
-        WidgetTheme theme = WidgetTheme.fromKey(snapshot.widgetTheme);
+        WidgetTheme theme = WidgetTheme.fromContext(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_daily_desk);
         float sideDp = WidgetScaleHelper.applySquareCardBounds(
             views, android.R.id.background, availW, availH, 160f, 580f, canResize
@@ -645,10 +594,6 @@ public final class WidgetUpdater {
         float s = WidgetScaleHelper.clamp(sideDp / BASE_LARGE_SIDE_DP, 0.62f, 1.75f);
 
         views.setInt(android.R.id.background, "setBackgroundResource", theme.cardBgRes);
-        views.setInt(R.id.desk_top_hairline, "setBackgroundColor", theme.hairline);
-        views.setInt(R.id.desk_bottom_hairline, "setBackgroundColor", theme.hairline);
-        views.setInt(R.id.desk_kpi_div1, "setBackgroundColor", theme.hairline);
-        views.setInt(R.id.desk_kpi_div2, "setBackgroundColor", theme.hairline);
 
         int ringDp = Math.max(34, Math.round(44f * s));
         Bitmap ringBitmap = WidgetRingRenderer.renderDualExpiryRing(
@@ -656,19 +601,12 @@ public final class WidgetUpdater {
         );
         views.setImageViewBitmap(R.id.ring_image, ringBitmap);
         views.setTextViewText(R.id.ring_center_value, String.valueOf(snapshot.urgentCount));
-        views.setTextColor(R.id.ring_center_value, theme.ink);
 
         views.setTextViewText(R.id.kpi_due_val, String.valueOf(snapshot.queueTotalCount));
-        views.setTextColor(R.id.kpi_due_val, theme.ink);
-        views.setTextColor(R.id.kpi_due_label, theme.red);
 
         views.setTextViewText(R.id.kpi_policies_val, String.valueOf(snapshot.pendingPolicyCount));
-        views.setTextColor(R.id.kpi_policies_val, theme.ink);
-        views.setTextColor(R.id.kpi_policies_label, theme.muted);
 
         views.setTextViewText(R.id.kpi_fees_val, snapshot.pendingFeesCompact);
-        views.setTextColor(R.id.kpi_fees_val, theme.ink);
-        views.setTextColor(R.id.kpi_fees_label, theme.muted);
 
         WidgetScaleHelper.setPaddingDp(context, views, android.R.id.background, 17f * s, 16f * s, 17f * s, 16f * s);
         WidgetScaleHelper.setSizeDp(views, R.id.desk_ring_container, ringDp, ringDp, canResize);
@@ -696,12 +634,6 @@ public final class WidgetUpdater {
             views.setInt(id, "setBackgroundResource", theme.miniTileBgRes);
             WidgetScaleHelper.setPaddingDp(context, views, id, 4f * s, 6f * s, 4f * s, 6f * s);
         }
-        views.setInt(R.id.desk_ico_ins, "setColorFilter", theme.blue);
-        views.setInt(R.id.desk_ico_puc, "setColorFilter", theme.green);
-        views.setInt(R.id.desk_ico_fit, "setColorFilter", theme.purple);
-        views.setInt(R.id.desk_ico_reg, "setColorFilter", theme.amber);
-        views.setInt(R.id.desk_ico_pen, "setColorFilter", theme.redDot);
-
         int[] miniIcons = {
             R.id.desk_ico_ins, R.id.desk_ico_puc, R.id.desk_ico_fit,
             R.id.desk_ico_reg, R.id.desk_ico_pen
@@ -715,12 +647,9 @@ public final class WidgetUpdater {
         for (int i = 0; i < miniIcons.length; i++) {
             WidgetScaleHelper.setSizeDp(views, miniIcons[i], miniIconDp, miniIconDp, canResize);
             WidgetScaleHelper.setTextSp(views, miniLabels[i], miniLblSp);
-            views.setTextColor(miniLabels[i], theme.ink);
         }
         WidgetScaleHelper.setMarginTopDp(views, R.id.desk_btn_row, 8f * s, canResize);
 
-        views.setTextColor(R.id.desk_empty_title, theme.ink);
-        views.setTextColor(R.id.desk_empty_sub, theme.muted);
         if (!snapshot.hasSynced) {
             views.setTextViewText(R.id.desk_empty_title, "Open app once to sync");
             views.setTextViewText(R.id.desk_empty_sub, "Live vehicles & pending policies appear here");
@@ -808,7 +737,7 @@ public final class WidgetUpdater {
         float availH,
         boolean canResize
     ) {
-        WidgetTheme theme = WidgetTheme.fromKey(snapshot.widgetTheme);
+        WidgetTheme theme = WidgetTheme.fromContext(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_collections_large);
         float sideDp = WidgetScaleHelper.applySquareCardBounds(
             views, android.R.id.background, availW, availH, 160f, 580f, canResize
@@ -816,25 +745,15 @@ public final class WidgetUpdater {
         float s = WidgetScaleHelper.clamp(sideDp / BASE_LARGE_SIDE_DP, 0.62f, 1.75f);
 
         views.setInt(android.R.id.background, "setBackgroundResource", theme.cardBgRes);
-        views.setInt(R.id.coll_top_hairline, "setBackgroundColor", theme.hairline);
-        views.setInt(R.id.coll_bottom_hairline, "setBackgroundColor", theme.hairline);
 
         views.setTextViewText(R.id.coll_total_amount, snapshot.pendingFeesFormatted);
-        views.setTextColor(R.id.coll_total_amount, theme.ink);
 
-        views.setInt(R.id.coll_dot_overdue, "setColorFilter", theme.redDot);
         views.setTextViewText(R.id.coll_overdue_label, snapshot.pendingFeesOverdueCount + " Overdue");
-        views.setTextColor(R.id.coll_overdue_label, theme.red);
-        views.setTextColor(R.id.coll_accounts_sep, theme.muted);
         views.setTextViewText(R.id.coll_accounts_label, snapshot.pendingFeesCount + " Accounts");
-        views.setTextColor(R.id.coll_accounts_label, theme.muted);
 
         views.setTextViewText(R.id.coll_branch_badge, snapshot.branchLabel);
-        views.setTextColor(R.id.coll_branch_badge, theme.muted);
 
-        views.setTextColor(R.id.coll_all_prefix, theme.muted);
         views.setTextViewText(R.id.coll_all_label, "All " + snapshot.pendingFeesCount + " ›");
-        views.setTextColor(R.id.coll_all_label, theme.blue);
 
         WidgetScaleHelper.setPaddingDp(context, views, android.R.id.background, 17f * s, 16f * s, 17f * s, 16f * s);
         WidgetScaleHelper.setTextSp(views, R.id.coll_total_amount, WidgetScaleHelper.safeSp(context, 28f * s));
@@ -847,8 +766,6 @@ public final class WidgetUpdater {
         WidgetScaleHelper.setTextSp(views, R.id.coll_all_prefix, WidgetScaleHelper.safeSp(context, 11f * s));
         WidgetScaleHelper.setTextSp(views, R.id.coll_all_label, WidgetScaleHelper.safeSp(context, 12f * s));
 
-        views.setTextColor(R.id.coll_empty_title, theme.ink);
-        views.setTextColor(R.id.coll_empty_sub, theme.muted);
         if (!snapshot.hasSynced) {
             views.setTextViewText(R.id.coll_empty_title, "Open app once to sync");
             views.setTextViewText(R.id.coll_empty_sub, "Unpaid balance accounts appear here");
@@ -905,16 +822,13 @@ public final class WidgetUpdater {
         float availH,
         boolean canResize
     ) {
-        WidgetTheme theme = WidgetTheme.fromKey(snapshot != null ? snapshot.widgetTheme : WidgetTheme.LIGHT);
+        WidgetTheme theme = WidgetTheme.fromContext(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_category_bar);
 
         views.setInt(android.R.id.background, "setBackgroundResource", theme.pillBgRes);
         views.setInt(R.id.bar_search_btn, "setBackgroundResource", theme.capsuleBgRes);
-        views.setInt(R.id.bar_search_icon, "setColorFilter", theme.muted);
-        views.setTextColor(R.id.bar_search_label, theme.muted);
         views.setInt(R.id.bar_add_btn, "setBackgroundResource", theme.blueSolidBtnBgRes);
         views.setInt(R.id.bar_message_btn, "setBackgroundResource", theme.blueSoftBtnBgRes);
-        views.setInt(R.id.bar_message_icon, "setColorFilter", theme.blue);
 
         float shellH = WidgetScaleHelper.clamp(availH * 0.84f, 54f, 114f);
         float scaleW = availW / 245f;

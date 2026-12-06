@@ -1,3 +1,4 @@
+import type { AutoBackupConfig } from '../types';
 import { ShreenathBackupV2 } from '../utils/backupPayload';
 
 const STORAGE_LAST_BACKUP_DATE_KEY = 'shreenath_last_daily_backup_date';
@@ -10,11 +11,36 @@ function getTodayLocalDateString(): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+export function normalizeAutoBackupConfig(config?: AutoBackupConfig): Required<AutoBackupConfig> {
+  const hour = Number.isFinite(config?.hour) ? Math.max(0, Math.min(23, Math.trunc(config!.hour!))) : 17;
+  const minute = Number.isFinite(config?.minute) ? Math.max(0, Math.min(59, Math.trunc(config!.minute!))) : 0;
+  const retentionDays = Number.isFinite(config?.retentionDays)
+    ? Math.max(1, Math.min(365, Math.trunc(config!.retentionDays!)))
+    : 7;
+  return {
+    folderPath: typeof config?.folderPath === 'string' ? config.folderPath.trim() : '',
+    hour,
+    minute,
+    retentionDays,
+  };
+}
+
+function isPastScheduledTime(now: Date, hour: number, minute: number): boolean {
+  const h = now.getHours();
+  if (h > hour) return true;
+  if (h < hour) return false;
+  return now.getMinutes() >= minute;
+}
+
 /**
- * Manages daily automated backups at 5:00 PM in the Documents/Shreenath Auto folder.
- * Automatically keeps only the 7 most recent days of backups, deleting older ones.
+ * Manages daily automated backups in the configured desktop folder (default: Documents/Shreenath Auto at 5:00 PM).
+ * Automatically keeps only the configured number of recent days (default: 7), pruning older snapshots.
  */
-export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () => void {
+export function startDesktopAutoBackup(
+  getPayload: () => ShreenathBackupV2,
+  rawConfig?: AutoBackupConfig,
+): () => void {
+  const config = normalizeAutoBackupConfig(rawConfig);
   let timerId: ReturnType<typeof setTimeout> | null = null;
   let catchUpTimerId: ReturnType<typeof setTimeout> | null = null;
   let intervalId: ReturnType<typeof setInterval> | null = null;
@@ -30,26 +56,27 @@ export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () 
 
       // Path A: Running inside Electron desktop environment
       if (typeof window !== 'undefined' && window.electronAPI?.backup?.saveDaily) {
-        const result = await window.electronAPI.backup.saveDaily(json);
+        const result = await window.electronAPI.backup.saveDaily(json, {
+          folderPath: config.folderPath || undefined,
+          hour: config.hour,
+          minute: config.minute,
+          retentionDays: config.retentionDays,
+        });
         if (result.success) {
           window.localStorage.setItem(STORAGE_LAST_BACKUP_DATE_KEY, todayStr);
-          console.log(
-            `[Desktop AutoBackup] Successfully saved daily 5:00 PM backup (${todayStr}) in ${result.folder || 'Documents/Shreenath Auto'}. Removed ${result.deletedCount || 0} old backups (7-day retention).`,
-          );
         }
       } else if (typeof window !== 'undefined') {
-        // Path B: Web / Local storage fallback — retain 7 daily snapshots
+        // Path B: Web / Local storage fallback — retain configured recent days
         try {
           const snapshotKey = `shreenath_daily_snap_${todayStr}`;
           window.localStorage.setItem(snapshotKey, json);
           window.localStorage.setItem(STORAGE_LAST_BACKUP_DATE_KEY, todayStr);
 
-          // Prune web snapshots older than 7 days
           const allKeys = Object.keys(window.localStorage).filter((k) =>
             k.startsWith('shreenath_daily_snap_'),
           );
           allKeys.sort().reverse();
-          for (let i = 7; i < allKeys.length; i++) {
+          for (let i = config.retentionDays; i < allKeys.length; i++) {
             window.localStorage.removeItem(allKeys[i]);
           }
         } catch (e) {
@@ -71,7 +98,7 @@ export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () 
         ? window.localStorage.getItem(STORAGE_LAST_BACKUP_DATE_KEY)
         : null;
 
-    if (now.getHours() >= 17 && lastBackupDate !== todayStr) {
+    if (isPastScheduledTime(now, config.hour, config.minute) && lastBackupDate !== todayStr) {
       void performDailyBackup();
     }
   };
@@ -84,8 +111,8 @@ export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () 
         ? window.localStorage.getItem(STORAGE_LAST_BACKUP_DATE_KEY)
         : null;
 
-    // If launched after 5:00 PM (17:00) and today hasn't backed up yet, wait briefly for cloud sync before writing snapshot
-    if (now.getHours() >= 17 && lastBackupDate !== todayStr) {
+    // Wait briefly after boot for cloud sync before running missed catch-up snapshot
+    if (isPastScheduledTime(now, config.hour, config.minute) && lastBackupDate !== todayStr) {
       if (catchUpTimerId) clearTimeout(catchUpTimerId);
       catchUpTimerId = setTimeout(() => {
         catchUpTimerId = null;
@@ -93,27 +120,23 @@ export function startDesktopAutoBackup(getPayload: () => ShreenathBackupV2): () 
       }, 12000);
     }
 
-    // Schedule next 5:00 PM
     if (timerId) clearTimeout(timerId);
-    const nextFivePM = new Date();
-    nextFivePM.setHours(17, 0, 0, 0);
+    const nextRun = new Date();
+    nextRun.setHours(config.hour, config.minute, 0, 0);
 
-    // If today's 5:00 PM has already passed, schedule for tomorrow's 5:00 PM
-    if (now.getTime() >= nextFivePM.getTime()) {
-      nextFivePM.setDate(nextFivePM.getDate() + 1);
+    if (now.getTime() >= nextRun.getTime()) {
+      nextRun.setDate(nextRun.getDate() + 1);
     }
 
-    const delay = Math.max(1000, nextFivePM.getTime() - now.getTime());
+    const delay = Math.max(1000, nextRun.getTime() - now.getTime());
     timerId = setTimeout(() => {
       void performDailyBackup();
       checkAndRunSchedule();
     }, delay);
   };
 
-  // Run initial check on app startup
   checkAndRunSchedule();
 
-  // Periodic safety check every 15 minutes and on window focus/resume
   intervalId = setInterval(runMissedBackupIfDue, 15 * 60 * 1000);
   if (typeof window !== 'undefined') {
     window.addEventListener('focus', runMissedBackupIfDue);

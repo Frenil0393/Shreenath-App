@@ -94,7 +94,8 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   settings,
   onUpdateSettings,
 }) => {
-  const metrics = useDashboardMetrics(yearDataList, expiringNotifications);
+  const leadDays = settings.notificationLeadDays ?? 7;
+  const metrics = useDashboardMetrics(yearDataList, expiringNotifications, leadDays);
 
   const serverUrl = resolveDesktopOpenWAServerUrl(settings.whatsappAutomateUrl);
   const apiKey = resolveDesktopOpenWAApiKey(settings.whatsappAutomateApiKey, serverUrl);
@@ -218,12 +219,12 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   live.current = { sentReminders, yearDataList, settings, onSetSentReminders };
   const running = useRef(false);
   const pendingReminders = useMemo(
-    () => dispatchCandidates(collectExpiringNotifications(yearDataList), sentReminders, 'pending'),
-    [yearDataList, sentReminders],
+    () => dispatchCandidates(collectExpiringNotifications(yearDataList, Math.max(30, leadDays)), sentReminders, 'pending', leadDays),
+    [yearDataList, sentReminders, leadDays],
   );
   const failedReminders = useMemo(
-    () => dispatchCandidates(collectExpiringNotifications(yearDataList), sentReminders, 'retry'),
-    [yearDataList, sentReminders],
+    () => dispatchCandidates(collectExpiringNotifications(yearDataList, Math.max(30, leadDays)), sentReminders, 'retry', leadDays),
+    [yearDataList, sentReminders, leadDays],
   );
   const todayMetrics = useMemo(() => {
     const today = new Date();
@@ -347,7 +348,7 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
             tone: 'blue',
           },
           {
-            title: 'Due this week',
+            title: leadDays === 7 ? 'Due this week' : `Due in ${leadDays}d`,
             value: metrics.soonExpiring,
             detail: 'Upcoming document renewals',
             Icon: CalendarDays,

@@ -39,6 +39,7 @@ interface Props {
   onOpenRecords: (category: RecordType) => void;
   onOpenNewRecord?: () => void;
   onOpenInstant?: () => void;
+  leadDays?: number;
 }
 
 // Categories and symbols strictly aligned with the bottom navigation tab switching bar
@@ -68,8 +69,9 @@ export default function MobileOverview({
   onOpenRecords,
   onOpenNewRecord,
   onOpenInstant,
+  leadDays = 7,
 }: Props) {
-  const metrics = useDashboardMetrics(yearDataList, expiringNotifications);
+  const metrics = useDashboardMetrics(yearDataList, expiringNotifications, leadDays);
   const dueCount = metrics.soonExpiring + metrics.overdueExpiring;
   const [justCalledKeys, setJustCalledKeys] = useState<Set<string>>(new Set());
 
@@ -90,7 +92,7 @@ export default function MobileOverview({
     }
     if (onSetSentReminders) {
       const status: NotificationStatus =
-        notificationStatus(item.recordType, item.notification.daysUntilExpiry) || "inweek";
+        notificationStatus(item.recordType, item.notification.daysUntilExpiry, leadDays) || "inweek";
       const newEntry: SentReminderEntry = {
         id: `${key}-${Date.now()}`,
         vehicleNumber: item.notification.record.vehicleNumber,
@@ -139,7 +141,7 @@ export default function MobileOverview({
             </span>
             <div className="m-dash-stat-body">
               <strong>{metrics.soonExpiring}</strong>
-              <span>Due this week</span>
+              <span>{leadDays === 7 ? "Due this week" : `Due in ${leadDays}d`}</span>
             </div>
           </div>
 

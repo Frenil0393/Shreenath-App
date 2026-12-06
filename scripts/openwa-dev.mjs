@@ -4,6 +4,10 @@ import { createServer, createConnection } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { resolvePuppeteerExecutablePath } = require('../electron/openwa-lifecycle.cjs');
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const upstream = resolve(root, 'OpenWA');
@@ -161,6 +165,7 @@ async function waitUntilReady(label, port, path, accepts) {
 
 async function start() {
   // Existing processes are reused only after they answer the readiness request.
+  const detectedBrowser = resolvePuppeteerExecutablePath();
   if (await available(2785)) {
     launch('OpenWA API', ['-r', register, 'src/main.ts'], upstream, {
       NODE_ENV: 'development',
@@ -172,6 +177,7 @@ async function start() {
         process.env.WWEBJS_FALLBACK_WEB_VERSION || '2.3000.1056554060-alpha',
       PUPPETEER_ARGS:
         process.env.PUPPETEER_ARGS || '--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage',
+      ...(detectedBrowser ? { PUPPETEER_EXECUTABLE_PATH: detectedBrowser } : {}),
     });
   } else console.log('Port 2785 is occupied; checking whether its API responds.');
   if (await available(2886)) {

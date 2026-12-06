@@ -13,7 +13,7 @@ import java.util.List;
 
 /**
  * Provides genuine scrollable ListView rows for 4x2 Scrollable Expiries,
- * 4x4 Daily Desk, and 4x4 Pending Collections widgets across Frosted, Light, and Dark themes.
+ * 4x4 Daily Desk, and 4x4 Pending Collections widgets across Light and Dark system themes.
  */
 public class WidgetRemoteListService extends RemoteViewsService {
     public static final String EXTRA_WIDGET_KIND = "widget_kind";
@@ -53,7 +53,7 @@ public class WidgetRemoteListService extends RemoteViewsService {
 
         private void reload() {
             this.snapshot = WidgetDataStore.loadSnapshot(context);
-            this.theme = WidgetTheme.fromKey(snapshot.widgetTheme);
+            this.theme = WidgetTheme.fromContext(context);
             this.expiryRows.clear();
             this.feeRows.clear();
             if (KIND_COLLECTIONS.equals(kind)) {
@@ -116,25 +116,32 @@ public class WidgetRemoteListService extends RemoteViewsService {
             rv.setOnClickFillInIntent(R.id.row_root, rowRoute);
 
             boolean hasPhone = item.phoneNumber != null && !item.phoneNumber.trim().isEmpty();
-            if (hasPhone && item.smsUrl != null && !item.smsUrl.trim().isEmpty()) {
+            if (item.isDemo) {
                 rv.setViewVisibility(R.id.row_sms_btn, View.VISIBLE);
-                Intent smsIntent = new Intent();
-                smsIntent.putExtra(WidgetDispatchActivity.EXTRA_ACTION_TYPE, "sms");
-                smsIntent.putExtra(WidgetDispatchActivity.EXTRA_PRIMARY_URI, item.smsUrl);
-                rv.setOnClickFillInIntent(R.id.row_sms_btn, smsIntent);
-            } else {
-                rv.setViewVisibility(R.id.row_sms_btn, View.GONE);
-            }
-
-            if (hasPhone && item.waUrl != null && !item.waUrl.trim().isEmpty()) {
                 rv.setViewVisibility(R.id.row_wa_btn, View.VISIBLE);
-                Intent waIntent = new Intent();
-                waIntent.putExtra(WidgetDispatchActivity.EXTRA_ACTION_TYPE, "whatsapp");
-                waIntent.putExtra(WidgetDispatchActivity.EXTRA_PRIMARY_URI, item.waUrl);
-                waIntent.putExtra(WidgetDispatchActivity.EXTRA_FALLBACK_URI, item.waWebUrl != null ? item.waWebUrl : "");
-                rv.setOnClickFillInIntent(R.id.row_wa_btn, waIntent);
+                rv.setOnClickFillInIntent(R.id.row_sms_btn, rowRoute);
+                rv.setOnClickFillInIntent(R.id.row_wa_btn, rowRoute);
             } else {
-                rv.setViewVisibility(R.id.row_wa_btn, View.GONE);
+                if (hasPhone && item.smsUrl != null && !item.smsUrl.trim().isEmpty()) {
+                    rv.setViewVisibility(R.id.row_sms_btn, View.VISIBLE);
+                    Intent smsIntent = new Intent();
+                    smsIntent.putExtra(WidgetDispatchActivity.EXTRA_ACTION_TYPE, "sms");
+                    smsIntent.putExtra(WidgetDispatchActivity.EXTRA_PRIMARY_URI, item.smsUrl);
+                    rv.setOnClickFillInIntent(R.id.row_sms_btn, smsIntent);
+                } else {
+                    rv.setViewVisibility(R.id.row_sms_btn, View.GONE);
+                }
+
+                if (hasPhone && item.waUrl != null && !item.waUrl.trim().isEmpty()) {
+                    rv.setViewVisibility(R.id.row_wa_btn, View.VISIBLE);
+                    Intent waIntent = new Intent();
+                    waIntent.putExtra(WidgetDispatchActivity.EXTRA_ACTION_TYPE, "whatsapp");
+                    waIntent.putExtra(WidgetDispatchActivity.EXTRA_PRIMARY_URI, item.waUrl);
+                    waIntent.putExtra(WidgetDispatchActivity.EXTRA_FALLBACK_URI, item.waWebUrl != null ? item.waWebUrl : "");
+                    rv.setOnClickFillInIntent(R.id.row_wa_btn, waIntent);
+                } else {
+                    rv.setViewVisibility(R.id.row_wa_btn, View.GONE);
+                }
             }
 
             return rv;
@@ -179,6 +186,14 @@ public class WidgetRemoteListService extends RemoteViewsService {
             rv.setOnClickFillInIntent(R.id.row_root, rowRoute);
 
             boolean hasPhone = item.phoneNumber != null && !item.phoneNumber.trim().isEmpty();
+            if (item.isDemo) {
+                rv.setViewVisibility(R.id.row_call_btn, View.VISIBLE);
+                rv.setViewVisibility(R.id.row_wa_btn, View.VISIBLE);
+                rv.setOnClickFillInIntent(R.id.row_call_btn, rowRoute);
+                rv.setOnClickFillInIntent(R.id.row_wa_btn, rowRoute);
+                rv.setOnClickFillInIntent(R.id.row_settle_btn, rowRoute);
+                return rv;
+            }
             if (hasPhone && item.telUrl != null && !item.telUrl.trim().isEmpty()) {
                 rv.setViewVisibility(R.id.row_call_btn, View.VISIBLE);
                 Intent callIntent = new Intent();
@@ -255,7 +270,7 @@ public class WidgetRemoteListService extends RemoteViewsService {
             rv.setOnClickFillInIntent(R.id.row_root, rowRoute);
 
             boolean hasWa = item.waUrl != null && !item.waUrl.trim().isEmpty();
-            if (hasWa) {
+            if (!item.isDemo && hasWa) {
                 Intent waIntent = new Intent();
                 waIntent.putExtra(WidgetDispatchActivity.EXTRA_ACTION_TYPE, "whatsapp");
                 waIntent.putExtra(WidgetDispatchActivity.EXTRA_PRIMARY_URI, item.waUrl);
@@ -263,6 +278,11 @@ public class WidgetRemoteListService extends RemoteViewsService {
                 rv.setOnClickFillInIntent(R.id.row_amount_btn, waIntent);
             } else {
                 rv.setOnClickFillInIntent(R.id.row_amount_btn, rowRoute);
+            }
+
+            if (item.isDemo) {
+                rv.setOnClickFillInIntent(R.id.row_settle_btn, rowRoute);
+                return rv;
             }
 
             Intent settleIntent = new Intent();

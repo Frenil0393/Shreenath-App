@@ -125,41 +125,56 @@ function wrapBetterSqlite3(DatabaseClass, overrideBinding) {
   return WrappedDatabase;
 }
 
-function cleanupStaleWin7BrowserLocks(userDataDir, sessionFlag) {
-  if (process.platform === 'win32' && sessionFlag) {
+function getWin7BrowserPidFile(userDataDir) {
+  return userDataDir ? path.join(userDataDir, 'win7-browser-host.pid') : '';
+}
+
+function cleanupStaleWin7BrowserLocks(userDataDir) {
+  if (!userDataDir) return;
+
+  const pidFile = getWin7BrowserPidFile(userDataDir);
+  if (pidFile && fs.existsSync(pidFile)) {
     try {
-      const psScript =
-        "$ErrorActionPreference='SilentlyContinue'; " +
-        "Get-WmiObject Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('--openwa-browser') -and $_.CommandLine.Contains($env:OPENWA_TARGET_MARKER) } | " +
-        "Select-Object -ExpandProperty ProcessId";
-      const out = cp.execFileSync(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', psScript],
-        {
-          timeout: 4000,
-          encoding: 'utf8',
-          windowsHide: true,
-          env: { ...process.env, OPENWA_TARGET_MARKER: sessionFlag },
-        },
-      );
-      for (const line of String(out || '').split(/\r?\n/)) {
-        const pid = Number(line.trim());
-        if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
-          try {
-            process.kill(pid, 'SIGKILL');
-          } catch {}
-        }
+      const oldPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      if (Number.isInteger(oldPid) && oldPid > 0 && oldPid !== process.pid) {
+        try {
+          process.kill(oldPid, 0);
+          process.kill(oldPid, 'SIGKILL');
+        } catch {}
       }
+    } catch {}
+    try {
+      fs.rmSync(pidFile, { force: true });
     } catch {}
   }
 
-  if (!userDataDir) return;
-  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'lockfile']) {
-    for (const candidate of [path.join(userDataDir, name), path.join(userDataDir, 'Default', name)]) {
+  for (const baseDir of [userDataDir, path.join(userDataDir, 'Default')]) {
+    for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'lockfile']) {
       try {
+        const candidate = path.join(baseDir, name);
         if (fs.existsSync(candidate)) fs.rmSync(candidate, { force: true });
       } catch {}
     }
+    for (const crashEntry of ['Sessions', 'Current Session', 'Current Tabs', 'Last Session', 'Last Tabs']) {
+      try {
+        const candidate = path.join(baseDir, crashEntry);
+        if (fs.existsSync(candidate)) fs.rmSync(candidate, { recursive: true, force: true });
+      } catch {}
+    }
+    const prefsFile = path.join(baseDir, 'Preferences');
+    try {
+      if (fs.existsSync(prefsFile)) {
+        const prefs = JSON.parse(fs.readFileSync(prefsFile, 'utf8'));
+        if (prefs && typeof prefs === 'object') {
+          if (!prefs.profile || typeof prefs.profile !== 'object') prefs.profile = {};
+          if (prefs.profile.exit_type !== 'Normal' || prefs.profile.exited_cleanly !== true) {
+            prefs.profile.exit_type = 'Normal';
+            prefs.profile.exited_cleanly = true;
+            fs.writeFileSync(prefsFile, JSON.stringify(prefs), 'utf8');
+          }
+        }
+      }
+    } catch {}
   }
 }
 
@@ -183,18 +198,17 @@ function wrapPuppeteer(puppeteerMod) {
     if (appArg) spawnArgs.push(appArg);
     spawnArgs.push('--openwa-browser');
     if (userDataDir) spawnArgs.push(`--wa-user-data=${userDataDir}`);
-    let sessionFlag = '';
     for (const a of args) {
       if (typeof a === 'string' && a.startsWith('--openwa-session=')) {
         spawnArgs.push(a);
-        sessionFlag = a;
       }
     }
 
-    cleanupStaleWin7BrowserLocks(userDataDir, sessionFlag);
+    cleanupStaleWin7BrowserLocks(userDataDir);
 
     const cleanEnv = { ...process.env };
     delete cleanEnv.ELECTRON_RUN_AS_NODE;
+    cleanEnv.OPENWA_PARENT_PID = String(process.pid);
     try {
       const entryDir = process.env.OPENWA_ENTRY_PATH ? path.dirname(process.env.OPENWA_ENTRY_PATH) : process.cwd();
       cleanEnv.OPENWA_WS_MODULE = require.resolve('ws', { paths: [process.cwd(), entryDir] });
@@ -204,6 +218,22 @@ function wrapPuppeteer(puppeteerMod) {
       env: cleanEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+    });
+    const browserPidFile = getWin7BrowserPidFile(userDataDir);
+    if (browserPidFile && browserChild.pid) {
+      try {
+        fs.mkdirSync(userDataDir, { recursive: true });
+        fs.writeFileSync(browserPidFile, String(browserChild.pid), 'utf8');
+      } catch {}
+    }
+    browserChild.once('exit', () => {
+      if (browserPidFile) {
+        try {
+          if (fs.existsSync(browserPidFile) && Number(fs.readFileSync(browserPidFile, 'utf8').trim()) === browserChild.pid) {
+            fs.rmSync(browserPidFile, { force: true });
+          }
+        } catch {}
+      }
     });
 
     let settled = false;
@@ -271,9 +301,21 @@ function wrapPuppeteer(puppeteerMod) {
 
     const origClose = browser.close.bind(browser);
     browser.close = async () => {
+      const waitChildExit =
+        browserChild.exitCode !== null
+          ? Promise.resolve()
+          : new Promise((resolve) => {
+              const t = setTimeout(resolve, 4500);
+              t.unref?.();
+              browserChild.once('exit', () => {
+                clearTimeout(t);
+                resolve();
+              });
+            });
       try {
-        await Promise.race([origClose(), new Promise((r) => setTimeout(r, 1500))]);
+        await Promise.race([origClose(), new Promise((r) => setTimeout(r, 4000))]);
       } catch {}
+      await waitChildExit;
       if (browserChild.exitCode === null) {
         try {
           browserChild.kill();
@@ -308,7 +350,8 @@ function wrapWhatsappWebJs(wwebjsMod) {
                 (document.querySelector('canvas') ||
                   document.querySelector('#pane-side') ||
                   document.querySelector('[data-ref]') ||
-                  document.querySelector('[data-testid="qrcode"]')),
+                  document.querySelector('[data-testid="qrcode"]') ||
+                  document.querySelector('progress, [role="progressbar"]')),
             ),
           { timeout: 45000, polling: 300 },
         )

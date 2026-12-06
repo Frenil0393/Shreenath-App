@@ -78,7 +78,7 @@
             android:id="@+id/row_call_btn"
             android:layout_width="28dp"
             android:layout_height="28dp"
-            android:background="@drawable/widget_btn_circle_light">
+            android:background="@drawable/widget_btn_circle_system">
 
             <ImageView
                 android:id="@+id/row_call_icon"
@@ -94,7 +94,7 @@
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_marginStart="5dp"
-            android:background="@drawable/widget_btn_wa_light">
+            android:background="@drawable/widget_btn_wa_system">
 
             <ImageView
                 android:id="@+id/row_wa_icon"
@@ -110,7 +110,7 @@
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_marginStart="5dp"
-            android:background="@drawable/widget_settle_idle_light">
+            android:background="@drawable/widget_settle_idle_system">
 
             <ImageView
                 android:id="@+id/row_settle_icon"

@@ -20,6 +20,8 @@
   .glass-scroll-page {
     height: 100%;
     overflow-y: auto;
+    overflow-anchor: none;
+    scroll-behavior: auto !important;
     color: var(--desk-text);
     padding: 16px 18px 20px;
   }
@@ -1285,9 +1287,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .glass-scroll-page,
-  .glass-record-workspace,
-  .glass-dialog-backdrop * {
+  html:not([data-win7='true']) .glass-scroll-page,
+  html:not([data-win7='true']) .glass-record-workspace,
+  html:not([data-win7='true']) .glass-dialog-backdrop * {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }

@@ -10,6 +10,7 @@ import MobileGuide from './mobile/MobileGuide';
 import ProgressBar from './ProgressBar';
 import { desktopLiveTourSteps } from '../data/desktopTour';
 import { appShortcuts } from '../data/shortcuts';
+import { CURRENT_APP_VERSION } from '../services/appUpdateService';
 import '../styles/tutorial-font.css';
 
 interface Props {
@@ -70,7 +71,7 @@ function Guide({ onClose, onStartTour }: Omit<Props, 'isOpen'>) {
           <BookOpen size={22} aria-hidden="true" />
           <div>
             <h2 id="app-guide-title">એપ માર્ગદર્શિકા</h2>
-            <p>રોજિંદું કામ, એક પગલું આગળ</p>
+            <p>રોજિંદું કામ, એક પગલું આગળ · v{CURRENT_APP_VERSION}</p>
           </div>
           <button type="button" className="guide-close" onClick={onClose} aria-label="માર્ગદર્શિકા બંધ કરો">
             <X size={18} />
@@ -129,7 +130,7 @@ function Guide({ onClose, onStartTour }: Omit<Props, 'isOpen'>) {
               {section === 0 && (
                 <p className="guide-note">
                   {desktop
-                    ? 'કમ્પ્યુટરમાં ઉપરનું મેનુ અને ડાબી સાઇડબાર વાપરો. નાની સાઇડબારમાં ચિહ્ન ઉપર માઉસ રાખવાથી તેનું નામ દેખાશે અને Esc થી પોપઅપ બંધ કરી શકો છો.'
+                    ? 'કમ્પ્યુટરમાં ઉપરનું મેનુ અને ડાબી સાઇડબાર વાપરો. ટ્રેકપેડ તથા માઉસ વ્હીલ બંને માટે સ્મૂથ સ્ક્રોલ, નાની સાઇડબારમાં હોવર નામ અને Esc થી પોપઅપ બંધ કરવાની સુવિધા છે.'
                     : 'નીચેના ટેબથી પેજ બદલો. કેટેગરી માટે ઉપરનો પટ્ટો વાપરો. પાછા જવા માટે ઉપરનું તીર અથવા તમારા ફોનનું બેક બટન વાપરો.'}
                 </p>
               )}
