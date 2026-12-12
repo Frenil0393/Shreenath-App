@@ -7,7 +7,7 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     page: 'record',
     title: 'તમારું કામ, એક જગ્યાએ',
     description:
-      'ઉપરના મેનુમાંથી ડેશબોર્ડ, રેકોર્ડ, મેસેજ, પેન્ડિંગ પોલિસી, સૂચનાઓ અને સેટિંગ્સ ખોલો. બંધ કરવા બહાર ટૅપ કરો અથવા મેનુ જમણે સરકાવો.',
+      'ઉપરના મેનુમાંથી ડેશબોર્ડ, રેકોર્ડ, મેસેજ, પેન્ડિંગ પોલિસી, બ્રાન્ચ હિસાબ, સૂચનાઓ અને સેટિંગ્સ ખોલો. બંધ કરવા બહાર ટૅપ કરો અથવા મેનુ જમણે સરકાવો.',
     placement: 'bottom',
   },
   {
@@ -44,6 +44,15 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     title: 'નવી પોલિસી ઇન્ટેક',
     description:
       'ડેસ્કટોપ દ્વારા સ્કેન થયેલી નવી વીમા પોલિસી અહીં દેખાશે. વાહન નંબર, મોડેલ અને મુદત આપોઆપ આવી જશે; ફક્ત 10 અંકનો મોબાઇલ નંબર લખીને Approve કરો એટલે રેકોર્ડમાં સેવ થઈ જશે. Auto-approve ચાલુ હોય તો રિન્યુઅલનો મોબાઇલ નંબર આપમેળે લેવાઈ જાય છે.',
+    placement: 'bottom',
+  },
+  {
+    id: 'tour-branch-ledger-mobile',
+    chapter: 'બ્રાન્ચ હિસાબ',
+    page: 'ledger',
+    title: 'જામકંડોરણા ↔ ધોરાજી બ્રાન્ચ લેજર',
+    description:
+      'બંને શાખા વચ્ચે બાકી હિસાબ (+ જામકંડોરણા લેશે, - ધોરાજી લેશે, ₹0 ચુકતે) અહીં જુઓ. દરેક એન્ટ્રીમાં અસલ Entry Date અને ચુકતે થયેલી Settled Date બંને સચવાય છે. નીચે + બટનથી નવી એન્ટ્રી ઉમેરો અને Settle થી ચુકતે તારીખ સેવ કરો.',
     placement: 'bottom',
   },
   {
@@ -134,7 +143,7 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     title: 'સંદેશાના ટેમ્પ્લેટ અને બ્રાન્ચ સહી',
     description:
       'Customize Templates ખોલીને દરેક કેટેગરીનો સંદેશ, બ્રાન્ચની સહી અને લાઇવ WhatsApp પ્રિવ્યૂ સુધારો. ભૂલથી ફેરફાર ન થાય તે માટે Save Changes કે Discard ની પુષ્ટિ પછી જ બદલાવ લાગુ થાય છે.',
-    placement: 'top',
+    placement: 'bottom',
   },
   {
     id: 'tour-settings-year',
@@ -143,7 +152,7 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     title: 'વર્ષ, Auto-approve અને કંપનીઓ',
     description:
       'કામનું વર્ષ પસંદ કરો કે ઉમેરો (ડેસ્કટોપમાં લિંક કરેલ ફોલ્ડરનું નામ પણ અહીં દેખાય છે). નીચે Auto-approve renewals અને 4 પછી View All / Show Less વાળી વીમા કંપનીઓની યાદી છે.',
-    placement: 'top',
+    placement: 'bottom',
   },
   {
     id: 'tour-settings-data',
@@ -152,7 +161,7 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     title: 'બેકઅપ, રિસ્ટોર અને PDF રિપોર્ટ',
     description:
       'બંને બ્રાન્ચનો JSON બેકઅપ લો, ફાઇલમાંથી રિસ્ટોર કરો અથવા કેટેગરી કાર્ડ પસંદ કરીને PDF રિપોર્ટ બનાવો. ડેસ્કટોપમાં તમારા સેટ કરેલા સમય અને ફોલ્ડર પ્રમાણે રોજ ઓટો-બેકઅપ લેવાય છે.',
-    placement: 'top',
+    placement: 'bottom',
   },
   {
     id: 'tour-settings-about',

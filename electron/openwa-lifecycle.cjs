@@ -425,7 +425,280 @@ async function launchInstallerExecutable({ filePath, app, shell, stopServer }) {
   }, 350);
 }
 
+function compareSemverTag(v1, v2) {
+  const toParts = (v) =>
+    String(v || '')
+      .replace(/^[^\d]*/, '')
+      .split('-')[0]
+      .split('+')[0]
+      .split('.')
+      .map((p) => parseInt(p, 10) || 0);
+  const a = toParts(v1);
+  const b = toParts(v2);
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
+function httpGetTextWithNode(targetUrl, { headers = {}, timeoutMs = 15000, followRedirects = true, redirectDepth = 0 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (redirectDepth > 8) {
+      reject(new Error('Too many redirects checking GitHub release.'));
+      return;
+    }
+    let parsed;
+    try {
+      parsed = new URL(targetUrl);
+    } catch {
+      reject(new Error('Invalid update check URL.'));
+      return;
+    }
+    const client = parsed.protocol === 'http:' ? http : https;
+    const req = client.get(
+      targetUrl,
+      {
+        headers: {
+          'User-Agent': 'Shreenath-Auto-Updater/5.7.0',
+          'Cache-Control': 'no-cache, no-store, max-age=0',
+          Pragma: 'no-cache',
+          ...headers,
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        const location = res.headers.location || '';
+        if (followRedirects && status >= 300 && status < 400 && location) {
+          res.resume();
+          const nextUrl = new URL(location, targetUrl).toString();
+          if (!isAllowedExternalUrl(nextUrl)) {
+            reject(new Error('Blocked unsafe redirect while checking updates.'));
+            return;
+          }
+          httpGetTextWithNode(nextUrl, {
+            headers,
+            timeoutMs,
+            followRedirects,
+            redirectDepth: redirectDepth + 1,
+          }).then(resolve, reject);
+          return;
+        }
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        res.on('end', () => {
+          resolve({
+            status,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+        res.on('error', reject);
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('Update check timed out.'));
+    });
+    req.on('error', reject);
+  });
+}
+
+function httpGetTextWithElectronNet(targetUrl, { headers = {}, timeoutMs = 15000, followRedirects = true } = {}) {
+  return new Promise((resolve, reject) => {
+    let electronNet = null;
+    try {
+      electronNet = require('electron')?.net || null;
+    } catch {
+      electronNet = null;
+    }
+    if (!electronNet || typeof electronNet.request !== 'function') {
+      reject(new Error('Electron net unavailable.'));
+      return;
+    }
+    try {
+      const req = electronNet.request({
+        method: 'GET',
+        url: targetUrl,
+        redirect: followRedirects ? 'follow' : 'manual',
+      });
+      req.setHeader('User-Agent', 'Shreenath-Auto-Updater/5.7.0');
+      req.setHeader('Cache-Control', 'no-cache, no-store, max-age=0');
+      req.setHeader('Pragma', 'no-cache');
+      Object.entries(headers || {}).forEach(([k, v]) => {
+        if (v !== undefined && v !== null) req.setHeader(k, String(v));
+      });
+      const timer = setTimeout(() => {
+        try {
+          req.abort();
+        } catch {}
+        reject(new Error('Electron net update check timed out.'));
+      }, timeoutMs);
+      req.on('response', (res) => {
+        const status = res.statusCode || 0;
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        res.on('end', () => {
+          clearTimeout(timer);
+          resolve({
+            status,
+            headers: res.headers || {},
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+        res.on('error', (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+      });
+      req.on('redirect', (_status, _method, redirectUrl) => {
+        if (!followRedirects) {
+          clearTimeout(timer);
+          resolve({ status: 302, headers: { location: redirectUrl }, body: '' });
+          try {
+            req.abort();
+          } catch {}
+        }
+      });
+      req.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      req.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function fetchUrlTextResilient(targetUrl, options = {}) {
+  try {
+    return await httpGetTextWithNode(targetUrl, options);
+  } catch (nodeErr) {
+    try {
+      return await httpGetTextWithElectronNet(targetUrl, options);
+    } catch {
+      throw nodeErr;
+    }
+  }
+}
+
+async function fetchGithubHtmlFallbackRelease(owner, repo) {
+  const latestResp = await fetchUrlTextResilient(`https://github.com/${owner}/${repo}/releases/latest`, {
+    followRedirects: false,
+    headers: { Accept: 'text/html,application/xhtml+xml' },
+  });
+  const location = latestResp?.headers?.location || '';
+  const locStr = Array.isArray(location) ? location[0] : String(location || '');
+  const tagMatch = /\/releases\/tag\/([^/?#]+)/i.exec(locStr);
+  if (!tagMatch) {
+    throw new Error(`GitHub latest release redirect unavailable (HTTP ${latestResp?.status || 0}).`);
+  }
+  const tagName = decodeURIComponent(tagMatch[1]);
+  const assetsResp = await fetchUrlTextResilient(
+    `https://github.com/${owner}/${repo}/releases/expanded_assets/${encodeURIComponent(tagName)}`,
+    { headers: { Accept: 'text/html,application/xhtml+xml' } },
+  );
+  if (!assetsResp || assetsResp.status < 200 || assetsResp.status >= 300) {
+    throw new Error(`Could not inspect GitHub release assets (HTTP ${assetsResp?.status || 0}).`);
+  }
+  const seenUrls = new Set();
+  const assets = [];
+  const regex = /href=["']([^"']*\/releases\/download\/[^"'?#]+)["']/gi;
+  let match;
+  while ((match = regex.exec(assetsResp.body)) !== null) {
+    const rawHref = match[1];
+    const absoluteUrl = rawHref.startsWith('http') ? rawHref : `https://github.com${rawHref}`;
+    if (seenUrls.has(absoluteUrl)) continue;
+    seenUrls.add(absoluteUrl);
+    const assetName = decodeURIComponent(absoluteUrl.split('/').pop() || '');
+    if (assetName) {
+      assets.push({ name: assetName, browser_download_url: absoluteUrl });
+    }
+  }
+  return {
+    tag_name: tagName,
+    name: `Shreenath Auto ${tagName}`,
+    body: '',
+    published_at: new Date().toISOString(),
+    html_url: `https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(tagName)}`,
+    assets,
+  };
+}
+
+async function fetchGithubLatestReleaseMetadata({ owner = 'Frenil0393', repo = 'Shreenath-App' } = {}) {
+  const apiHeaders = { Accept: 'application/vnd.github.v3+json' };
+  let lastError = null;
+
+  // 1. Primary: GitHub REST /releases/latest
+  try {
+    const latestApi = await fetchUrlTextResilient(
+      `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
+      { headers: apiHeaders },
+    );
+    if (latestApi.status >= 200 && latestApi.status < 300) {
+      const parsed = JSON.parse(latestApi.body);
+      if (parsed && parsed.tag_name) {
+        return parsed;
+      }
+    } else if (latestApi.status !== 404) {
+      lastError = Object.assign(new Error(`GitHub API HTTP ${latestApi.status}`), {
+        statusCode: latestApi.status,
+      });
+    }
+  } catch (err) {
+    lastError = err;
+  }
+
+  // 2. Secondary: List recent published non-draft releases (handles lagging /latest pointers)
+  try {
+    const listApi = await fetchUrlTextResilient(
+      `https://api.github.com/repos/${owner}/${repo}/releases?per_page=10`,
+      { headers: apiHeaders },
+    );
+    if (listApi.status >= 200 && listApi.status < 300) {
+      const items = JSON.parse(listApi.body);
+      if (Array.isArray(items)) {
+        const published = items.filter((r) => r && !r.draft && (r.tag_name || r.name));
+        const stable = published.filter((r) => !r.prerelease);
+        const candidates = stable.length ? stable : published;
+        candidates.sort((a, b) =>
+          compareSemverTag(b.tag_name || b.name, a.tag_name || a.name),
+        );
+        if (candidates[0]) {
+          return candidates[0];
+        }
+      }
+    }
+  } catch (err) {
+    if (!lastError) lastError = err;
+  }
+
+  // 3. Tertiary: Direct GitHub web redirect + expanded_assets (immune to REST API 403 rate limits)
+  try {
+    return await fetchGithubHtmlFallbackRelease(owner, repo);
+  } catch (htmlErr) {
+    throw lastError || htmlErr;
+  }
+}
+
 function registerUpdateIpc(ipcMain, { app, shell, stopServer }) {
+  ipcMain.handle('app:check-github-release', async (_event, payload = {}) => {
+    try {
+      const owner = String(payload?.owner || 'Frenil0393');
+      const repo = String(payload?.repo || 'Shreenath-App');
+      const release = await fetchGithubLatestReleaseMetadata({ owner, repo });
+      return { success: true, release };
+    } catch (err) {
+      return {
+        success: false,
+        status: err?.statusCode || 0,
+        error: err?.message || 'Unable to connect to GitHub releases.',
+      };
+    }
+  });
   ipcMain.handle('app:open-external', async (_event, url) => {
     if (!isAllowedExternalUrl(url)) {
       return { success: false, error: 'Blocked unsafe URL.' };
@@ -1005,6 +1278,7 @@ module.exports = {
   registerWindowControlIpc,
   attachCustomWindowStateEvents,
   registerUpdateIpc,
+  fetchGithubLatestReleaseMetadata,
   configureWindowLinks,
   installDownloadedUpdate,
   resolveOpenWAKey,

@@ -55,25 +55,36 @@ export default function DesktopPendingView({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+  const [visibleCount, setVisibleCount] = useState(80);
 
   const showStatus = (msg: string, duration = 4500) => {
+    if (!isMountedRef.current) return;
     if (statusTimerRef.current) {
       clearTimeout(statusTimerRef.current);
     }
     setStatusMessage(msg);
     statusTimerRef.current = setTimeout(() => {
-      setStatusMessage(null);
+      if (isMountedRef.current) {
+        setStatusMessage(null);
+      }
       statusTimerRef.current = null;
     }, duration);
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (statusTimerRef.current) {
         clearTimeout(statusTimerRef.current);
       }
     };
   }, []);
+
+  useEffect(() => {
+    setVisibleCount(80);
+  }, [activeBranch, activeYear, search]);
 
   // Filter records by active branch and search query
   const filteredRecords = useMemo(() => {
@@ -168,8 +179,10 @@ export default function DesktopPendingView({
       console.error('Scan error:', err);
       showStatus('Error reading folder.', 4000);
     } finally {
-      setIsScanning(false);
-      setScanProgress(null);
+      if (isMountedRef.current) {
+        setIsScanning(false);
+        setScanProgress(null);
+      }
     }
   };
 
@@ -333,23 +346,17 @@ export default function DesktopPendingView({
               </tr>
             </thead>
             <tbody className="divide-y divide-black/5 dark:divide-white/5">
-              <AnimatePresence initial={false}>
-                {filteredRecords.map((record) => {
+              {(() => {
+                const visibleRecords = filteredRecords.slice(0, visibleCount);
+                const useRowMotion = visibleRecords.length <= 40;
+                const renderCells = (record: PendingInsuranceRecord) => {
                   const currentPhone = editingPhones[record.id] ?? record.phoneNumber;
                   const isPhoneValid = currentPhone.trim().length === 10;
                   const isApproving = approvingId === record.id;
                   const vehicleModel = record.vehicleDetails || (record.notes ? record.notes.replace(/\s*\(Policy:.*?\)/i, '').replace(/\s*•\s*Policy:.*$/i, '').trim() : '');
 
                   return (
-                    <motion.tr
-                      key={record.id}
-                      layout="position"
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
-                      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                      className="hover:bg-black/5 dark:hover:bg-white/5 transition-colors group"
-                    >
+                    <>
                       {/* Vehicle Number Pill + Auto-match Badges */}
                       <td className="py-3 px-4">
                         <div className="flex flex-col gap-1 items-start">
@@ -452,10 +459,35 @@ export default function DesktopPendingView({
                           </button>
                         </div>
                       </td>
-                    </motion.tr>
+                    </>
                   );
-                })}
-              </AnimatePresence>
+                };
+
+                const rows = visibleRecords.map((record) =>
+                  useRowMotion ? (
+                    <motion.tr
+                      key={record.id}
+                      layout="position"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
+                      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                      className="hover:bg-black/5 dark:hover:bg-white/5 transition-colors group"
+                    >
+                      {renderCells(record)}
+                    </motion.tr>
+                  ) : (
+                    <tr
+                      key={record.id}
+                      className="hover:bg-black/5 dark:hover:bg-white/5 transition-colors group"
+                    >
+                      {renderCells(record)}
+                    </tr>
+                  ),
+                );
+
+                return useRowMotion ? <AnimatePresence initial={false}>{rows}</AnimatePresence> : rows;
+              })()}
             </tbody>
           </table>
         ) : (
@@ -487,6 +519,18 @@ export default function DesktopPendingView({
                 Re-scan all
               </button>
             </div>
+          </div>
+        )}
+
+        {filteredRecords.length > visibleCount && (
+          <div className="flex justify-center py-3 border-t border-black/5 dark:border-white/5">
+            <button
+              type="button"
+              className="px-4 py-1.5 rounded-full text-xs font-semibold text-[#007aff] bg-[#007aff]/10 hover:bg-[#007aff]/15 transition-colors"
+              onClick={() => setVisibleCount((c) => c + 80)}
+            >
+              Show 80 more ({filteredRecords.length - visibleCount} remaining)
+            </button>
           </div>
         )}
 

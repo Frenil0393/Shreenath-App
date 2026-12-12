@@ -13,11 +13,14 @@ import './styles/scrolling.css';
 import './styles/mobile.css';
 import './styles/liquid-glass.css';
 import { MotionConfig } from 'motion/react';
+import AppErrorBoundary from './components/AppErrorBoundary';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <MotionConfig reducedMotion="user">
-      <App />
-    </MotionConfig>
+    <AppErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <App />
+      </MotionConfig>
+    </AppErrorBoundary>
   </React.StrictMode>,
 );

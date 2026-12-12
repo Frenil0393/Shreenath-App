@@ -1,9 +1,7 @@
 import MobileLoader from './components/mobile/MobileLoader';
-import MobileNotifications from './components/mobile/MobileNotifications';
 import MobileKeyboard from './components/mobile/MobileKeyboard';
 import { mobileLiveTourSteps } from './data/mobileTour';
 import { MobileHeader, MobileCategoryBar } from './components/mobile/MobileNavigation';
-import MobileOverview from './components/mobile/MobileOverview';
 import { supportsOpenWA } from './utils/platformCapabilities';
 import { dismissHandledReminders, dismissReminderKeys, handledReminderKeys, reminderKey } from './utils/reminderState';
 import { desktopLiveTourSteps } from './data/desktopTour';
@@ -17,36 +15,47 @@ import { Capacitor } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import ConfirmationModal from './components/ConfirmationModal';
-import Settings from './components/Settings';
-import UpdateModal from './components/UpdateModal';
 import { checkForAppUpdate, type AppUpdateInfo } from './services/appUpdateService';
 
-import NotificationPage from './components/NotificationPage';
 import { closeTopIosDialog } from './components/IosDialog';
 import AppLoader from './components/AppLoader';
 import AppHeader from './components/AppHeader';
 import WorkspaceLoader from './components/WorkspaceLoader';
-import TutorialModal from './components/TutorialModal';
-import LiveTourOverlay from './components/LiveTourOverlay';
 import type { ClientRecordPageHandle } from './components/ClientRecordPage';
 import type { InstantMessagePageHandle } from './components/InstantMessagePage';
 
-// Lazy-load heavy workspace/dashboard components to reduce production bundle parse cost
+// Lazy-load non-critical routes, overlays, and platform-specific views to keep cold boot fast
 const ClientRecordPage = lazy(() => import('./components/ClientRecordPage'));
 const InstantMessagePage = lazy(() => import('./components/InstantMessagePage'));
-
 const DesktopDashboard = lazy(() => import('./components/DesktopDashboard'));
+const MobileOverview = lazy(() => import('./components/mobile/MobileOverview'));
 const DesktopSidebar = lazy(() => import('./components/DesktopSidebar'));
 const OpenWAPage = lazy(() => import('./components/OpenWAPage'));
 const DesktopPendingView = lazy(() => import('./components/desktop/DesktopPendingView'));
 const MobilePendingView = lazy(() => import('./components/mobile/MobilePendingView'));
+const DesktopBranchLedgerView = lazy(() => import('./components/desktop/DesktopBranchLedgerView'));
+const MobileBranchLedgerView = lazy(() => import('./components/mobile/MobileBranchLedgerView'));
+const Settings = lazy(() => import('./components/Settings'));
+const NotificationPage = lazy(() => import('./components/NotificationPage'));
+const LiveTourOverlay = lazy(() => import('./components/LiveTourOverlay'));
+const TutorialModal = lazy(() => import('./components/TutorialModal'));
+const UpdateModal = lazy(() => import('./components/UpdateModal'));
+const MobileNotifications = lazy(() => import('./components/mobile/MobileNotifications'));
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useYearDataSync, type SyncStatus } from './hooks/useYearDataSync';
 import { usePendingInsuranceSync } from './hooks/usePendingInsuranceSync';
-import { estimateYearDataCloudBytes } from './services/yearDataRemote';
+import { useBranchLedgerSync } from './hooks/useBranchLedgerSync';
+import {
+  estimateYearDataCloudBytes,
+  fetchBranchSummaryMetrics,
+  readCachedBranchMetrics,
+  writeCachedBranchMetrics,
+  type BranchSummaryMetrics,
+} from './services/yearDataRemote';
 import { getCloudStorageMode, onCloudStorageModeChange, type CloudStorageMode } from './services/firestoreShards';
 import { hasSharedAuthCredentials } from './services/firebaseAuth';
 import { getIntakeFolderPath, INTAKE_FOLDER_CHANGED_EVENT, startFolderAutoWatch } from './services/pdfFolderWatcher';
+import { isLocalPdfFeatureAvailable, linkLocalPdfToRecord, linkLocalPdfToRecordBatch } from './services/localPdfLinks';
 import { startDesktopAutoBackup } from './services/desktopAutoBackup';
 import { buildFullAppBackup } from './utils/backupPayload';
 import { processScannedPolicies } from './utils/renewalMatcher';
@@ -181,7 +190,7 @@ const NOTIFICATION_TOUR_TARGET_IDS = new Set([
 ]);
 
 const VALID_RECORD_TABS = new Set<RecordType>(['insurance', 'puc', 'fitness', 'registration', 'pending']);
-const VALID_STARTUP_PAGES = new Set<StartupPage>(['dashboard', 'record', 'instant', 'pending', 'notifications']);
+const VALID_STARTUP_PAGES = new Set<StartupPage>(['dashboard', 'record', 'instant', 'pending', 'notifications', 'ledger']);
 
 function readInitialWorkspacePrefs(): {
   startupPage: StartupPage;
@@ -220,9 +229,11 @@ const App: React.FC = () => {
     initialPrefs.startupPage === 'notifications' ? 'notifications' : initialPrefs.defaultCategory,
   );
   const [showTutorial, setShowTutorial] = useState(false);
+  const [hasOpenedTutorial, setHasOpenedTutorial] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [autoUpdateInfo, setAutoUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
+  const [hasOpenedAutoUpdate, setHasOpenedAutoUpdate] = useState(false);
 
   useEffect(() => {
     // Check for updates quietly after boot
@@ -246,6 +257,17 @@ const App: React.FC = () => {
     };
   }, []);
   const [isLiveTourOpen, setIsLiveTourOpen] = useState(false);
+  const [hasOpenedLiveTour, setHasOpenedLiveTour] = useState(false);
+
+  useEffect(() => {
+    if (showTutorial && !hasOpenedTutorial) setHasOpenedTutorial(true);
+  }, [showTutorial, hasOpenedTutorial]);
+  useEffect(() => {
+    if (showAutoUpdateModal && !hasOpenedAutoUpdate) setHasOpenedAutoUpdate(true);
+  }, [showAutoUpdateModal, hasOpenedAutoUpdate]);
+  useEffect(() => {
+    if (isLiveTourOpen && !hasOpenedLiveTour) setHasOpenedLiveTour(true);
+  }, [isLiveTourOpen, hasOpenedLiveTour]);
   const [liveTourStepId, setLiveTourStepId] = useState<string | null>(null);
   const [liveTourRefreshKey, setLiveTourRefreshKey] = useState(0);
   const [isBooting, setIsBooting] = useState(
@@ -548,11 +570,15 @@ const App: React.FC = () => {
   const [notificationDay, setNotificationDay] = useState(() => new Date().toDateString());
   useEffect(() => {
     const refreshDay = () => setNotificationDay(new Date().toDateString());
-    const timer = window.setInterval(refreshDay, 60000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refreshDay();
+    }, 60000);
     window.addEventListener('focus', refreshDay);
+    document.addEventListener('visibilitychange', refreshDay);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', refreshDay);
+      document.removeEventListener('visibilitychange', refreshDay);
     };
   }, []);
 
@@ -584,6 +610,16 @@ const App: React.FC = () => {
     removePendingRecords,
     refreshFromRemote: refreshPendingFromRemote,
   } = usePendingInsuranceSync(activeBranch);
+
+  const {
+    entries: branchLedgerEntries,
+    setEntries: setBranchLedgerEntries,
+    status: branchLedgerSyncStatus,
+    lastSyncedAt: branchLedgerLastSyncedAt,
+    isRemoteEnabled: isBranchLedgerRemoteEnabled,
+    triggerSync: triggerBranchLedgerSync,
+    refreshFromRemote: refreshBranchLedgerFromRemote,
+  } = useBranchLedgerSync();
 
   // Process freshly scanned policy records: auto-approves renewals or pre-fills phone numbers
   const handleProcessScannedRecords = useCallback(
@@ -645,6 +681,33 @@ const App: React.FC = () => {
           }
           return updatedList;
         });
+
+        if (isLocalPdfFeatureAvailable()) {
+          const currentYearRecords = yearDataList.find((y) => y.year === targetYear)?.records ?? [];
+          const existingIdByVeh = new Map<string, string>();
+          for (const rec of currentYearRecords) {
+            const norm = rec.vehicleNumber.trim().toUpperCase();
+            if (norm && !existingIdByVeh.has(norm)) {
+              existingIdByVeh.set(norm, rec.id);
+            }
+          }
+          linkLocalPdfToRecordBatch(
+            processed.autoApprovedRecords
+              .filter((item) => Boolean(item.originalPending.sourceFileName))
+              .map((item) => {
+                const normVeh = item.clientRecord.vehicleNumber.trim().toUpperCase();
+                return {
+                  branchId: activeBranch,
+                  year: targetYear,
+                  recordId: existingIdByVeh.get(normVeh) ?? item.clientRecord.id,
+                  recordType: 'insurance' as const,
+                  vehicleNumber: item.clientRecord.vehicleNumber,
+                  policyNumber: item.clientRecord.insurance?.policyNumber,
+                  fileName: item.originalPending.sourceFileName!,
+                };
+              }),
+          );
+        }
       }
 
       // 2. Add remaining records to pending
@@ -659,7 +722,7 @@ const App: React.FC = () => {
         total: scannedList.length,
       };
     },
-    [settings.activeYear, settings.autoApproveRenewals, yearDataList, addPendingRecords, setYearDataList],
+    [activeBranch, settings.activeYear, settings.autoApproveRenewals, yearDataList, addPendingRecords, setYearDataList],
   );
 
   // Batch approve multiple pending records in one atomic update
@@ -669,6 +732,12 @@ const App: React.FC = () => {
       const targetYear = settings.activeYear || new Date().getFullYear().toString();
       const clientRecordsToAdd: ClientRecord[] = [];
       const pendingIdsToRemove: string[] = [];
+      const pendingLinksToSave: Array<{
+        recordId: string;
+        vehicleNumber: string;
+        policyNumber?: string;
+        fileName: string;
+      }> = [];
 
       for (const item of items) {
         const { record, phoneNumber } = item;
@@ -685,8 +754,9 @@ const App: React.FC = () => {
             : undefined);
         const autoNotes = record.notes || (record.policyNumber ? `Policy: ${record.policyNumber}` : undefined);
 
+        const createdId = `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
         clientRecordsToAdd.push({
-          id: `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          id: createdId,
           vehicleNumber: record.vehicleNumber.trim().toUpperCase(),
           clientName: (record.clientName || 'CLIENT').trim().toUpperCase(),
           phoneNumber: phone,
@@ -701,6 +771,14 @@ const App: React.FC = () => {
           createdAt: Date.now(),
           updatedAt: Date.now(),
         });
+        if (record.sourceFileName) {
+          pendingLinksToSave.push({
+            recordId: createdId,
+            vehicleNumber: record.vehicleNumber.trim().toUpperCase(),
+            policyNumber: record.policyNumber,
+            fileName: record.sourceFileName,
+          });
+        }
         pendingIdsToRemove.push(record.id);
       }
 
@@ -719,10 +797,23 @@ const App: React.FC = () => {
           }
           return updatedList;
         });
+        if (isLocalPdfFeatureAvailable()) {
+          linkLocalPdfToRecordBatch(
+            pendingLinksToSave.map((entry) => ({
+              branchId: activeBranch,
+              year: targetYear,
+              recordId: entry.recordId,
+              recordType: 'insurance' as const,
+              vehicleNumber: entry.vehicleNumber,
+              policyNumber: entry.policyNumber,
+              fileName: entry.fileName,
+            })),
+          );
+        }
         await removePendingRecords(pendingIdsToRemove);
       }
     },
-    [settings.activeYear, setYearDataList, removePendingRecords],
+    [activeBranch, settings.activeYear, setYearDataList, removePendingRecords],
   );
 
   const handleProcessScannedRef = useRef(handleProcessScannedRecords);
@@ -841,9 +932,25 @@ const App: React.FC = () => {
         return updatedList;
       });
 
+      if (isLocalPdfFeatureAvailable() && pendingRecord.sourceFileName) {
+        const targetYear = pendingRecord.year || settings.activeYear || new Date().getFullYear().toString();
+        const existingTarget = yearDataList
+          .find((y) => y.year === targetYear)
+          ?.records.find((r) => r.vehicleNumber.trim().toUpperCase() === newClientRecord.vehicleNumber);
+        linkLocalPdfToRecord({
+          branchId: activeBranch,
+          year: targetYear,
+          recordId: existingTarget ? existingTarget.id : newClientRecord.id,
+          recordType: 'insurance',
+          vehicleNumber: newClientRecord.vehicleNumber,
+          policyNumber: newClientRecord.insurance?.policyNumber,
+          fileName: pendingRecord.sourceFileName,
+        });
+      }
+
       await removePendingRecord(pendingRecord.id);
     },
-    [settings.activeYear, setYearDataList, removePendingRecord],
+    [activeBranch, settings.activeYear, yearDataList, setYearDataList, removePendingRecord],
   );
 
   const expiringNotifications = useMemo(() => {
@@ -870,7 +977,8 @@ const App: React.FC = () => {
     effectiveSettings,
   );
 
-  const isCloudSyncEnabled = isYearDataRemoteEnabled || isSentRemindersRemoteEnabled;
+  const isCloudSyncEnabled =
+    isYearDataRemoteEnabled || isSentRemindersRemoteEnabled || isBranchLedgerRemoteEnabled;
 
   const activeSyncStatuses = useMemo(() => {
     const statuses: SyncStatus[] = [];
@@ -880,8 +988,18 @@ const App: React.FC = () => {
     if (isSentRemindersRemoteEnabled) {
       statuses.push(sentRemindersSyncStatus);
     }
+    if (isBranchLedgerRemoteEnabled) {
+      statuses.push(branchLedgerSyncStatus);
+    }
     return statuses;
-  }, [isSentRemindersRemoteEnabled, isYearDataRemoteEnabled, sentRemindersSyncStatus, yearDataSyncStatus]);
+  }, [
+    branchLedgerSyncStatus,
+    isBranchLedgerRemoteEnabled,
+    isSentRemindersRemoteEnabled,
+    isYearDataRemoteEnabled,
+    sentRemindersSyncStatus,
+    yearDataSyncStatus,
+  ]);
   const overallSyncStatus = pickDominantStatus(activeSyncStatuses);
 
   const overallSyncLabel = useMemo(() => getSyncLabel(overallSyncStatus), [overallSyncStatus]);
@@ -895,20 +1013,69 @@ const App: React.FC = () => {
     if (isSentRemindersRemoteEnabled && sentRemindersLastSyncedAt) {
       candidates.push(sentRemindersLastSyncedAt);
     }
+    if (isBranchLedgerRemoteEnabled && branchLedgerLastSyncedAt) {
+      candidates.push(branchLedgerLastSyncedAt);
+    }
     if (!candidates.length) {
       return null;
     }
     return candidates.reduce((latest, current) => (current.getTime() > latest.getTime() ? current : latest));
-  }, [isSentRemindersRemoteEnabled, isYearDataRemoteEnabled, sentRemindersLastSyncedAt, yearDataLastSyncedAt]);
+  }, [
+    branchLedgerLastSyncedAt,
+    isBranchLedgerRemoteEnabled,
+    isSentRemindersRemoteEnabled,
+    isYearDataRemoteEnabled,
+    sentRemindersLastSyncedAt,
+    yearDataLastSyncedAt,
+  ]);
 
   const [cloudStorageMode, setCloudStorageMode] = useState<CloudStorageMode>(() => getCloudStorageMode());
   useEffect(() => onCloudStorageModeChange(setCloudStorageMode), []);
 
-  const cloudMetrics = useMemo(() => {
+  const otherBranch: BranchId = activeBranch === 'jamkandorna' ? 'dhoraji' : 'jamkandorna';
+  const [otherBranchMetrics, setOtherBranchMetrics] = useState<BranchSummaryMetrics>({
+    recordsCount: 0,
+    approxBytes: 0,
+  });
+
+  const activeBranchMetrics = useMemo(() => {
+    if (activeTab !== 'settings') {
+      return { recordsCount: 0, approxBytes: 0 };
+    }
     const recordsCount = yearDataList.reduce((sum, y) => sum + (y.records?.length || 0), 0);
-    const approxBytes = estimateYearDataCloudBytes(yearDataList);
-    return { recordsCount, approxBytes };
-  }, [yearDataList]);
+    const approxBytes = estimateYearDataCloudBytes(yearDataList, true);
+    const summary = { recordsCount, approxBytes };
+    writeCachedBranchMetrics(activeBranch, summary);
+    return summary;
+  }, [yearDataList, activeTab, activeBranch]);
+
+  useEffect(() => {
+    if (activeTab !== 'settings') return;
+    setOtherBranchMetrics(readCachedBranchMetrics(otherBranch));
+
+    if (!isCloudSyncEnabled || !isSharedAuthConfigured) return;
+    let cancelled = false;
+    void fetchBranchSummaryMetrics(otherBranch)
+      .then((metrics) => {
+        if (!cancelled) {
+          setOtherBranchMetrics(metrics);
+        }
+      })
+      .catch(() => {
+        // Keep cached metrics for the inactive branch when offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, otherBranch, isCloudSyncEnabled, isSharedAuthConfigured, sharedAuthStatus, yearDataLastSyncedAt]);
+
+  const cloudMetrics = useMemo(
+    () => ({
+      recordsCount: activeBranchMetrics.recordsCount + otherBranchMetrics.recordsCount,
+      approxBytes: activeBranchMetrics.approxBytes + otherBranchMetrics.approxBytes,
+    }),
+    [activeBranchMetrics, otherBranchMetrics],
+  );
 
   const [initialCloudWaitTimedOut, setInitialCloudWaitTimedOut] = useState(false);
 
@@ -1776,7 +1943,7 @@ const App: React.FC = () => {
     const handleKeyboardShortcuts = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing) return;
       const key = event.key.toLowerCase();
-      const navigationKey = /^Digit[1-5]$/.test(event.code) ? event.code.slice(-1) : key;
+      const navigationKey = /^Digit[1-6]$/.test(event.code) ? event.code.slice(-1) : key;
       const modifier = event.ctrlKey || event.metaKey;
       const target = event.target as HTMLElement | null;
       const isTextFieldTarget = Boolean(
@@ -1808,9 +1975,9 @@ const App: React.FC = () => {
         setActiveTab(lastMainTab);
         return;
       }
-      if (event.altKey && !modifier && /^[1-5]$/.test(navigationKey) && !isTextFieldTarget) {
+      if (event.altKey && !modifier && /^[1-6]$/.test(navigationKey) && !isTextFieldTarget) {
         event.preventDefault();
-        if (event.shiftKey) {
+        if (event.shiftKey && /^[1-5]$/.test(navigationKey)) {
           const category = (['insurance', 'puc', 'fitness', 'registration', 'pending'] as RecordType[])[
             Number(navigationKey) - 1
           ];
@@ -1818,9 +1985,11 @@ const App: React.FC = () => {
           setActiveTab(category);
           setLastRecordTab(category);
           setLastMainTab(category);
-        } else {
+        } else if (!event.shiftKey) {
           setActiveTab(lastMainTab);
-          const view = (['dashboard', 'record', 'instant', 'pending', 'openwa'] as const)[Number(navigationKey) - 1];
+          const view = (['dashboard', 'record', 'instant', 'pending', 'ledger', 'openwa'] as const)[
+            Number(navigationKey) - 1
+          ];
           if (view === 'openwa' && !supportsOpenWA()) return;
           if (view === 'record' || view === 'instant') void handleModeChange(view);
           else setDesktopView(view);
@@ -1930,15 +2099,20 @@ const App: React.FC = () => {
     if (isSentRemindersRemoteEnabled) {
       tasks.push(triggerSentRemindersSync());
     }
+    if (isBranchLedgerRemoteEnabled) {
+      tasks.push(triggerBranchLedgerSync());
+    }
     if (!tasks.length) {
       throw new Error('No sync targets are available.');
     }
     await Promise.all(tasks);
   }, [
+    isBranchLedgerRemoteEnabled,
     isCloudSyncEnabled,
     isSentRemindersRemoteEnabled,
     isYearDataRemoteEnabled,
     refreshSharedUser,
+    triggerBranchLedgerSync,
     triggerSentRemindersSync,
     triggerSync,
   ]);
@@ -1956,15 +2130,20 @@ const App: React.FC = () => {
     if (isSentRemindersRemoteEnabled) {
       tasks.push(refreshSentRemindersFromRemote());
     }
+    if (isBranchLedgerRemoteEnabled) {
+      tasks.push(refreshBranchLedgerFromRemote());
+    }
     tasks.push(refreshPendingFromRemote());
     if (!tasks.length) {
       throw new Error('No sync targets are available.');
     }
     await Promise.all(tasks);
   }, [
+    isBranchLedgerRemoteEnabled,
     isCloudSyncEnabled,
     isSentRemindersRemoteEnabled,
     isYearDataRemoteEnabled,
+    refreshBranchLedgerFromRemote,
     refreshPendingFromRemote,
     refreshSentRemindersFromRemote,
     refreshSharedUser,
@@ -1985,12 +2164,14 @@ const App: React.FC = () => {
           />
           <MobileKeyboard onFocusChange={setIsTextInputFocused} />
           {!showStartupLoader && (
-            <MobileNotifications
-              years={yearDataList}
-              sent={sentReminders}
-              leadDays={notificationLeadDays}
-              onOpen={handleNotificationClick}
-            />
+            <Suspense fallback={null}>
+              <MobileNotifications
+                years={yearDataList}
+                sent={sentReminders}
+                leadDays={notificationLeadDays}
+                onOpen={handleNotificationClick}
+              />
+            </Suspense>
           )}
         </>
       )}
@@ -2044,7 +2225,7 @@ const App: React.FC = () => {
               setLastMainTab(lastInstantTab);
             }
           }}
-        /> : <MobileHeader activeBranch={activeBranch} title={isSettingsOpen ? 'Settings' : isNotificationsOpen ? 'Notifications' : desktopView === 'pending' ? 'Pending policies' : desktopView === 'dashboard' ? 'Dashboard' : desktopView === 'instant' ? 'Messages' : 'Client records'} active={isSettingsOpen ? 'settings' : isNotificationsOpen ? 'notifications' : desktopView === 'openwa' ? 'dashboard' : desktopView} status={overallSyncLabel} count={visibleNotificationsCount} pendingCount={pendingCount} onNotifications={handleNotificationClick} onBack={undefined} onNavigate={page => { if (page === 'settings') { void handleSettingsClick(); return; } if (page === 'notifications') { void handleNotificationClick(); return; } handleMobileDesktopNavigate(page); if (page === 'record' || page === 'instant') void handleModeChange(page); }} />}
+        /> : <MobileHeader activeBranch={activeBranch} title={isSettingsOpen ? 'Settings' : isNotificationsOpen ? 'Notifications' : desktopView === 'pending' ? 'Pending policies' : desktopView === 'ledger' ? 'Branch ledger' : desktopView === 'dashboard' ? 'Dashboard' : desktopView === 'instant' ? 'Messages' : 'Client records'} active={isSettingsOpen ? 'settings' : isNotificationsOpen ? 'notifications' : desktopView === 'openwa' ? 'dashboard' : desktopView} status={overallSyncLabel} count={visibleNotificationsCount} pendingCount={pendingCount} onNotifications={handleNotificationClick} onBack={undefined} onNavigate={page => { if (page === 'settings') { void handleSettingsClick(); return; } if (page === 'notifications') { void handleNotificationClick(); return; } handleMobileDesktopNavigate(page); if (page === 'record' || page === 'instant') void handleModeChange(page); }} />}
 
         {/* Desktop Sidebar - only show on large screens when not in settings/notifications */}
         {showDesktopSidebar && (
@@ -2114,6 +2295,7 @@ const App: React.FC = () => {
                                   if (instance && pendingSearchFocus.current && instance.focusSearch())
                                     pendingSearchFocus.current = false;
                                 }}
+                                activeBranch={activeBranch}
                                 initialTab={baseTab}
                                 yearDataList={yearDataList}
                                 onYearDataChange={setYearDataList}
@@ -2160,6 +2342,24 @@ const App: React.FC = () => {
                         )}
                       </Suspense>
                     </div>
+                  ) : desktopView === 'ledger' ? (
+                    <div key="ledger-view" className="absolute inset-0 overflow-hidden">
+                      <Suspense fallback={<WorkspaceLoader />}>
+                        {isDesktopLayout ? (
+                          <DesktopBranchLedgerView
+                            entries={branchLedgerEntries}
+                            onEntriesChange={setBranchLedgerEntries}
+                            activeBranch={activeBranch}
+                          />
+                        ) : (
+                          <MobileBranchLedgerView
+                            entries={branchLedgerEntries}
+                            onEntriesChange={setBranchLedgerEntries}
+                            activeBranch={activeBranch}
+                          />
+                        )}
+                      </Suspense>
+                    </div>
                   ) : desktopView === 'openwa' && isDesktopLayout && supportsOpenWA() ? (
                     <div key="openwa-view" className="absolute inset-0 overflow-hidden">
                       <Suspense fallback={<WorkspaceLoader />}>
@@ -2182,6 +2382,8 @@ const App: React.FC = () => {
                             onSetSentReminders={setSentReminders}
                             settings={effectiveSettings}
                             onUpdateSettings={setSettings}
+                            branchLedgerEntries={branchLedgerEntries}
+                            onOpenBranchLedger={() => setDesktopView('ledger')}
                             onOpenWorkspace={() => setDesktopView('record')}
                             onOpenSettings={handleSettingsClick}
                             onOpenNotifications={handleNotificationClick}
@@ -2192,8 +2394,10 @@ const App: React.FC = () => {
                               expiringNotifications={expiringNotifications}
                               sentReminders={sentReminders}
                               onSetSentReminders={setSentReminders}
+                              branchLedgerEntries={branchLedgerEntries}
                               leadDays={notificationLeadDays}
                               onOpenNotifications={handleNotificationClick}
+                              onOpenBranchLedger={() => handleMobileDesktopNavigate('ledger')}
                               onOpenRecords={(category) => {
                                 handleMobileDesktopNavigate('record');
                                 void handleModeChange('record');
@@ -2242,18 +2446,20 @@ const App: React.FC = () => {
               className="desktop-page-overlay fixed inset-0 z-[40] bg-white dark:bg-[#08080b]"
               style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
             >
-              <NotificationPage
-                yearDataList={yearDataList}
-                onUpdateYearData={setYearDataList}
-                templates={effectiveSettings.messageTemplates}
-                signature={activeSignature}
-                settings={effectiveSettings}
-                notificationsOverride={expiringNotifications}
-                onDetailVisibilityChange={setIsNotificationDetailOpen}
-                detailCloseSignal={notificationDetailCloseSignal}
-                sentReminders={sentReminders}
-                onSetSentReminders={setSentReminders}
-              />
+              <Suspense fallback={<WorkspaceLoader />}>
+                <NotificationPage
+                  yearDataList={yearDataList}
+                  onUpdateYearData={setYearDataList}
+                  templates={effectiveSettings.messageTemplates}
+                  signature={activeSignature}
+                  settings={effectiveSettings}
+                  notificationsOverride={expiringNotifications}
+                  onDetailVisibilityChange={setIsNotificationDetailOpen}
+                  detailCloseSignal={notificationDetailCloseSignal}
+                  sentReminders={sentReminders}
+                  onSetSentReminders={setSentReminders}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
@@ -2267,48 +2473,58 @@ const App: React.FC = () => {
               className="desktop-page-overlay fixed inset-0 z-40 bg-white dark:bg-[#08080b]"
               style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
             >
-              <Settings
-                settings={settings}
-                onUpdateSettings={handleUpdateSettings}
-                activeBranch={activeBranch}
-                onBranchChange={setActiveBranch}
-                yearDataList={yearDataList}
-                onYearDataChange={setYearDataList}
-                onShowTutorial={() => setShowTutorial(true)}
-                onStartLiveTour={handleStartLiveTour}
-                remoteAccount={{
-                  isConfigured: isCloudSyncEnabled && isSharedAuthConfigured,
-                  authStatus: sharedAuthStatus,
-                  authEmail: sharedAuthUser?.email ?? '',
-                  authDisplayName: sharedAuthUser?.displayName ?? '',
-                  authErrorMessage: sharedAuthError?.message ?? null,
-                  syncStatus: overallSyncStatus,
-                  syncStatusLabel: overallSyncLabel,
-                  lastSyncedAt: aggregatedLastSyncedAt,
-                  storageBytes: cloudMetrics.approxBytes,
-                  totalRecords: cloudMetrics.recordsCount,
-                  storageMode: cloudStorageMode,
-                }}
-                onSignIn={() => signInSharedUser().then(() => undefined)}
-                onSignOut={() => signOutSharedUser().then(() => undefined)}
-                onManualSync={() => handleManualSync()}
-                onManualRefresh={() => handleRefreshFromServer()}
-                onBack={handleSettingsBack}
-                onSetSentReminders={setSentReminders}
-              />
+              <Suspense fallback={<WorkspaceLoader />}>
+                <Settings
+                  settings={settings}
+                  onUpdateSettings={handleUpdateSettings}
+                  activeBranch={activeBranch}
+                  onBranchChange={setActiveBranch}
+                  yearDataList={yearDataList}
+                  onYearDataChange={setYearDataList}
+                  onShowTutorial={() => setShowTutorial(true)}
+                  onStartLiveTour={handleStartLiveTour}
+                  remoteAccount={{
+                    isConfigured: isCloudSyncEnabled && isSharedAuthConfigured,
+                    authStatus: sharedAuthStatus,
+                    authEmail: sharedAuthUser?.email ?? '',
+                    authDisplayName: sharedAuthUser?.displayName ?? '',
+                    authErrorMessage: sharedAuthError?.message ?? null,
+                    syncStatus: overallSyncStatus,
+                    syncStatusLabel: overallSyncLabel,
+                    lastSyncedAt: aggregatedLastSyncedAt,
+                    storageBytes: cloudMetrics.approxBytes,
+                    totalRecords: cloudMetrics.recordsCount,
+                    storageMode: cloudStorageMode,
+                  }}
+                  onSignIn={() => signInSharedUser().then(() => undefined)}
+                  onSignOut={() => signOutSharedUser().then(() => undefined)}
+                  onManualSync={() => handleManualSync()}
+                  onManualRefresh={() => handleRefreshFromServer()}
+                  onBack={handleSettingsBack}
+                  onSetSentReminders={setSentReminders}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
 
-        <LiveTourOverlay
-          isOpen={isLiveTourOpen}
-          steps={liveTourSteps}
-          onClose={handleCloseLiveTour}
-          onStepChange={(stepId) => setLiveTourStepId(stepId)}
-          refreshKey={liveTourRefreshKey}
-        />
+        {(hasOpenedLiveTour || isLiveTourOpen) && (
+          <Suspense fallback={null}>
+            <LiveTourOverlay
+              isOpen={isLiveTourOpen}
+              steps={liveTourSteps}
+              onClose={handleCloseLiveTour}
+              onStepChange={(stepId) => setLiveTourStepId(stepId)}
+              refreshKey={liveTourRefreshKey}
+            />
+          </Suspense>
+        )}
 
-        <TutorialModal isOpen={showTutorial} onClose={() => setShowTutorial(false)} onStartTour={handleStartLiveTour} />
+        {(hasOpenedTutorial || showTutorial) && (
+          <Suspense fallback={null}>
+            <TutorialModal isOpen={showTutorial} onClose={() => setShowTutorial(false)} onStartTour={handleStartLiveTour} />
+          </Suspense>
+        )}
 
         <ConfirmationModal
           isOpen={showExitConfirm}
@@ -2318,11 +2534,15 @@ const App: React.FC = () => {
           message="Are you sure you want to exit the app?"
         />
 
-        <UpdateModal
-          isOpen={showAutoUpdateModal}
-          updateInfo={autoUpdateInfo}
-          onClose={() => setShowAutoUpdateModal(false)}
-        />
+        {(hasOpenedAutoUpdate || showAutoUpdateModal) && (
+          <Suspense fallback={null}>
+            <UpdateModal
+              isOpen={showAutoUpdateModal}
+              updateInfo={autoUpdateInfo}
+              onClose={() => setShowAutoUpdateModal(false)}
+            />
+          </Suspense>
+        )}
       </motion.div>
     </>
   );

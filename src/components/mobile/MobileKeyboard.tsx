@@ -95,7 +95,7 @@ export default function MobileKeyboard({ onFocusChange }: { onFocusChange: (valu
     // ── Scroll helper ────────────────────────────────────────────────────
     const scrollIntoViewIfNeeded = (field: HTMLElement) => {
       // Never auto-scroll the toolbar search inputs — they handle their own positioning
-      if (field.closest('.m-record-toolbar, .m-notification-toolbar, .m-pending-toolbar, .glass-search')) return;
+      if (field.closest('.m-record-toolbar, .m-notification-toolbar, .m-pending-toolbar, .m-ledger-toolbar, .glass-search')) return;
 
       let container = field.parentElement;
       while (container && !/(auto|scroll)/.test(getComputedStyle(container).overflowY)) {

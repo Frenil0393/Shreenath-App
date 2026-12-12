@@ -88,7 +88,7 @@ export interface MessageTemplate {
   signature: string;
 }
 
-export type StartupPage = 'dashboard' | 'record' | 'instant' | 'pending' | 'notifications';
+export type StartupPage = 'dashboard' | 'record' | 'instant' | 'pending' | 'notifications' | 'ledger';
 export type TextScaleMode = 'default' | 'large';
 export type SidebarDefaultMode = 'expanded' | 'compact';
 
@@ -133,7 +133,23 @@ export const DEFAULT_TEMPLATES: MessageTemplate = {
   signature: `શ્રીનાથ ઑટો એડવાઇઝર\nMo. 9825866262\nMo. 9925466261`,
 };
 
-export type DesktopView = 'record' | 'instant' | 'dashboard' | 'openwa' | 'pending';
+export type DesktopView = 'record' | 'instant' | 'dashboard' | 'openwa' | 'pending' | 'ledger';
+
+export type BranchLedgerDirection = 'jamkandorna_receives' | 'dhoraji_receives';
+
+export interface BranchLedgerEntry {
+  id: string;
+  /** Original work / entry date (YYYY-MM-DD), defaults to Today */
+  date: string;
+  direction: BranchLedgerDirection;
+  amount: number; // Positive INR amount
+  note: string;
+  loggedByBranch: BranchId;
+  /** Date on which this entry was cleared/settled (YYYY-MM-DD); omitted while Open */
+  settledDate?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface PendingInsuranceRecord {
   id: string;

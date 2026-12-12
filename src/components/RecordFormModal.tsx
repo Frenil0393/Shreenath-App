@@ -7,6 +7,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback, useId } from 
 import { AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
 import { RecordType } from '../types';
+import type { LocalPdfLink } from '../services/localPdfLinks';
 import IosDialog from './IosDialog';
 import { IosSelectOption } from './IosSelect';
 
@@ -22,6 +23,11 @@ interface RecordFormModalProps {
   onQuickSms?: () => void;
   onDeleteRequest?: () => void;
   isEditing?: boolean;
+  localPdf?: LocalPdfLink | null;
+  onPickLocalPdf?: () => void;
+  onOpenLocalPdf?: () => void;
+  onShowLocalPdfInFolder?: () => void;
+  onUnlinkLocalPdf?: () => void;
 }
 
 export interface RecordFormData {
@@ -124,6 +130,11 @@ const RecordFormSession: React.FC<RecordFormSessionProps> = ({
   onQuickSms,
   onDeleteRequest,
   isEditing = false,
+  localPdf,
+  onPickLocalPdf,
+  onOpenLocalPdf,
+  onShowLocalPdfInFolder,
+  onUnlinkLocalPdf,
   onRequestDiscard,
   onCloseClean,
 }) => {
@@ -255,6 +266,15 @@ const RecordFormSession: React.FC<RecordFormSessionProps> = ({
   };
 
   const Editor = isDesktop ? RecordEditor : MobileRecordEditor;
+  const desktopOnlyPdfProps = isDesktop
+    ? {
+        localPdf,
+        onPickLocalPdf,
+        onOpenLocalPdf,
+        onShowLocalPdfInFolder,
+        onUnlinkLocalPdf,
+      }
+    : {};
   const editorContent = (
     <Editor
       title={title}
@@ -284,6 +304,7 @@ const RecordFormSession: React.FC<RecordFormSessionProps> = ({
       onWhatsApp={onQuickWhatsApp}
       onSms={onQuickSms}
       onDelete={onDeleteRequest}
+      {...desktopOnlyPdfProps}
     />
   );
 

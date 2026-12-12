@@ -52,7 +52,7 @@ export function startDesktopAutoBackup(
     try {
       const todayStr = getTodayLocalDateString();
       const payload = getPayload();
-      const json = JSON.stringify(payload, null, 2);
+      const json = JSON.stringify(payload);
 
       // Path A: Running inside Electron desktop environment
       if (typeof window !== 'undefined' && window.electronAPI?.backup?.saveDaily) {

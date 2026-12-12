@@ -1384,6 +1384,125 @@
   .desktop-select-dialog button {
     transition-property: background-color, color, border-color;
   }
+
+  /* Local policy PDF card in Desktop RecordEditor */
+  .glass-local-pdf-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    border: 1px solid var(--desk-border);
+    background: var(--desk-soft);
+    margin-top: 12px;
+  }
+  .glass-local-pdf-meta {
+    min-width: 0;
+    flex: 1;
+  }
+  .glass-local-pdf-meta strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--desk-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .glass-local-pdf-meta small {
+    display: block;
+    font-size: 11px;
+    color: var(--desk-muted);
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .glass-local-pdf-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* Desktop Local PDF Preview Modal */
+  .glass-pdf-preview-modal {
+    display: flex;
+    flex-direction: column;
+    height: min(88vh, 860px);
+    overflow: hidden;
+  }
+  .glass-pdf-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--glass-line);
+    flex-shrink: 0;
+  }
+  .glass-pdf-preview-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .glass-pdf-zoom-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--desk-border);
+    background: var(--desk-soft);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--desk-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .glass-pdf-zoom-group .glass-icon-action {
+    width: 26px;
+    height: 26px;
+  }
+  .glass-pdf-preview-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 18px;
+    background: rgba(120, 120, 128, 0.08);
+  }
+  .glass-pdf-pages-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+  .glass-pdf-page-sheet {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  }
+  .glass-pdf-page-num {
+    font-size: 11px;
+    color: #6e6e73;
+    font-weight: 500;
+  }
+  .glass-pdf-preview-footer {
+    display: flex;
+    align-items: center;
+    padding: 10px 18px;
+    border-top: 1px solid var(--glass-line);
+    font-size: 11.5px;
+    color: var(--desk-muted);
+    flex-shrink: 0;
+  }
   .desktop-calendar-dialog {
     font-family: var(--apple-font);
   }

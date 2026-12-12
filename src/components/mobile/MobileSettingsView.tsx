@@ -61,11 +61,12 @@ const MOBILE_LEAD_DAY_OPTIONS = [
 ];
 
 const MOBILE_STARTUP_OPTIONS: Array<{ value: StartupPage; label: string }> = [
+  { value: "dashboard", label: "Dashboard" },
   { value: "record", label: "Client records" },
-  { value: "dashboard", label: "Overview" },
-  { value: "notifications", label: "Notifications" },
   { value: "instant", label: "Messages" },
   { value: "pending", label: "Pending policies" },
+  { value: "ledger", label: "Branch ledger" },
+  { value: "notifications", label: "Notifications" },
 ];
 
 const MOBILE_CATEGORY_OPTIONS: Array<{ value: RecordType; label: string }> = [
@@ -197,9 +198,8 @@ function IOSRow({
       )}
       <div className="m-settings-row-text">
         <span
-          className={`m-settings-row-title ${destructive ? "is-destructive" : ""} ${
-            isGujarati ? "is-gujarati" : ""
-          }`}
+          className={`m-settings-row-title ${destructive ? "is-destructive" : ""} ${isGujarati ? "is-gujarati" : ""
+            }`}
         >
           {title}
         </span>
@@ -259,8 +259,8 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
           !a.isConfigured
             ? "Cloud sync is not configured. Records remain stored on this device."
             : signedIn
-            ? "Your records automatically sync to the secure Firestore database across all your devices."
-            : "Sign in with your Google account to enable real-time cloud synchronization."
+              ? "Your records automatically sync to the secure Firestore database across all your devices."
+              : "Sign in with your Google account to enable real-time cloud synchronization."
         }
       >
         <div className="m-settings-profile-card">
@@ -276,28 +276,27 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
                 {!a.isConfigured
                   ? "Local storage only"
                   : signedIn
-                  ? a.authEmail || "Signed in"
-                  : "Sign in to sync records"}
+                    ? a.authEmail || "Signed in"
+                    : "Sign in to sync records"}
               </small>
             </div>
             <span
-              className={`m-settings-pill-badge ${
-                !a.isConfigured
-                  ? "is-gray"
-                  : signedIn
+              className={`m-settings-pill-badge ${!a.isConfigured
+                ? "is-gray"
+                : signedIn
                   ? "is-green"
                   : a.authStatus === "loading"
-                  ? "is-amber"
-                  : "is-blue"
-              }`}
+                    ? "is-amber"
+                    : "is-blue"
+                }`}
             >
               {!a.isConfigured
                 ? "Local"
                 : signedIn
-                ? "Active"
-                : a.authStatus === "loading"
-                ? "Connecting"
-                : "Signed out"}
+                  ? "Active"
+                  : a.authStatus === "loading"
+                    ? "Connecting"
+                    : "Signed out"}
             </span>
           </div>
 
@@ -311,19 +310,19 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
               <span className="m-settings-sync-status-date">
                 {a.lastSyncedAt
                   ? "Last synced " +
-                    a.lastSyncedAt.toLocaleString("en-IN", {
-                      day: "numeric",
-                      month: "short",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })
+                  a.lastSyncedAt.toLocaleString("en-IN", {
+                    day: "numeric",
+                    month: "short",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })
                   : "No cloud sync yet."}
               </span>
               {a.isConfigured && typeof a.storageBytes === "number" && (
                 <span className="m-settings-sync-status-date block">
                   {formatStorageBytes(a.storageBytes)} / 1 GB (
                   {((a.storageBytes / FIRESTORE_FREE_TIER_BYTES) * 100).toFixed(3)}%)
-                  {typeof a.totalRecords === "number" ? ` · ${a.totalRecords} records` : ""}
+                  {typeof a.totalRecords === "number" ? ` · ${a.totalRecords} records (Both)` : ""}
                   {a.storageMode === "sharded"
                     ? " · Sharded"
                     : a.storageMode === "single-doc"
@@ -357,40 +356,40 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
                 <>
                   <button
                     type="button"
-                    className="m-form-save-btn flex-1"
-                    disabled={busy}
-                    onClick={p.onSync}
-                  >
-                    {p.accountAction === "sync" ? (
-                      <IosSpinner size={15} color="#ffffff" />
-                    ) : (
-                      <UploadCloud size={15} />
-                    )}
-                    <span>{p.accountAction === "sync" ? "Syncing…" : "Sync"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="m-form-cancel-btn flex-1 !text-[#007aff]"
+                    className="m-form-cancel-btn w-full !text-[#007aff]"
                     disabled={busy}
                     onClick={p.onRefresh}
                   >
                     {p.accountAction === "refresh" ? (
-                      <IosSpinner size={15} />
+                      <IosSpinner size={16} />
                     ) : (
-                      <RefreshCw size={15} />
+                      <RefreshCw size={17} />
                     )}
                     <span>{p.accountAction === "refresh" ? "Refreshing…" : "Refresh"}</span>
                   </button>
                   <button
                     type="button"
-                    className="m-form-cancel-btn flex-1 !text-[#ff3b30] dark:!text-[#ff453a]"
+                    className="m-form-save-btn w-full"
+                    disabled={busy}
+                    onClick={p.onSync}
+                  >
+                    {p.accountAction === "sync" ? (
+                      <IosSpinner size={16} color="#ffffff" />
+                    ) : (
+                      <UploadCloud size={17} />
+                    )}
+                    <span>{p.accountAction === "sync" ? "Syncing…" : "Sync"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="m-form-destructive-btn w-full"
                     disabled={busy}
                     onClick={p.onSignOut}
                   >
                     {p.accountAction === "sign-out" ? (
-                      <IosSpinner size={15} />
+                      <IosSpinner size={16} color="#ffffff" />
                     ) : (
-                      <LogOut size={15} />
+                      <LogOut size={17} />
                     )}
                     <span>{p.accountAction === "sign-out" ? "Signing out…" : "Sign out"}</span>
                   </button>
@@ -509,9 +508,8 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
             <div
               className="m-settings-segment-pill"
               style={{
-                transform: `translateX(${
-                  p.theme === "dark" ? "100%" : p.theme === "system" ? "200%" : "0%"
-                })`,
+                transform: `translateX(${p.theme === "dark" ? "100%" : p.theme === "system" ? "200%" : "0%"
+                  })`,
               }}
             />
             {(

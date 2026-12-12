@@ -18,7 +18,7 @@
     .glass-notification-open
   ):not(.notification-record):not(.notification-section-toggle):not(.settings-year):not(.settings-static-row):not(
     .settings-action-list button
-  ):not(.m-settings-row-btn):not(.m-settings-year-hit):not(.m-settings-segment-btn):not(.m-dash-group-row):not(.m-caller-btn):not(.m-caller-item):not(.m-record-hit):not(.mobile-grouped-list button):not([class*='m-settings-']):not([class*='m-dash-']):not([class*='m-drawer']):not([class*='m-caller-']) {
+  ):not(.ledger-direction-tile):not(.ledger-modal-dir-tile):not(.m-ledger-segmented-btn):not(.m-settings-row-btn):not(.m-settings-year-hit):not(.m-settings-segment-btn):not(.m-dash-group-row):not(.m-caller-btn):not(.m-caller-item):not(.m-record-hit):not(.mobile-grouped-list button):not([class*='m-settings-']):not([class*='m-dash-']):not([class*='m-drawer']):not([class*='m-caller-']) {
   border-radius: 999px !important;
 }
 :is(.desktop-records, .desktop-instant, .desktop-settings, .desktop-form-panel)
@@ -162,4 +162,44 @@
 }
 :is(.desktop-app, .desktop-form-panel, .modal-layer) textarea {
   border-radius: 18px;
+}
+.ledger-modal-amount-input {
+  border-radius: 999px !important;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.ledger-modal-amount-input::-webkit-inner-spin-button,
+.ledger-modal-amount-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.ledger-modal-date-btn {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px !important;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #f1f2f4;
+  color: #1c1c1e;
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.dark .ledger-modal-date-btn {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #2c2c2e;
+  color: #ffffff;
+}
+.ledger-modal-date-btn > svg {
+  color: #007aff;
+}
+.ledger-modal-action-btn {
+  border-radius: 999px !important;
+  min-height: 40px;
+}
+.ledger-modal-dir-tile {
+  border-radius: 14px !important;
+  outline: none !important;
 }

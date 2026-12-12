@@ -101,10 +101,8 @@ if (!isOpenWABrowserHost) {
       app.disableHardwareAcceleration();
     }
     app.commandLine.appendSwitch('disable-gpu');
-    app.commandLine.appendSwitch('disable-renderer-backgrounding');
-    app.commandLine.appendSwitch('disable-background-timer-throttling');
     app.commandLine.appendSwitch('no-sandbox');
-    app.commandLine.appendSwitch('disable-features', 'Vulkan,CanvasOopRasterization,CalculateNativeWinOcclusion');
+    app.commandLine.appendSwitch('disable-features', 'Vulkan,CanvasOopRasterization');
   } else {
     // Physical Windows 7 PCs with real GPUs keep full GPU compositing enabled for 60fps smooth animations.
     applyBackgroundCommandLineSwitches(app);
@@ -132,7 +130,7 @@ if (!isOpenWABrowserHost && gotSingleInstanceLock) {
     nativeTheme,
     baseDir: __dirname,
   });
-  pdfIntakeService = createPdfIntakeService({ ipcMain, dialog, BrowserWindow });
+  pdfIntakeService = createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell });
 
   activeOpenwaPort = 2785;
   OPENWA_API_KEY = resolveOpenWAKey(deviceApiManager, app.getPath('userData'));
@@ -262,7 +260,7 @@ function createWindow({ show = true } = {}) {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false,
+      backgroundThrottling: !show,
     },
   });
 
@@ -283,6 +281,9 @@ function createWindow({ show = true } = {}) {
     const revealWindow = () => {
       if (revealed || win.isDestroyed()) return;
       revealed = true;
+      try {
+        win.webContents.setBackgroundThrottling?.(false);
+      } catch {}
       if (!win.isVisible()) {
         win.show();
       }
@@ -294,11 +295,23 @@ function createWindow({ show = true } = {}) {
     win.once('closed', () => clearTimeout(showFallbackTimer));
   }
 
+  const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
+  let lastCrashReloadAt = 0;
+
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     console.error('[Electron Win7] did-fail-load:', errorCode, errorDescription, validatedURL);
   });
   win.webContents.on('render-process-gone', (_event, details) => {
     console.error('[Electron Win7] render-process-gone:', details?.reason, details?.exitCode);
+    const now = Date.now();
+    if (details?.reason !== 'clean-exit' && !win.isDestroyed() && now - lastCrashReloadAt > 30000) {
+      lastCrashReloadAt = now;
+      setTimeout(() => {
+        if (!win.isDestroyed()) {
+          win.loadFile(indexPath).catch(() => {});
+        }
+      }, 250);
+    }
   });
   win.on('unresponsive', () => {
     console.warn('[Electron Win7] BrowserWindow became unresponsive');
@@ -311,7 +324,6 @@ function createWindow({ show = true } = {}) {
     win.webContents.executeJavaScript(injectScript).catch(() => {});
   });
 
-  const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
   win.loadFile(indexPath).catch((err) => {
     console.error('Failed to load index.html', err);
   });
@@ -375,22 +387,28 @@ if (isOpenWABrowserHost) {
       else backgroundService.showMainWindow();
     });
 
-    // Let the main UI finish painting first so low-spec Win7/VirtualBox VMs never stall on OpenWA + browser startup.
+    // Let the main UI finish painting first (or let Windows 7 finish desktop login when started silently to tray)
+    // so low-spec Win7 systems never stall on OpenWA + browser startup.
     await new Promise((resolve) => {
       let settled = false;
+      const postPaintDelayMs = startHidden ? 5500 : 900;
+      const maxWaitMs = startHidden ? 7500 : 2500;
       const done = () => {
         if (settled) return;
         settled = true;
         clearTimeout(fallbackTimer);
-        setTimeout(resolve, 900);
+        const delayTimer = setTimeout(resolve, postPaintDelayMs);
+        delayTimer.unref?.();
       };
-      const fallbackTimer = setTimeout(done, 2500);
+      const fallbackTimer = setTimeout(done, maxWaitMs);
+      fallbackTimer.unref?.();
       if (mainWin && !mainWin.isDestroyed()) {
         mainWin.webContents.once('did-finish-load', done);
       } else {
         done();
       }
     });
+    if (waShuttingDown || backgroundService.isQuitting()) return;
 
     try {
       const runtimeInfo = getSystemRuntimeInfo();
@@ -462,35 +480,47 @@ if (isOpenWABrowserHost) {
           cwd: resolvedCwd,
         });
 
+        let logStream = null;
+        try {
+          logStream = fs.createWriteStream(logFilePath, { flags: 'a' });
+          logStream.on('error', () => {});
+        } catch {
+          logStream = null;
+        }
+        const writeLogLine = (line) => {
+          if (logStream && !logStream.destroyed && !logStream.writableEnded) {
+            try {
+              logStream.write(line);
+            } catch {}
+          }
+        };
+
         if (waServerProcess.stdout) {
           waServerProcess.stdout.on('data', (data) => {
-            try {
-              fs.appendFileSync(logFilePath, `[INFO] ${data.toString()}`);
-            } catch (e) {}
-            console.log(`[OpenWA Out] ${data.toString().trim()}`);
+            const text = data.toString();
+            writeLogLine(`[INFO] ${text}`);
+            console.log(`[OpenWA Out] ${text.trim()}`);
           });
         }
 
         if (waServerProcess.stderr) {
           waServerProcess.stderr.on('data', (data) => {
-            try {
-              fs.appendFileSync(logFilePath, `[ERROR] ${data.toString()}`);
-            } catch (e) {}
-            console.error(`[OpenWA Err] ${data.toString().trim()}`);
+            const text = data.toString();
+            writeLogLine(`[ERROR] ${text}`);
+            console.error(`[OpenWA Err] ${text.trim()}`);
           });
         }
 
         waServerProcess.on('error', (err) => {
-          try {
-            fs.appendFileSync(logFilePath, `[FATAL PROCESS ERROR] ${err.message}\n`);
-          } catch (e) {}
+          writeLogLine(`[FATAL PROCESS ERROR] ${err.message}\n`);
           console.error('[OpenWA Process Error]', err);
         });
 
         waServerProcess.on('exit', (code, signal) => {
+          writeLogLine(`[PROCESS EXIT] Code: ${code}, Signal: ${signal}\n`);
           try {
-            fs.appendFileSync(logFilePath, `[PROCESS EXIT] Code: ${code}, Signal: ${signal}\n`);
-          } catch (e) {}
+            logStream?.end();
+          } catch {}
           console.log(`[OpenWA Exit] Code: ${code}, Signal: ${signal}`);
           if (waServerProcess && code !== null) {
             waServerProcess = null;
@@ -502,7 +532,7 @@ if (isOpenWABrowserHost) {
             const isHealthy = await config.verifyOpenWAServer(activeOpenwaPort, 5);
             if (!isHealthy) {
               console.error('[Electron] OpenWA server failed startup verification');
-              fs.appendFileSync(logFilePath, '[VERIFICATION FAILED] OpenWA server did not respond to health check\n');
+              writeLogLine('[VERIFICATION FAILED] OpenWA server did not respond to health check\n');
             }
           } catch (err) {
             console.error('[Electron] Error verifying OpenWA server:', err.message);

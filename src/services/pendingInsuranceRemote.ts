@@ -33,6 +33,7 @@ export interface RemotePendingPayload {
   updatedAt: Date | null;
   version: number;
   fromCache?: boolean;
+  hasPendingWrites?: boolean;
 }
 
 const FORTY_FIVE_DAYS_MS = 45 * 24 * 60 * 60 * 1000;
@@ -113,13 +114,18 @@ export const compactPendingRecordsForCloud = (records: PendingInsuranceRecord[])
 function assemblePendingFromResult(result: AdaptiveReadResult, branchId: BranchId): RemotePendingPayload {
   if (result.chunks.size > 0) {
     const entries = [...result.chunks.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const raw = result.rootData as { updatedAt?: { toDate?: () => Date } | null; schemaVersion?: number; chunkIds?: unknown[] } | null;
+    const allowedIds =
+      raw?.schemaVersion && raw.schemaVersion >= 2 && Array.isArray(raw?.chunkIds)
+        ? new Set((raw.chunkIds as unknown[]).filter((id): id is string => typeof id === 'string'))
+        : null;
     const combined: unknown[] = [];
-    for (const [, chunkData] of entries) {
+    for (const [chunkId, chunkData] of entries) {
+      if (allowedIds && !allowedIds.has(chunkId)) continue;
       if (Array.isArray(chunkData?.records)) {
         combined.push(...chunkData.records);
       }
     }
-    const raw = result.rootData;
     const updatedAt =
       raw?.updatedAt && typeof raw.updatedAt.toDate === 'function' ? raw.updatedAt.toDate() : null;
     return {
@@ -128,6 +134,7 @@ function assemblePendingFromResult(result: AdaptiveReadResult, branchId: BranchI
       updatedAt,
       version: typeof raw?.schemaVersion === 'number' ? raw.schemaVersion : SCHEMA_VERSION,
       fromCache: result.fromCache,
+      hasPendingWrites: result.hasPendingWrites,
     };
   }
 
@@ -141,6 +148,7 @@ function assemblePendingFromResult(result: AdaptiveReadResult, branchId: BranchI
     updatedAt,
     version: typeof data?.version === 'number' ? data.version : 1,
     fromCache: result.fromCache,
+    hasPendingWrites: result.hasPendingWrites,
   };
 }
 

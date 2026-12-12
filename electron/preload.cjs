@@ -41,6 +41,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   promptSavePdf: (fileName, data) => ipcRenderer.invoke('pdf:prompt-save', { fileName, data }),
   pdfIntake: {
     selectFolder: () => ipcRenderer.invoke('pdf-intake:select-folder'),
+    selectFile: (defaultPath) => ipcRenderer.invoke('pdf-intake:select-file', defaultPath),
+    checkFile: (fullPath) => ipcRenderer.invoke('pdf-intake:check-file', fullPath),
+    openFile: (fullPath) => ipcRenderer.invoke('pdf-intake:open-file', fullPath),
+    showInFolder: (fullPath) => ipcRenderer.invoke('pdf-intake:show-in-folder', fullPath),
     listFolder: (folderPath) => ipcRenderer.invoke('pdf-intake:list-folder', folderPath),
     readFile: (fullPath) => ipcRenderer.invoke('pdf-intake:read-file', fullPath),
     scanFolder: (folderPath) => ipcRenderer.invoke('pdf-intake:scan-folder', folderPath),
@@ -75,6 +79,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     serverUrl: runtime?.openwaConfig?.serverUrl || 'http://localhost:2785',
     sessionId: runtime?.openwaConfig?.sessionId || 'default',
   },
+  checkGithubRelease: (payload) => ipcRenderer.invoke('app:check-github-release', payload),
   saveAndLaunchInstaller: (payload) => ipcRenderer.invoke('app:install-update', payload),
   downloadAndInstallUpdate: (payload) => ipcRenderer.invoke('app:download-install-update', payload),
   cancelUpdateDownload: () => ipcRenderer.invoke('app:cancel-update-download'),

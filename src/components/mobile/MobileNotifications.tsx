@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { AnimatePresence } from 'motion/react';
 import { Bell } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
@@ -10,7 +8,6 @@ import { notificationStatus } from '../../utils/notifications';
 import { handledReminderKeys, reminderKey } from '../../utils/reminderState';
 import { parseCalendarDate, localDateISO } from '../../utils/calendar';
 import { useLocalDay } from '../../hooks/useLocalDay';
-import MobileDialog from './MobileDialog';
 
 const native = () => Capacitor.isNativePlatform();
 const changed = 'mobile-notification-permission';
@@ -19,6 +16,16 @@ const preferenceKey = 'mobile-notification-choice';
 const category = 'mobile-expiry-digest';
 type Permission = 'checking' | 'granted' | 'denied' | 'prompt';
 const labels: Record<RecordType, string> = { insurance: 'Insurance', puc: 'PUC', fitness: 'Fitness', registration: 'Registration', pending: 'Pending fees' };
+let autoPromptedThisSession = false;
+
+function openAndroidNotificationSettings(): boolean {
+  const bridge = (window as unknown as { AndroidThemeBridge?: { openNotificationSettings?: () => void } }).AndroidThemeBridge;
+  if (bridge?.openNotificationSettings) {
+    bridge.openNotificationSettings();
+    return true;
+  }
+  return false;
+}
 
 function usePermission() {
   const [permission, setPermission] = useState<Permission>('checking');
@@ -36,29 +43,52 @@ function usePermission() {
 
 export function MobileNotificationPermission({ inline = false }: { inline?: boolean }) {
   const permission = usePermission();
-  const [dismissed, setDismissed] = useState(() => localStorage.getItem(preferenceKey) !== null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const dismiss = () => { localStorage.setItem(preferenceKey, 'later'); setDismissed(true); };
+
+  // Launch the Android OS notification permission sheet directly in 1 step (no in-app pre-prompt dialog)
+  useEffect(() => {
+    if (inline || !native()) return;
+    if (permission !== 'prompt' || autoPromptedThisSession) return;
+    const saved = localStorage.getItem(preferenceKey);
+    if (saved === 'enabled' || saved === 'prompted') return;
+
+    autoPromptedThisSession = true;
+    void LocalNotifications.requestPermissions()
+      .then((result) => {
+        localStorage.setItem(preferenceKey, result.display === 'granted' ? 'enabled' : 'prompted');
+        window.dispatchEvent(new Event(changed));
+      })
+      .catch(() => {
+        localStorage.setItem(preferenceKey, 'prompted');
+      });
+  }, [inline, permission]);
+
   const request = async () => {
     if (busy) return;
     setBusy(true);
     setMessage('');
     try {
-      if (permission === 'denied' || permission === 'granted') {
-        const bridge = (window as unknown as { AndroidThemeBridge?: { openNotificationSettings?: () => void } }).AndroidThemeBridge;
-        if (bridge?.openNotificationSettings) { bridge.openNotificationSettings(); return; }
+      if ((permission === 'denied' || permission === 'granted') && openAndroidNotificationSettings()) {
+        return;
       }
       const result = await LocalNotifications.requestPermissions();
-      if (result.display === 'granted') { localStorage.setItem(preferenceKey, 'enabled'); setDismissed(true); }
-      else setMessage('Notifications are off. You can enable them in Android app settings.');
+      if (result.display === 'granted') {
+        localStorage.setItem(preferenceKey, 'enabled');
+      } else {
+        localStorage.setItem(preferenceKey, 'prompted');
+        if (result.display === 'denied' && openAndroidNotificationSettings()) {
+          return;
+        }
+        setMessage('Notifications are off. You can enable them in Android app settings.');
+      }
       window.dispatchEvent(new Event(changed));
     } catch { setMessage('Unable to change permission. Open your device’s app notification settings.'); }
     finally { setBusy(false); }
   };
   if (!native()) return null;
   if (inline) return <div className="m-permission-row"><Bell size={20} /><div><strong>System notifications</strong><small>{permission === 'granted' ? 'Expiry summaries enabled' : permission === 'checking' ? 'Checking permission…' : 'Expiry summaries are off'}</small>{message && <small role="status">{message}</small>}</div><button className="glass-button" disabled={busy || permission === 'checking'} onClick={() => void request()}>{busy ? 'Opening…' : permission === 'granted' ? 'Manage' : 'Enable'}</button></div>;
-  return createPortal(<AnimatePresence>{!dismissed && permission === 'prompt' && <MobileDialog label="Enable expiry notifications" onClose={dismiss} origin="center"><div className="m-permission-content"><Bell size={34} /><h2>Stay ahead of renewals</h2><p>Allow system notifications for expiring documents and pending client reminders. A daily summary keeps alerts together.</p>{message && <p role="status">{message}</p>}</div><footer className="m-dialog-footer"><button className="m-form-cancel-btn" onClick={dismiss}>Not now</button><button className="m-form-save-btn" disabled={busy} onClick={() => void request()}>{busy ? 'Opening…' : 'Allow'}</button></footer></MobileDialog>}</AnimatePresence>, document.body);
+  return null;
 }
 
 // OS-scheduled summaries run without leaving the web view or an interval alive.

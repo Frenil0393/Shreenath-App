@@ -75,7 +75,7 @@ export default function AccountSync({ account: a, action, error, onSignIn, onSig
               <p className="text-[11px] opacity-80 mt-0.5">
                 Cloud storage: {formatStorageBytes(a.storageBytes)} / 1 GB (
                 {((a.storageBytes / FIRESTORE_FREE_TIER_BYTES) * 100).toFixed(3)}%)
-                {typeof a.totalRecords === 'number' ? ` · ${a.totalRecords} records` : ''}
+                {typeof a.totalRecords === 'number' ? ` · ${a.totalRecords} records (Both branches)` : ''}
                 {a.storageMode === 'sharded'
                   ? ' · Sharded (Unlimited)'
                   : a.storageMode === 'single-doc'

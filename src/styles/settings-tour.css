@@ -301,7 +301,7 @@
     border-radius: 14px;
     background: var(--desk-panel);
     cursor: pointer;
-    transition: all 0.16s ease;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
   }
   .settings-branch-card:hover {
     background: var(--desk-soft);
@@ -614,14 +614,14 @@
 }
 
 .tour-overlay {
-  --tour-scrim: rgba(0, 0, 0, 0.12);
+  --tour-scrim: rgba(15, 23, 42, 0.52);
   position: fixed;
   inset: 0;
   z-index: 600;
   pointer-events: auto;
 }
 .dark .tour-overlay {
-  --tour-scrim: rgba(0, 0, 0, 0.38);
+  --tour-scrim: rgba(0, 0, 0, 0.68);
 }
 .tour-backdrop-layers {
   position: fixed;
@@ -654,9 +654,10 @@ html[data-win7-vm='true'] .tour-blur-backdrop {
   position: fixed;
   top: 0;
   left: 0;
-  height: 390px;
-  max-height: calc(100vh - 32px);
-  padding: 20px;
+  height: auto;
+  min-height: 280px;
+  max-height: min(410px, calc(100dvh - 32px));
+  padding: 10px 20px 18px;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--apple-hairline);
@@ -664,11 +665,45 @@ html[data-win7-vm='true'] .tour-blur-backdrop {
   background: rgba(255, 255, 255, 0.96);
   color: var(--apple-ink);
   box-shadow:
-    0 24px 60px -12px rgba(15, 23, 42, 0.2),
-    0 8px 22px -6px rgba(15, 23, 42, 0.1),
+    0 24px 60px -12px rgba(15, 23, 42, 0.24),
+    0 8px 22px -6px rgba(15, 23, 42, 0.14),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.72);
   font-family: var(--apple-gu-font);
   will-change: transform;
+}
+.tour-drag-handle {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 2px 0 6px;
+  cursor: grab;
+  touch-action: none;
+  flex-shrink: 0;
+}
+.tour-drag-handle span {
+  width: 38px;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(120, 120, 128, 0.32);
+  transition: background-color 150ms ease, width 150ms ease;
+}
+.dark .tour-drag-handle span {
+  background: rgba(255, 255, 255, 0.26);
+}
+.tour-drag-handle:hover span,
+.tour-panel[data-dragging='true'] .tour-drag-handle span {
+  width: 48px;
+  background: rgba(120, 120, 128, 0.52);
+}
+.dark .tour-drag-handle:hover span,
+.dark .tour-panel[data-dragging='true'] .tour-drag-handle span {
+  background: rgba(255, 255, 255, 0.44);
+}
+.tour-panel[data-dragging='true'],
+.tour-panel[data-dragging='true'] .tour-panel-header,
+.tour-panel[data-dragging='true'] .tour-drag-handle {
+  cursor: grabbing;
+  user-select: none;
 }
 .dark .tour-panel {
   background: rgba(28, 28, 30, 0.96);
@@ -688,6 +723,39 @@ html[data-win7-vm='true'] .tour-blur-backdrop {
   color: var(--apple-muted);
   font-size: 14px;
   flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+@media (max-width: 1023px) {
+  .tour-panel {
+    min-height: 190px;
+    max-height: min(296px, calc(100dvh - 28px));
+    padding: 8px 15px 12px;
+    border-radius: 24px;
+  }
+  .tour-chapter-picker {
+    margin-top: 8px;
+  }
+  .tour-step-content {
+    padding-top: 10px;
+  }
+  .tour-panel h3 {
+    font-size: 17px;
+    margin: 0 0 6px;
+  }
+  .tour-panel p {
+    font-size: 13.5px;
+    line-height: 1.52;
+  }
+  .tour-progress {
+    margin: 4px 0 10px;
+  }
+  .tour-button {
+    min-height: 38px;
+    padding: 6px 14px;
+    font-size: 13.5px;
+  }
 }
 .tour-panel-header > span {
   display: flex;

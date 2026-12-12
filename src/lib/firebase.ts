@@ -11,6 +11,10 @@ import {
   Firestore,
   enableIndexedDbPersistence,
   getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
 } from 'firebase/firestore';
 
 const readEmbeddedConfig = (): Partial<FirebaseOptions> | null => {
@@ -67,7 +71,31 @@ if (hasMandatoryConfig) {
   const existingApps = getApps();
   app = existingApps.length ? existingApps[0] : initializeApp(firebaseConfig);
   auth = getAuth(app);
-  firestore = getFirestore(app);
+
+  // Use adaptive long-polling fallback alongside WebChannel + multi-tab persistent cache so
+  // live onSnapshot streams work reliably behind Windows 7 / office NATs and mobile WebViews.
+  const initFirestoreWithTransport = (): Firestore => {
+    try {
+      return initializeFirestore(app!, {
+        experimentalAutoDetectLongPolling: true,
+        localCache:
+          typeof window !== 'undefined'
+            ? persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+            : memoryLocalCache(),
+      });
+    } catch (initError) {
+      const existingFs = getFirestore(app!);
+      if (typeof window !== 'undefined') {
+        // Fallback if Firestore was already initialized in Vite HMR or persistent cache failed
+        const msg = initError instanceof Error ? initError.message : String(initError);
+        if (!/already been called/i.test(msg)) {
+          void enableIndexedDbPersistence(existingFs).catch(() => undefined);
+        }
+      }
+      return existingFs;
+    }
+  };
+  firestore = initFirestoreWithTransport();
 
   if (typeof window !== 'undefined') {
     // Configure auth persistence (browser local first, fallback to IndexedDB for native web-views)
@@ -79,19 +107,6 @@ if (hasMandatoryConfig) {
         console.warn('Failed to set Firebase auth persistence, falling back to default.', error);
         persistenceErrorLogged = true;
       }
-    });
-
-    // Enable offline persistence for Firestore where supported
-    enableIndexedDbPersistence(firestore).catch((error: unknown) => {
-      const code = (error as { code?: string } | null | undefined)?.code;
-      if (code === 'failed-precondition' || code === 'unimplemented') {
-        if (!persistenceErrorLogged) {
-          console.warn('Firestore offline persistence unavailable in this environment. Continuing without it.');
-          persistenceErrorLogged = true;
-        }
-        return;
-      }
-      console.error('Failed to enable Firestore persistence', error);
     });
 
     persistenceConfigured = true;

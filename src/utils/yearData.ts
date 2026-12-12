@@ -266,6 +266,38 @@ export const canonicalizeYearData = (input: YearData[] | undefined | null): Year
   return result;
 };
 
+const yearDigestCache = new WeakMap<YearData, { recordsRef: YearData['records']; year: string; digest: string }>();
+
+function fastHash64(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 255);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+}
+
 export const computeYearDataHash = (value: YearData[]): string => {
-  return JSON.stringify(value);
+  if (!Array.isArray(value) || value.length === 0) return 'empty';
+  const parts: string[] = new Array(value.length);
+  for (let i = 0; i < value.length; i++) {
+    const yearEntry = value[i];
+    const cached = yearDigestCache.get(yearEntry);
+    if (cached && cached.recordsRef === yearEntry.records && cached.year === yearEntry.year) {
+      parts[i] = `${yearEntry.year}@${yearEntry.records.length}:${cached.digest}`;
+      continue;
+    }
+    const digest = fastHash64(JSON.stringify(yearEntry.records));
+    yearDigestCache.set(yearEntry, {
+      recordsRef: yearEntry.records,
+      year: yearEntry.year,
+      digest,
+    });
+    parts[i] = `${yearEntry.year}@${yearEntry.records.length}:${digest}`;
+  }
+  return parts.join('|');
 };

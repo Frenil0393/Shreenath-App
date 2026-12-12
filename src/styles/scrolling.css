@@ -25,7 +25,9 @@ html,
     .notification-list,
     .settings-list,
     .anchored-popover,
-    .glass-editor-body
+    .glass-editor-body,
+    .ledger-grid-scroll,
+    .ledger-composer-card
   ) {
     scrollbar-width: thin;
     scrollbar-color: #92929866 transparent;
@@ -36,7 +38,9 @@ html,
     .notification-list,
     .settings-list,
     .anchored-popover,
-    .glass-editor-body
+    .glass-editor-body,
+    .ledger-grid-scroll,
+    .ledger-composer-card
   )::-webkit-scrollbar {
     display: block;
     width: 6px;
@@ -48,7 +52,9 @@ html,
     .notification-list,
     .settings-list,
     .anchored-popover,
-    .glass-editor-body
+    .glass-editor-body,
+    .ledger-grid-scroll,
+    .ledger-composer-card
   )::-webkit-scrollbar-track {
     background: transparent;
   }
@@ -58,7 +64,9 @@ html,
     .notification-list,
     .settings-list,
     .anchored-popover,
-    .glass-editor-body
+    .glass-editor-body,
+    .ledger-grid-scroll,
+    .ledger-composer-card
   )::-webkit-scrollbar-thumb {
     background: #92929866;
     border-radius: 999px;
@@ -71,7 +79,9 @@ html,
       .notification-list,
       .settings-list,
       .anchored-popover,
-      .glass-editor-body
+      .glass-editor-body,
+      .ledger-grid-scroll,
+      .ledger-composer-card
     )::-webkit-scrollbar-thumb:hover {
     background-color: #929298aa;
   }

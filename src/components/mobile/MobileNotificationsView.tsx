@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect, useLayoutEffect } from "react";
+import { memo, useDeferredValue, useMemo, useRef, useState, useEffect, useLayoutEffect } from "react";
 import { animate, AnimatePresence, motion, useMotionValue, usePresence, useReducedMotion } from "motion/react";
 import {
   ArrowUpDown,
@@ -183,8 +183,9 @@ function SortBackdrop({ onClose }: { onClose: () => void }) {
   );
 }
 
-export default function MobileNotificationsView(p: MobileNotificationsViewProps) {
+function MobileNotificationsView(p: MobileNotificationsViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [activeSort, setActiveSort] = useState<string>("earliest");
   const [sentSort, setSentSort] = useState<string>("newest");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -232,7 +233,7 @@ export default function MobileNotificationsView(p: MobileNotificationsViewProps)
           .filter(
             (item) =>
               (selectedCategory === "all" || item.recordType === selectedCategory) &&
-              matches(searchQuery, [
+              matches(deferredSearchQuery, [
                 item.vehicleNumber,
                 item.clientName,
                 item.phoneNumber,
@@ -250,7 +251,7 @@ export default function MobileNotificationsView(p: MobileNotificationsViewProps)
           }),
       }))
       .filter((bucket) => bucket.items.length > 0);
-  }, [p.buckets, selectedCategory, searchQuery, activeSort]);
+  }, [p.buckets, selectedCategory, deferredSearchQuery, activeSort]);
 
   // Filter & sort for Sent history
   const filteredGroups = useMemo(() => {
@@ -262,7 +263,7 @@ export default function MobileNotificationsView(p: MobileNotificationsViewProps)
             (item) =>
               (selectedCategory === "all" || item.recordType === selectedCategory) &&
               (selectedChannel === "all" || item.channel === selectedChannel) &&
-              matches(searchQuery, [
+              matches(deferredSearchQuery, [
                 item.vehicleNumber,
                 item.clientName,
                 item.phoneNumber,
@@ -280,7 +281,7 @@ export default function MobileNotificationsView(p: MobileNotificationsViewProps)
       }))
       .filter((group) => group.items.length > 0)
       .sort((a, b) => (Date.parse(a.dateKey) - Date.parse(b.dateKey)) * (sentSort === "oldest" ? 1 : -1));
-  }, [p.groups, selectedCategory, selectedChannel, searchQuery, sentSort]);
+  }, [p.groups, selectedCategory, selectedChannel, deferredSearchQuery, sentSort]);
 
   const dueTotalCount = filteredBuckets.reduce((sum, b) => sum + b.items.length, 0);
   const sentTotalCount = filteredGroups.reduce((sum, g) => sum + g.items.length, 0);
@@ -351,7 +352,7 @@ export default function MobileNotificationsView(p: MobileNotificationsViewProps)
       </AnimatePresence>
 
       {/* 1. Header Segmented Control */}
-      <div className="m-notifications-header">
+      <div className="m-notifications-header" data-tour-id="tour-notifications-list">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
             <h1 className="text-[20px] font-bold tracking-tight text-black dark:text-white">
@@ -391,7 +392,7 @@ export default function MobileNotificationsView(p: MobileNotificationsViewProps)
       </div>
 
       {/* 2. Scrollable Cards List */}
-      <div ref={scrollRef} className="m-notification-scroll" data-tour-id="tour-notifications-list" onScroll={onScroll}>
+      <div ref={scrollRef} className="m-notification-scroll" onScroll={onScroll}>
         {p.viewMode === "active" ? (
           /* --- DUE REMINDERS LIST --- */
           filteredBuckets.length ? (
@@ -934,3 +935,5 @@ export default function MobileNotificationsView(p: MobileNotificationsViewProps)
     </div>
   );
 }
+
+export default memo(MobileNotificationsView);

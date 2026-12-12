@@ -136,48 +136,94 @@ export function selectOpenWASession(sessions: OpenWASession[], configuredId = 'd
   return sessions.find((session) => session.id === id) || sessions.find((session) => session.name === id);
 }
 
-export async function getOpenWAConnection(config: OpenWAConnectionConfig, timeout = 8000) {
-  const { response, data } = await openWARequest<OpenWASession[] | { value: OpenWASession[] }>(
-    config,
-    '/sessions',
-    {},
-    timeout,
-  );
-  if (!response.ok) throw new Error(openWAError(response, data));
-  const sessions = Array.isArray(data) ? data : data?.value;
-  if (!Array.isArray(sessions)) throw new Error('OpenWA returned an invalid session list.');
-  let session = selectOpenWASession(sessions, config.sessionId);
-  // A recreated local session gets a new UUID/name. Recover only when there is
-  // exactly one account on this PC; never choose between accounts or remote servers.
-  if (!session && sessions.length === 1 && sessionReady(sessions[0])) {
-    if (isLocalOpenWAUrl(resolveDesktopOpenWAServerUrl(config.url))) session = sessions[0];
-  }
+export interface OpenWAConnectionResult {
+  session: OpenWASession | undefined;
+  ready: boolean;
+  message: string;
+}
 
-  const shouldAutoStart = config.autoStart !== false;
-  if (sessions.length === 0 && shouldAutoStart) {
-    const targetName = config.sessionId && config.sessionId !== 'default' ? config.sessionId : 'default';
-    void createAndStartOpenWASession(config, targetName);
-  } else if (session && shouldAutoStart) {
-    const st = session.status?.toLowerCase();
-    const loggedOut = (session.lastError || '').toUpperCase().includes('LOGOUT');
-    if (st === 'created' || st === 'disconnected' || st === 'stopped' || (st === 'failed' && !loggedOut)) {
-      void startOpenWASession(config, session.id);
+const CONNECTION_CACHE_TTL_MS = 2500;
+const openwaConnectionCache = new Map<string, { expiresAt: number; value: OpenWAConnectionResult }>();
+const openwaConnectionInFlight = new Map<string, Promise<OpenWAConnectionResult>>();
+
+function connectionCacheKey(config: OpenWAConnectionConfig): string {
+  const url = resolveDesktopOpenWAServerUrl(config.url);
+  const sessionId = (config.sessionId || 'default').trim() || 'default';
+  return `${url}::${sessionId}::${config.autoStart !== false ? '1' : '0'}`;
+}
+
+export async function getOpenWAConnection(
+  config: OpenWAConnectionConfig,
+  timeout = 8000,
+  forceRefresh = false,
+): Promise<OpenWAConnectionResult> {
+  const cacheKey = connectionCacheKey(config);
+  const now = Date.now();
+  if (!forceRefresh) {
+    const cached = openwaConnectionCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
+    const existingFlight = openwaConnectionInFlight.get(cacheKey);
+    if (existingFlight) {
+      return existingFlight;
     }
   }
 
-  const ready = !!session && sessionReady(session);
-  const waitingForQr = session?.status?.toLowerCase() === 'qr_ready';
-  const isInitializing = session?.status?.toLowerCase() === 'initializing';
-  const message = ready && session
-    ? `WhatsApp connected · ${session.name || session.id}`
-    : waitingForQr
-      ? 'Scan the QR code in OpenWA → Sessions to connect WhatsApp.'
-      : isInitializing
-        ? 'WhatsApp session is starting…'
-        : session
-          ? session.lastError || `WhatsApp session is ${session.status}. Reconnect it in OpenWA.`
-          : config.sessionId && config.sessionId !== 'default'
-            ? 'The configured WhatsApp session was not found. Check its ID or name.'
-            : 'Starting WhatsApp session…';
-  return { session, ready, message };
+  const run = (async (): Promise<OpenWAConnectionResult> => {
+    const { response, data } = await openWARequest<OpenWASession[] | { value: OpenWASession[] }>(
+      config,
+      '/sessions',
+      {},
+      timeout,
+    );
+    if (!response.ok) throw new Error(openWAError(response, data));
+    const sessions = Array.isArray(data) ? data : data?.value;
+    if (!Array.isArray(sessions)) throw new Error('OpenWA returned an invalid session list.');
+    let session = selectOpenWASession(sessions, config.sessionId);
+    // A recreated local session gets a new UUID/name. Recover only when there is
+    // exactly one account on this PC; never choose between accounts or remote servers.
+    if (!session && sessions.length === 1 && sessionReady(sessions[0])) {
+      if (isLocalOpenWAUrl(resolveDesktopOpenWAServerUrl(config.url))) session = sessions[0];
+    }
+
+    const shouldAutoStart = config.autoStart !== false;
+    if (sessions.length === 0 && shouldAutoStart) {
+      const targetName = config.sessionId && config.sessionId !== 'default' ? config.sessionId : 'default';
+      void createAndStartOpenWASession(config, targetName);
+    } else if (session && shouldAutoStart) {
+      const st = session.status?.toLowerCase();
+      const loggedOut = (session.lastError || '').toUpperCase().includes('LOGOUT');
+      if (st === 'created' || st === 'disconnected' || st === 'stopped' || (st === 'failed' && !loggedOut)) {
+        void startOpenWASession(config, session.id);
+      }
+    }
+
+    const ready = !!session && sessionReady(session);
+    const waitingForQr = session?.status?.toLowerCase() === 'qr_ready';
+    const isInitializing = session?.status?.toLowerCase() === 'initializing';
+    const message = ready && session
+      ? `WhatsApp connected · ${session.name || session.id}`
+      : waitingForQr
+        ? 'Scan the QR code in OpenWA → Sessions to connect WhatsApp.'
+        : isInitializing
+          ? 'WhatsApp session is starting…'
+          : session
+            ? session.lastError || `WhatsApp session is ${session.status}. Reconnect it in OpenWA.`
+            : config.sessionId && config.sessionId !== 'default'
+              ? 'The configured WhatsApp session was not found. Check its ID or name.'
+              : 'Starting WhatsApp session…';
+    const result = { session, ready, message };
+    openwaConnectionCache.set(cacheKey, { expiresAt: Date.now() + CONNECTION_CACHE_TTL_MS, value: result });
+    return result;
+  })();
+
+  openwaConnectionInFlight.set(cacheKey, run);
+  try {
+    return await run;
+  } finally {
+    if (openwaConnectionInFlight.get(cacheKey) === run) {
+      openwaConnectionInFlight.delete(cacheKey);
+    }
+  }
 }

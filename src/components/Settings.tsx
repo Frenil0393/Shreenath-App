@@ -1,12 +1,8 @@
 import { MobileNotificationPermission } from './mobile/MobileNotifications';
-import SettingsView from './desktop/SettingsView';
-import MobileSettingsView from './mobile/MobileSettingsView';
 import AccountSync from './desktop/AccountSync';
-import ExportPdfModal from './ExportPdfModal';
-import UpdateModal from './UpdateModal';
 import { checkForAppUpdate, type AppUpdateInfo } from '../services/appUpdateService';
 import { useDesktopLayout } from '../hooks/useDesktopLayout';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import {
@@ -24,12 +20,18 @@ import {
   type YearData,
 } from '../types';
 import IOSDialog from './IosDialog';
+import WorkspaceLoader from './WorkspaceLoader';
 import { requestStoragePermission } from '../utils/permissions';
-import { SHARED_BACKUP_SUBFOLDER, SHARED_DOWNLOAD_FOLDER_LABEL } from '../utils/exportRecords';
+import { SHARED_BACKUP_SUBFOLDER, SHARED_DOWNLOAD_FOLDER_LABEL } from '../utils/exportPaths';
 import { buildFullAppBackup, restoreFullAppBackup } from '../utils/backupPayload';
 import type { SyncStatus } from '../hooks/useYearDataSync';
 import type { SharedAuthStatus } from '../hooks/useSharedAuth';
 import type { CloudStorageMode } from '../services/firestoreShards';
+
+const SettingsView = lazy(() => import('./desktop/SettingsView'));
+const MobileSettingsView = lazy(() => import('./mobile/MobileSettingsView'));
+const ExportPdfModal = lazy(() => import('./ExportPdfModal'));
+const UpdateModal = lazy(() => import('./UpdateModal'));
 
 interface SettingsProps {
   settings: SettingsType;
@@ -94,9 +96,23 @@ const Settings: React.FC<SettingsProps> = ({
   const accountActionInFlight = useRef(false);
   const [accountActionError, setAccountActionError] = useState<string | null>(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [hasOpenedExportModal, setHasOpenedExportModal] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const [hasOpenedUpdateModal, setHasOpenedUpdateModal] = useState(false);
+
+  useEffect(() => {
+    if (isExportModalOpen && !hasOpenedExportModal) {
+      setHasOpenedExportModal(true);
+    }
+  }, [isExportModalOpen, hasOpenedExportModal]);
+
+  useEffect(() => {
+    if (isUpdateModalOpen && !hasOpenedUpdateModal) {
+      setHasOpenedUpdateModal(true);
+    }
+  }, [isUpdateModalOpen, hasOpenedUpdateModal]);
 
   const handleManualCheckUpdates = async () => {
     if (checkingUpdates) return;
@@ -106,6 +122,11 @@ const Settings: React.FC<SettingsProps> = ({
       if (res.hasUpdate) {
         setUpdateInfo(res);
         setIsUpdateModalOpen(true);
+      } else if (res.error) {
+        showAlert(
+          'Check Failed',
+          `Could not connect to GitHub releases (${res.error}). Please check your internet connection and try again.`
+        );
       } else {
         showAlert(
           'Up to Date',
@@ -580,12 +601,20 @@ const Settings: React.FC<SettingsProps> = ({
       return;
     }
 
-    const nextList = [...yearDataList, { year: trimmedYear, records: [] }].sort((a, b) => b.year.localeCompare(a.year));
-    onYearDataChange(nextList);
-    onUpdateSettings({
-      ...settings,
-      activeYear: trimmedYear,
+    let added = false;
+    onYearDataChange((prev) => {
+      if (prev.some((item) => item.year === trimmedYear)) {
+        return prev;
+      }
+      added = true;
+      return [...prev, { year: trimmedYear, records: [] }].sort((a, b) => b.year.localeCompare(a.year));
     });
+    if (added) {
+      onUpdateSettings({
+        ...settings,
+        activeYear: trimmedYear,
+      });
+    }
     setYearInput('');
   };
 
@@ -602,14 +631,17 @@ const Settings: React.FC<SettingsProps> = ({
       'Delete Year',
       confirmMessage,
       () => {
-        const nextList = yearDataList.filter((item) => item.year !== year);
-        onYearDataChange(nextList);
+        let nextFallback = '';
+        onYearDataChange((prev) => {
+          const nextList = prev.filter((item) => item.year !== year);
+          nextFallback = nextList[0]?.year ?? '';
+          return nextList;
+        });
 
         if ((settings.activeYear ?? '') === year) {
-          const fallbackYear = nextList[0]?.year ?? '';
           onUpdateSettings({
             ...settings,
-            activeYear: fallbackYear,
+            activeYear: nextFallback,
           });
         }
       },
@@ -722,9 +754,9 @@ const Settings: React.FC<SettingsProps> = ({
 
   return (
     <>
-
-      {isDesktop ? (
-        <SettingsView
+      <Suspense fallback={<WorkspaceLoader />}>
+        {isDesktop ? (
+          <SettingsView
           theme={settings.theme}
           onTheme={handleThemeChange}
           activeBranch={activeBranch}
@@ -856,7 +888,8 @@ const Settings: React.FC<SettingsProps> = ({
           checkingUpdates={checkingUpdates}
           onCheckForUpdates={handleManualCheckUpdates}
         />
-      )}
+        )}
+      </Suspense>
 
       <IOSDialog
         isOpen={dialog.isOpen}
@@ -870,22 +903,30 @@ const Settings: React.FC<SettingsProps> = ({
         destructive={dialog.destructive}
       />
 
-      <ExportPdfModal
-        isOpen={isExportModalOpen}
-        onClose={() => setIsExportModalOpen(false)}
-        yearDataList={yearDataList}
-        activeYear={settings.activeYear}
-        activeBranch={activeBranch}
-        onSuccessMessage={(msg) => showAlert('Export Complete', msg)}
-      />
+      {(hasOpenedExportModal || isExportModalOpen) && (
+        <Suspense fallback={null}>
+          <ExportPdfModal
+            isOpen={isExportModalOpen}
+            onClose={() => setIsExportModalOpen(false)}
+            yearDataList={yearDataList}
+            activeYear={settings.activeYear}
+            activeBranch={activeBranch}
+            onSuccessMessage={(msg) => showAlert('Export Complete', msg)}
+          />
+        </Suspense>
+      )}
 
-      <UpdateModal
-        isOpen={isUpdateModalOpen}
-        updateInfo={updateInfo}
-        onClose={() => setIsUpdateModalOpen(false)}
-      />
+      {(hasOpenedUpdateModal || isUpdateModalOpen) && (
+        <Suspense fallback={null}>
+          <UpdateModal
+            isOpen={isUpdateModalOpen}
+            updateInfo={updateInfo}
+            onClose={() => setIsUpdateModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </>
   );
 };
 
-export default Settings;
+export default memo(Settings);

@@ -95,22 +95,13 @@ export function useWidgetSync({
   onRouteRef.current = onWidgetRoute;
   const onActionsRef = useRef(onWidgetActions);
   onActionsRef.current = onWidgetActions;
+  const isAndroidWidgetHost = Capacitor.isNativePlatform() || Boolean(getAndroidWidgetBridge());
 
-  const snapshot = useMemo(
-    () =>
-      buildWidgetSnapshot({
-        yearDataList,
-        expiringNotifications,
-        pendingRecords,
-        activeBranch,
-        activeYear,
-        templates,
-        signature,
-        theme,
-        leadDays,
-      }),
-    // Include notificationDay so midnight date transitions recompute cleanly
-    [
+  const snapshot = useMemo(() => {
+    if (!isAndroidWidgetHost) {
+      return null;
+    }
+    return buildWidgetSnapshot({
       yearDataList,
       expiringNotifications,
       pendingRecords,
@@ -120,27 +111,45 @@ export function useWidgetSync({
       signature,
       theme,
       leadDays,
-      notificationDay,
-    ],
-  );
+    });
+    // Include notificationDay so midnight date transitions recompute cleanly
+  }, [
+    isAndroidWidgetHost,
+    yearDataList,
+    expiringNotifications,
+    pendingRecords,
+    activeBranch,
+    activeYear,
+    templates,
+    signature,
+    theme,
+    leadDays,
+    notificationDay,
+  ]);
 
   // Exclude updatedAt from equality fingerprint to avoid redundant native broadcasts
   const fingerprint = useMemo(() => {
+    if (!snapshot) return '';
     const { updatedAt: _omit, ...stable } = snapshot;
     return JSON.stringify(stable);
   }, [snapshot]);
 
-  const latestPayloadRef = useRef('');
-  latestPayloadRef.current = JSON.stringify(snapshot);
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const fingerprintRef = useRef(fingerprint);
+  fingerprintRef.current = fingerprint;
   const lastSyncedFingerprintRef = useRef('');
 
   const pushToAndroid = (force = false) => {
-    const payload = latestPayloadRef.current;
+    const currentSnapshot = snapshotRef.current;
+    if (!isAndroidWidgetHost || !currentSnapshot) return;
+    const fp = fingerprintRef.current;
+    if (!force && lastSyncedFingerprintRef.current === fp) return;
+    const payload = JSON.stringify(currentSnapshot);
     if (!payload) return;
-    if (!force && lastSyncedFingerprintRef.current === fingerprint) return;
 
     if (hasNativeWidgetPlugin()) {
-      lastSyncedFingerprintRef.current = fingerprint;
+      lastSyncedFingerprintRef.current = fp;
       void NativeWidgetBridge.syncWidgetState({ json: payload }).catch(() => {
         const legacy = getAndroidWidgetBridge();
         if (legacy?.syncWidgetState) {
@@ -154,7 +163,7 @@ export function useWidgetSync({
     if (!bridge?.syncWidgetState) return;
     try {
       bridge.syncWidgetState(payload);
-      lastSyncedFingerprintRef.current = fingerprint;
+      lastSyncedFingerprintRef.current = fp;
     } catch (error) {
       console.warn('[WidgetSync] Failed to push widget snapshot:', error);
     }
@@ -162,15 +171,17 @@ export function useWidgetSync({
 
   // Sync immediately (micro-debounced) whenever data/branch/day/pending policies change
   useEffect(() => {
+    if (!isAndroidWidgetHost) return;
     const timer = window.setTimeout(() => {
       pushToAndroid(false);
     }, 80);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fingerprint]);
+  }, [isAndroidWidgetHost, fingerprint]);
 
   // Flush synchronously when backgrounding and consume widget launch routes on resume/startup
   useEffect(() => {
+    if (!isAndroidWidgetHost) return;
     let lastDispatchedRoute = '';
     let lastDispatchedAt = 0;
 

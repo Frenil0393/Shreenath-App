@@ -116,26 +116,76 @@ export const usePendingInsuranceSync = (
     let isSubscribed = true;
     let unsubscribe: (() => void) | null = null;
     let retryTimer: number | undefined;
+    let fallbackVerifyTimer: number | undefined;
     let attached = false;
 
     const connect = async () => {
       if (!isSubscribed || attached) return;
-      setStatus('connecting');
       try {
         if (!firebaseAuth?.currentUser && !hasSharedAuthCredentials()) {
           setStatus('offline');
           return;
         }
-        await ensureSharedUser();
+        if (!firebaseAuth?.currentUser) {
+          setStatus('connecting');
+          await ensureSharedUser();
+        }
         if (!isSubscribed) return;
 
         unsubscribe?.();
         attached = true;
+        let serverVerifyTriggered = false;
+        let hasServerConfirmed = false;
         unsubscribe = subscribeToRemotePendingInsurance(
           (payload) => {
             if (!isSubscribed) return;
-            if (payload.fromCache && payload.records.length === 0 && typeof navigator !== 'undefined' && navigator.onLine) {
+            const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+            if (payload.hasPendingWrites && isOnline) {
               return;
+            }
+            if (payload.fromCache && isOnline) {
+              if (!hasServerConfirmed) {
+                if (payload.records.length === 0) {
+                  if (!serverVerifyTriggered) {
+                    serverVerifyTriggered = true;
+                    void fetchRemotePendingInsurance(branchId, { fromServer: true })
+                      .then((fresh) => {
+                        if (!isSubscribed || !fresh) return;
+                        hasServerConfirmed = true;
+                        setPendingRecords(fresh.records);
+                        currentRecordsRef.current = fresh.records;
+                        persistToLocalStorage(branchId, fresh.records);
+                        setStatus('online');
+                      })
+                      .catch(() => {});
+                  }
+                  return;
+                }
+                if (!serverVerifyTriggered && fallbackVerifyTimer === undefined) {
+                  fallbackVerifyTimer = window.setTimeout(() => {
+                    fallbackVerifyTimer = undefined;
+                    if (isSubscribed && !hasServerConfirmed && !serverVerifyTriggered) {
+                      serverVerifyTriggered = true;
+                      void fetchRemotePendingInsurance(branchId, { fromServer: true })
+                        .then((fresh) => {
+                          if (!isSubscribed || !fresh) return;
+                          hasServerConfirmed = true;
+                          setPendingRecords(fresh.records);
+                          currentRecordsRef.current = fresh.records;
+                          persistToLocalStorage(branchId, fresh.records);
+                          setStatus('online');
+                        })
+                        .catch(() => {});
+                    }
+                  }, 3500);
+                }
+              }
+            } else {
+              hasServerConfirmed = true;
+              if (fallbackVerifyTimer !== undefined) {
+                clearTimeout(fallbackVerifyTimer);
+                fallbackVerifyTimer = undefined;
+              }
             }
             setPendingRecords(payload.records);
             currentRecordsRef.current = payload.records;
@@ -174,6 +224,7 @@ export const usePendingInsuranceSync = (
     return () => {
       isSubscribed = false;
       if (retryTimer !== undefined) clearTimeout(retryTimer);
+      if (fallbackVerifyTimer !== undefined) clearTimeout(fallbackVerifyTimer);
       window.removeEventListener('online', onOnline);
       unsubscribe?.();
     };

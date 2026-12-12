@@ -181,9 +181,9 @@ function PopoverSurface({ anchor, onClose, label, width, className = '', childre
     if (dialogContainer) observer.observe(dialogContainer);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
     window.addEventListener('resize', scheduleViewport);
-    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('scroll', schedule, { capture: true, passive: true });
     window.visualViewport?.addEventListener('resize', scheduleViewport);
-    window.visualViewport?.addEventListener('scroll', schedule);
+    window.visualViewport?.addEventListener('scroll', schedule, { passive: true });
     const focusFrame = requestAnimationFrame(() => {
       const target = element.querySelector<HTMLElement>(
         '[data-initial-focus], [aria-selected="true"], [data-date][tabindex="0"]',
@@ -231,7 +231,7 @@ function PopoverSurface({ anchor, onClose, label, width, className = '', childre
       probe.remove();
       observer.disconnect();
       window.removeEventListener('resize', scheduleViewport);
-      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('scroll', schedule, { capture: true });
       window.visualViewport?.removeEventListener('resize', scheduleViewport);
       window.visualViewport?.removeEventListener('scroll', schedule);
       document.removeEventListener('pointerdown', outside, true);

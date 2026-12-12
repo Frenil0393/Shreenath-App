@@ -53,7 +53,7 @@ const backgroundService = createBackgroundService({
   nativeTheme,
   baseDir: __dirname,
 });
-const pdfIntakeService = createPdfIntakeService({ ipcMain, dialog, BrowserWindow });
+const pdfIntakeService = createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell });
 
 const USE_CUSTOM_WINDOW_FRAME = process.platform === 'win32';
 
@@ -184,7 +184,7 @@ function createWindow({ show = true } = {}) {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false,
+      backgroundThrottling: !show,
     },
   });
 
@@ -202,6 +202,29 @@ function createWindow({ show = true } = {}) {
 
   // Load the Vite-built index.html from the dist folder
   const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
+  let lastCrashReloadAt = 0;
+
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error('[Electron] did-fail-load:', errorCode, errorDescription, validatedURL);
+  });
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[Electron] render-process-gone:', details?.reason, details?.exitCode);
+    const now = Date.now();
+    if (details?.reason !== 'clean-exit' && !win.isDestroyed() && now - lastCrashReloadAt > 30000) {
+      lastCrashReloadAt = now;
+      setTimeout(() => {
+        if (!win.isDestroyed()) {
+          win.loadFile(indexPath).catch(() => {});
+        }
+      }, 250);
+    }
+  });
+
+  win.on('unresponsive', () => {
+    console.warn('[Electron] BrowserWindow became unresponsive');
+  });
+
   win.loadFile(indexPath).catch((err) => {
     console.error('Failed to load index.html', err);
   });
@@ -259,6 +282,14 @@ app.whenReady().then(async () => {
     else backgroundService.showMainWindow();
   });
 
+  if (startHidden) {
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 3500);
+      t.unref?.();
+    });
+    if (waShuttingDown || backgroundService.isQuitting()) return;
+  }
+
   // Start local OpenWA server asynchronously unless one is already healthy on the active port
   try {
     const destOpenWAFolder = path.join(app.getPath('userData'), 'OpenWA');
@@ -312,35 +343,47 @@ app.whenReady().then(async () => {
         cwd: resolvedCwd,
       });
 
+      let logStream = null;
+      try {
+        logStream = fsLib.createWriteStream(logFilePath, { flags: 'a' });
+        logStream.on('error', () => {});
+      } catch {
+        logStream = null;
+      }
+      const writeLogLine = (line) => {
+        if (logStream && !logStream.destroyed && !logStream.writableEnded) {
+          try {
+            logStream.write(line);
+          } catch {}
+        }
+      };
+
       if (waServerProcess.stdout) {
         waServerProcess.stdout.on('data', (data) => {
-          try {
-            fsLib.appendFileSync(logFilePath, `[INFO] ${data.toString()}`);
-          } catch (e) {}
-          console.log(`[OpenWA Out] ${data.toString().trim()}`);
+          const text = data.toString();
+          writeLogLine(`[INFO] ${text}`);
+          console.log(`[OpenWA Out] ${text.trim()}`);
         });
       }
 
       if (waServerProcess.stderr) {
         waServerProcess.stderr.on('data', (data) => {
-          try {
-            fsLib.appendFileSync(logFilePath, `[ERROR] ${data.toString()}`);
-          } catch (e) {}
-          console.error(`[OpenWA Err] ${data.toString().trim()}`);
+          const text = data.toString();
+          writeLogLine(`[ERROR] ${text}`);
+          console.error(`[OpenWA Err] ${text.trim()}`);
         });
       }
 
       waServerProcess.on('error', (err) => {
-        try {
-          fsLib.appendFileSync(logFilePath, `[FATAL PROCESS ERROR] ${err.message}\n`);
-        } catch (e) {}
+        writeLogLine(`[FATAL PROCESS ERROR] ${err.message}\n`);
         console.error('[OpenWA Process Error]', err);
       });
 
       waServerProcess.on('exit', (code, signal) => {
+        writeLogLine(`[PROCESS EXIT] Code: ${code}, Signal: ${signal}\n`);
         try {
-          fsLib.appendFileSync(logFilePath, `[PROCESS EXIT] Code: ${code}, Signal: ${signal}\n`);
-        } catch (e) {}
+          logStream?.end();
+        } catch {}
         console.log(`[OpenWA Exit] Code: ${code}, Signal: ${signal}`);
         if (waServerProcess && code !== null) {
           waServerProcess = null;

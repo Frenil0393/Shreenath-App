@@ -1,7 +1,7 @@
 import SearchField from './SearchField';
 import MobileNotificationTabs from '../mobile/MobileNotificationTabs';
 import ScrollToTopButton from '../ScrollToTopButton';
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useDeferredValue, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Send, Trash2, AlertCircle, Bell, ExternalLink, Phone } from 'lucide-react';
 import { CheckmarkCircle } from '../icons/Checkmark';
 import { WhatsAppIcon, SmsIcon } from '../icons/MessagingIcons';
@@ -36,7 +36,12 @@ const categories = [
   ['registration', 'Registration'],
   ['pending', 'Pending fees'],
 ];
-const dateLabel = (date: Date) => date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const desktopNotifDateFormatter = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const dateLabel = (date: Date) => desktopNotifDateFormatter.format(date);
 const matches = (query: string, fields: (string | undefined)[]) =>
   fields.join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 
@@ -123,12 +128,14 @@ function Empty({ history, filtered }: { history?: boolean; filtered: boolean }) 
     </div>
   );
 }
-export default function NotificationsView(p: Props) {
+function NotificationsView(p: Props) {
   const [dueQuery, setDueQuery] = useState('');
+  const deferredDueQuery = useDeferredValue(dueQuery);
   const [dueType, setDueType] = useState('all');
   const [duePeriod, setDuePeriod] = useState('all');
   const [dueSort, setDueSort] = useState('earliest');
   const [sentQuery, setSentQuery] = useState('');
+  const deferredSentQuery = useDeferredValue(sentQuery);
   const [sentType, setSentType] = useState('all');
   const [channel, setChannel] = useState('all');
   const [outcome, setOutcome] = useState('all');
@@ -145,7 +152,7 @@ export default function NotificationsView(p: Props) {
             .filter(
               (item) =>
                 (dueType === 'all' || item.recordType === dueType) &&
-                matches(dueQuery, [
+                matches(deferredDueQuery, [
                   item.vehicleNumber,
                   item.clientName,
                   item.phoneNumber,
@@ -160,7 +167,7 @@ export default function NotificationsView(p: Props) {
             ),
         }))
         .filter((bucket) => bucket.items.length),
-    [p.buckets, dueType, duePeriod, dueQuery, dueSort],
+    [p.buckets, dueType, duePeriod, deferredDueQuery, dueSort],
   );
   const groups = useMemo(
     () =>
@@ -178,7 +185,7 @@ export default function NotificationsView(p: Props) {
                     : outcome === 'opened'
                       ? !item.deliveryStatus || item.deliveryStatus === 'opened'
                       : item.deliveryStatus === outcome)) &&
-                matches(sentQuery, [
+                matches(deferredSentQuery, [
                   item.vehicleNumber,
                   item.clientName,
                   item.phoneNumber,
@@ -194,7 +201,7 @@ export default function NotificationsView(p: Props) {
         }))
         .filter((group) => group.items.length)
         .sort((a, b) => (Date.parse(a.dateKey) - Date.parse(b.dateKey)) * (sentSort === 'oldest' ? 1 : -1)),
-    [p.groups, sentType, channel, outcome, sentQuery, sentSort],
+    [p.groups, sentType, channel, outcome, deferredSentQuery, sentSort],
   );
   const dueCount = buckets.reduce((sum, group) => sum + group.items.length, 0);
   const sentCount = groups.reduce((sum, group) => sum + group.items.length, 0);
@@ -431,3 +438,5 @@ export default function NotificationsView(p: Props) {
     </div>
   );
 }
+
+export default memo(NotificationsView);

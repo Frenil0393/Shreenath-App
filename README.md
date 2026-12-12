@@ -13,12 +13,12 @@
   </tr>
 </table>
 
-# Shreenath Auto (v5.5.0)
+# Shreenath Auto (v5.8.0)
 
 **Dual-Branch Vehicle Insurance, Compliance & Automated Gujarati Reminder Platform**
 *Windows 10/11 (x64) • Windows 7 (32-bit `ia32`) • Android (`com.shreenath.auto`) • Web*
 
-[![Version](https://img.shields.io/badge/version-5.5.0-007AFF?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-5.8.0-007AFF?style=flat-square)](#)
 [![Desktop](https://img.shields.io/badge/Desktop-Electron%2033%20%7C%20Win7%2022-1D1D1F?style=flat-square)](#windows-7-32-bit--windows-1011-x64-architecture)
 [![Android](https://img.shields.io/badge/Android-Capacitor%206-34C759?style=flat-square)](#project-structure)
 [![WhatsApp](https://img.shields.io/badge/Automation-Embedded%20OpenWA-25D366?style=flat-square)](#3-zero-config-embedded-openwa--automated-messaging)
@@ -38,7 +38,26 @@
 
 It tracks five compliance categories (**Insurance**, **PUC**, **Fitness**, **Registration**, and **Pending Fees**), extracts details directly from policy PDFs, synchronizes branch data in real time across PC and Android via Firebase Firestore, backs up daily at **5:00 PM**, and dispatches personalized Gujarati WhatsApp and SMS renewal alerts through a **zero-config embedded OpenWA engine** — including full native support on legacy **Windows 7 32-bit** branch machines.
 
-### Highlights in v5.5.0
+### Highlights in v5.8.0
+- **Next-Level Database Sync & Windows 7 / 11 / Mobile Performance Optimization**:
+  - **Faster Firestore Sync & Branch Switching**: Atomic `WriteBatch` branch/ledger commits, warm server chunk hash caching (`knownServerChunkHashes`) skipping redundant reads, `experimentalAutoDetectLongPolling: true`, preserved empty working years in `yearsSummary`, and instant `localStorage` dirty-hash sync recovery.
+  - **Windows 7 (`ia32`) & Windows 11 (`x64`) Responsiveness**: Dynamic background-only throttling (`setBackgroundThrottling` + CDP throttling in `win7-browser-host.cjs` only when hidden), deferred hidden OpenWA startup, async log streams, and coalesced OpenWA status polling.
+  - **Smooth 120Hz UI & Bundle Optimization**: Route-level lazy code splitting (`exportPaths.ts` + lazy routes/modals), `WeakMap` hashing, virtualized long record lists (`useVirtualWindow`), `useDeferredValue`, $O(1)$ `localPdfLinks` lookups, and Mobile Settings single-row action buttons (`Refresh` → `Sync` → red `Sign out`) with combined dual-branch record & storage metrics.
+- **Redesigned Gujarati Print PDFs & Fixed Win7 Updater**:
+  - Clean A4 print-ready category PDF layouts with Gujarati branding (`શ્રીનાથ ઓટો એડવાઇઝર્સ`), Policy Number column in Insurance PDFs, and fixed `main-win7.cjs` auto-updater IPC check (`app:check-update`).
+
+### Highlights in v5.7.0
+- **Shared Inter-Branch Mutual Ledger (`Branch Ledger` — Desktop & Mobile)**:
+  - **Mutual Jamkandorna ↔ Dhoraji Hisab**: Track money to be taken or settled between **Jamkandorna** and **Dhoraji** with unambiguous live open net balance (`+` Jamkandorna takes from Dhoraji, `-` Dhoraji takes from Jamkandorna, `₹0` All Settled).
+  - **Simple 4-Field Entry & Independent Settled Date**: Record **Direction** (`Jamkandorna +` / `Dhoraji -`), **Amount (₹)**, **Date** (Entry/Work Date defaulting to Today), and **Reason / Note**. When cleared on a later date (e.g., Dec 9 work cleared on Dec 12), click **Settle** (per row or **Settle Hisab**) to record the **Settled Date** while keeping the original **Entry Date** intact without creating synthetic reverse entries.
+  - **Current / All History & PDF Export**: Switch cleanly between **`Current`** and **`All History`**, reopen/edit/delete entries safely, export PDF statements (`exportBranchLedgerPdf`), and preserve both dates inside JSON Backup/Restore.
+  - **Zero-Cost Real-Time Sync**: Syncs live across PC and Mobile ([`branchLedgerRemote.ts`](./src/services/branchLedgerRemote.ts), [`useBranchLedgerSync.ts`](./src/hooks/useBranchLedgerSync.ts)) with adaptive sharding and Firestore rules compatibility.
+
+### Highlights in v5.6.0
+- **Desktop Local Policy PDF Linking & Direct Client Search Access (`Desktop Only`)**:
+  - **Zero Cloud Storage**: Link insurance policy PDFs strictly to your local Windows PC (`localPdfLinks.ts`, `pdf-intake:*` Electron IPC — never uploaded to Firebase or bloated into Firestore).
+  - **Search → Direct Policy Preview**: Search any client by name, vehicle number, phone, policy number, or PDF filename and click **`View PDF`** directly from the Client Records row (with subtle **`PDF`** badge) to view multi-page PDFs inside **DesktopPdfPreviewModal** (`pdfjs-dist` zoomable viewer), launch the system PDF viewer, or open its folder in Windows Explorer.
+  - **Auto-Link on Approval & 1-Click `Match PDFs`**: Scanned policies auto-link on approval/auto-renewal, and **`Match PDFs`** matches existing year-folder PDFs to client records locally; missing files prompt cleanly to relink.
 - **Complete Settings & Workflow Customizations (`Desktop` & `Mobile`)**:
   - **Appearance, Typography & Startup Defaults**: Choose `Default` or `Large` reading text size across tables, lists, notifications, and previews (`Text size`), pick your initial Desktop sidebar layout (`Expanded` or `Compact`), and set **Open on startup** + **Default record category** so the workspace opens right where your team works.
   - **Flexible Reminder Lead Window**: Adjust **Upcoming reminder window** (`3d`, `7d`, `15d`, or `30d`) across Dashboard metrics, Due notification buckets, automatic reminders, and Android Home Screen Widgets.
@@ -183,6 +202,7 @@ Records are organized per working year (`YearData`) with category-specific field
 - **Pending Fees** (`pending`): outstanding customer balance (`amount`) + due date.
 
 ### 2. Smart Policy PDF Auto-Scanner
+- **Desktop (`v5.6.0`) Client Records Local PDFs**: [`src/services/localPdfLinks.ts`](./src/services/localPdfLinks.ts) & [`DesktopPdfPreviewModal.tsx`](./src/components/desktop/DesktopPdfPreviewModal.tsx) map local PDF file paths on Windows PCs cleanly to `ClientRecord` rows (auto-linked on pending/auto-renewal approval, manual Attach/Change/Unlink in `RecordEditor`, 1-click `Match PDFs` folder matcher, and direct Search → View PDF / Open in Explorer) without storing PDFs in the cloud.
 - [`src/services/pdfFolderWatcher.ts`](./src/services/pdfFolderWatcher.ts) watches the folder linked to the active branch & year.
 - [`src/utils/pdfInsuranceParser.ts`](./src/utils/pdfInsuranceParser.ts) parses insurer schedules (including Bajaj Allianz, Go Digit, ICICI Lombard, Tata AIG, Zuno/Edelweiss, Royal Sundaram, Shriram General, IFFCO Tokio) cleanly in-app using `pdfjs-dist`.
 - Extracted drafts sync via [`src/services/pendingInsuranceRemote.ts`](./src/services/pendingInsuranceRemote.ts) to **Pending policies** (`DesktopPendingView` / `MobilePendingView`). Adding a 10-digit mobile number moves the policy cleanly into Client Records, with duplicate/renewal matching ([`src/utils/renewalMatcher.ts`](./src/utils/renewalMatcher.ts)).
@@ -290,11 +310,11 @@ V2/
 ├── scripts/                            # Build scripts, icon generators, OpenWA dev/zip tools & checks
 ├── shared/                             # Shared TypeScript utilities
 ├── src/
-│   ├── components/                     # Desktop views, WindowTrafficLights, UpdateModal, LiveTourOverlay, TutorialModal, SmoothAccordion, settings/MessageTemplatesCustomizer
+│   ├── components/                     # Desktop views, DesktopPdfPreviewModal, WindowTrafficLights, UpdateModal, LiveTourOverlay, TutorialModal, SmoothAccordion, settings/MessageTemplatesCustomizer
 │   ├── components/mobile/              # Mobile navigation drawer, sheets, clean peek, guide & pending views
 │   ├── data/                           # desktopTour.ts, mobileTour.ts, shortcuts.ts, notificationFixtures.ts
 │   ├── hooks/                          # useSyncedOverlay, useDesktopSmoothScroll, useAutoReminders, useYearDataSync, useSentRemindersSync
-│   ├── services/                       # openwaConnection, reminderQueue, pdfFolderWatcher, desktopAutoBackup, appUpdateService
+│   ├── services/                       # openwaConnection, reminderQueue, pdfFolderWatcher, localPdfLinks, desktopAutoBackup, appUpdateService
 │   ├── styles/                         # Custom theme tokens, interaction curves, scrolling, mobile, desktop & tour stylesheets
 │   └── utils/                          # motion.ts, pdfInsuranceParser.ts, notifications.ts, reminderDispatch.ts, exportRecords.ts
 ├── capacitor.config.ts                 # Capacitor 6 configuration
@@ -302,7 +322,7 @@ V2/
 ├── firestore.rules                     # Firebase Firestore branch shard security rules
 ├── Project-Diagrams/                   # System Architecture, DFD L0-L2, Code Metrics, Indian Pricing & Release Guide
 ├── Shreenath-Auto-v4.5.0-Launch.pptx   # Big-screen launch keynote presentation (v4.5.0)
-└── package.json                        # App manifest (v5.5.0) & npm scripts
+└── package.json                        # App manifest (v5.8.0) & npm scripts
 ```
 
 > **Ignored folders & build outputs (`.gitignore`):** `node_modules/`, `OpenWA/node_modules/`, `OpenWA/dashboard/node_modules/`, `dist/`, `release/`, `Installers/`, `*.apk`, `OpenWA/dist/`, `OpenWA/dashboard/dist/`, `OpenWA/.wwebjs_cache/`, `OpenWA/data/`, `OpenWA/sdk/java/target/`, `build/OpenWA*.zip`, `build/cache/`, `android/.gradle/`, `android/app/build/`, `*.log`, and temporary tool caches are excluded from Git so only source code, configuration, assets, and documentation are pushed.
@@ -365,9 +385,9 @@ node scripts/check-release-ui-and-icons.cjs
 
 | Target Platform | Command | Output Artifact |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.5.0-x64.exe` |
-| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.5.0-ia32-win7.exe` |
-| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.5.0.apk` |
+| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.8.0-x64.exe` |
+| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.8.0-ia32-win7.exe` |
+| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.8.0.apk` |
 
 > Note: `npm run build:desktop-win7` automatically switches `package.json` main to `electron/main-win7.cjs`, packages `OpenWA-win7.zip`, builds the `ia32` NSIS installer via [`electron-builder-win7.json`](./electron-builder-win7.json), and restores `electron/main.cjs`.
 
@@ -382,7 +402,7 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
 | `Ctrl + N` | Open **New record** form |
 | `Ctrl + S` / `Ctrl + Enter` | Save active form |
 | `Ctrl + F` or `Ctrl + K` | Focus Client Records search |
-| `Alt + 1–5` | Switch view (**Dashboard**, **Client records**, **Messages**, **Pending policies**, **OpenWA**) |
+| `Alt + 1–6` | Switch view (**Dashboard**, **Client records**, **Messages**, **Pending policies**, **Branch ledger**, **OpenWA**) |
 | `Alt + Shift + 1–5` | Switch category (**Insurance**, **PUC**, **Fitness**, **Registration**, **Pending**) |
 | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Next / Previous category |
 | `Ctrl + B` | Toggle Desktop sidebar collapse |
@@ -400,7 +420,7 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
   - After scanning the QR code once, exit cleanly or let Windows shut down normally so Chromium flushes `LocalAuth` storage; if PC boots offline before Wi-Fi connects, OpenWA automatically retries startup with backoff.
   - Open the **OpenWA** tab and click **Retry** if port `2785` is still initializing right after cold boot.
 - **Windows 7 (32-bit) PC issues**:
-  - Ensure the **`Shreenath Auto Setup 5.5.0-ia32-win7.exe`** installer is installed (not the `x64` installer) along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
+  - Ensure the **`Shreenath Auto Setup 5.8.0-ia32-win7.exe`** installer is installed (not the `x64` installer) along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
 - **Automatic reminders paused**:
   - Check **Dashboard -> Auto Reminder** toggle and confirm the **OpenWA** session status shows **Connected** (`ready`).
   - Clients whose phone numbers lack WhatsApp appear in **Follow-up Calls** (`failed_no_whatsapp`) so staff can contact them by phone.
@@ -419,5 +439,5 @@ For technical help, branch onboarding, installation assistance, backups, or upda
 ---
 
 <div align="center">
-  <sub>Built by <b>Shreenath Developers</b> · v5.5.0 · Jamkandorna &amp; Dhoraji</sub>
+  <sub>Built by <b>Shreenath Developers</b> · v5.8.0 · Jamkandorna &amp; Dhoraji</sub>
 </div>

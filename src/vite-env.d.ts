@@ -64,6 +64,16 @@ interface Window {
 		openwaConfig?: ElectronOpenWAConfig;
 		pdfIntake?: {
 			selectFolder: () => Promise<string | null>;
+			selectFile?: (defaultPath?: string) => Promise<ElectronPdfMeta | null>;
+			checkFile?: (fullPath: string) => Promise<{
+				exists: boolean;
+				name?: string;
+				fullPath?: string;
+				size?: number;
+				mtimeMs?: number;
+			}>;
+			openFile?: (fullPath: string) => Promise<{ success: boolean; error?: string }>;
+			showInFolder?: (fullPath: string) => Promise<{ success: boolean; error?: string }>;
 			listFolder?: (folderPath: string) => Promise<ElectronPdfMeta[]>;
 			readFile?: (fullPath: string) => Promise<ElectronPdfFile | null>;
 			scanFolder: (folderPath: string) => Promise<ElectronPdfFile[]>;
@@ -93,6 +103,12 @@ interface Window {
 			setSettings: (partial: { openAtLogin?: boolean; runInBackground?: boolean }) => Promise<{ openAtLogin: boolean; runInBackground: boolean; isPackaged: boolean }>;
 			onSettingsChanged?: (callback: (settings: { openAtLogin: boolean; runInBackground: boolean; isPackaged: boolean }) => void) => () => void;
 		};
+		checkGithubRelease?: (payload: { owner: string; repo: string }) => Promise<{
+			success: boolean;
+			status?: number;
+			release?: unknown;
+			error?: string;
+		}>;
 		saveAndLaunchInstaller?: (payload: { fileName: string; buffer: ArrayBuffer }) => Promise<{ success: boolean; error?: string }>;
 		downloadAndInstallUpdate?: (payload: { url: string; fileName: string }) => Promise<{ success: boolean; aborted?: boolean; filePath?: string; error?: string }>;
 		cancelUpdateDownload?: () => Promise<{ success: boolean }>;

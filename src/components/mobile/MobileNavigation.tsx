@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Building2,
   Clock,
+  ArrowLeftRight,
   type LucideIcon,
 } from "lucide-react";
 import type { RecordType } from "../../types";
@@ -29,6 +30,7 @@ export type MobileDestination =
   | "record"
   | "instant"
   | "pending"
+  | "ledger"
   | "settings"
   | "notifications";
 const pages = [
@@ -36,6 +38,7 @@ const pages = [
   { id: "record", label: "Client records", icon: NotebookPen },
   { id: "instant", label: "Messages", icon: MessageCircle },
   { id: "pending", label: "Pending details", icon: Clock },
+  { id: "ledger", label: "Branch ledger", icon: ArrowLeftRight },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "settings", label: "Settings", icon: Settings },
 ] as const;

@@ -1,5 +1,5 @@
 import CategoryTransition from './desktop/CategoryTransition';
-import { forwardRef, useImperativeHandle } from 'react';
+import { forwardRef, memo, useImperativeHandle } from 'react';
 import { RecordType, MessageTemplate, SentReminderEntry, Settings } from '../types';
 import FormPage from './FormPage';
 
@@ -57,4 +57,4 @@ const InstantMessagePage = forwardRef<InstantMessagePageHandle, InstantMessagePa
   },
 );
 InstantMessagePage.displayName = "InstantMessagePage";
-export default InstantMessagePage;
+export default memo(InstantMessagePage);

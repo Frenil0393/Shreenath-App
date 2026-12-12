@@ -1,13 +1,15 @@
-import { useRef, type RefObject } from 'react';
-import { Plus, FileText, Pencil, Trash2 } from 'lucide-react';
+import { memo, useMemo, useRef, type RefObject } from 'react';
+import { Plus, FileText, Pencil, Trash2, Paperclip, FolderSearch } from 'lucide-react';
 import { WhatsAppIcon, SmsIcon } from '../icons/MessagingIcons';
 import { EmptyState } from './Glass';
 import SearchField from './SearchField';
 import CategoryTransition from './CategoryTransition';
 import ScrollToTopButton from '../ScrollToTopButton';
 import type { RecordType } from '../../types';
-import { parseCalendarDate } from '../../utils/calendar';
+import type { LocalPdfLink } from '../../services/localPdfLinks';
+import { parseCalendarDateMs } from '../../utils/calendar';
 import { useLocalDay } from '../../hooks/useLocalDay';
+import { useVirtualWindow } from '../../hooks/useVirtualWindow';
 import '../../styles/record-table.css';
 
 type RecordRow = {
@@ -30,6 +32,24 @@ const labels: Record<RecordType, string> = {
   registration: 'Registration',
   pending: 'Pending payments',
 };
+
+const SEARCH_LABELS: Record<RecordType, string> = {
+  insurance: 'Insurance',
+  puc: 'PUC',
+  fitness: 'Fitness',
+  registration: 'Registration',
+  pending: 'Pending Due',
+};
+
+export function getRecordSearchPlaceholder(type: RecordType, compact = false): string {
+  const category = SEARCH_LABELS[type] ?? 'records';
+  if (compact) {
+    return `Search ${category}`;
+  }
+  return type === 'insurance'
+    ? `Search ${category} — name, vehicle, phone or policy`
+    : `Search ${category} — name, vehicle or phone`;
+}
 export interface RecordsViewProps {
   type: RecordType;
   records: RecordRow[];
@@ -40,18 +60,23 @@ export interface RecordsViewProps {
   onEdit: (record: RecordRow) => void;
   onDelete: (id: string) => void;
   onMessage: (record: RecordRow, channel: 'whatsapp' | 'sms') => void;
+  hasElectronPdf?: boolean;
+  linkedPdfMap?: Record<string, LocalPdfLink>;
+  onOpenRecordPdf?: (record: RecordRow) => void;
+  onLinkRecordPdf?: (record: RecordRow) => void;
+  onMatchFolderPdfs?: () => void;
+  matchingFolderPdfs?: boolean;
 }
-function expiryStatus(value: string, today: string, pending: boolean) {
-  const date = parseCalendarDate(value);
-  const now = parseCalendarDate(today)!;
-  if (!date) return null;
-  const days = Math.round((date.getTime() - now.getTime()) / 86400000);
+function expiryStatus(value: string, nowMs: number, pending: boolean) {
+  const dateMs = parseCalendarDateMs(value);
+  if (dateMs === null) return null;
+  const days = Math.round((dateMs - nowMs) / 86400000);
   if (days < 0) return { tone: 'expired', label: pending ? 'Overdue' : 'Expired' };
   if (days === 0) return { tone: 'expiring', label: 'Today' };
   if (days <= 7) return { tone: 'expiring', label: pending ? 'Due soon' : 'Expiring' };
   return { tone: 'active', label: pending ? 'Upcoming' : 'Active' };
 }
-export default function RecordsView({
+function RecordsView({
   type,
   records,
   search,
@@ -61,9 +86,25 @@ export default function RecordsView({
   onEdit,
   onDelete,
   onMessage,
+  hasElectronPdf = false,
+  linkedPdfMap,
+  onOpenRecordPdf,
+  onLinkRecordPdf,
+  onMatchFolderPdfs,
+  matchingFolderPdfs = false,
 }: RecordsViewProps) {
   const today = useLocalDay();
+  const todayMs = useMemo(() => parseCalendarDateMs(today) ?? Date.now(), [today]);
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
+  const win = useVirtualWindow({
+    itemCount: records.length,
+    estimatedRowHeight: 60,
+    containerRef: tbodyRef,
+    overscan: 16,
+    threshold: 120,
+    resetKey: type,
+  });
+  const visibleRecords = win.isVirtualized ? records.slice(win.startIndex, win.endIndex) : records;
   return (
     <div className="glass-record-workspace records-workspace">
       <div className="records-toolbar" data-tour-id="tour-record-toolbar">
@@ -72,9 +113,21 @@ export default function RecordsView({
           inputRef={searchRef}
           value={search}
           onChange={onSearch}
-          label="Search client records"
-          placeholder="Search records…"
+          label={`Search ${SEARCH_LABELS[type] ?? 'client'} records`}
+          placeholder={getRecordSearchPlaceholder(type)}
         />
+        {hasElectronPdf && type === 'insurance' && onMatchFolderPdfs && (
+          <button
+            type="button"
+            className="glass-button secondary"
+            disabled={matchingFolderPdfs}
+            onClick={onMatchFolderPdfs}
+            title="Scan your linked year folder on this PC and match policy PDFs locally"
+          >
+            <FolderSearch size={15} />
+            {matchingFolderPdfs ? 'Matching PDFs…' : 'Match PDFs'}
+          </button>
+        )}
         <button type="button" className="glass-button primary" onClick={onAdd}>
           <Plus size={16} />
           New record
@@ -105,9 +158,15 @@ export default function RecordsView({
                     <th scope="col">Actions</th>
                   </tr>
                 </thead>
-                <tbody ref={tbodyRef}>
-                  {records.map((record) => {
-                    const status = expiryStatus(record.expiryDate, today, type === 'pending');
+                <tbody ref={tbodyRef} onScroll={win.onScroll}>
+                  {win.topSpacerPx > 0 && (
+                    <tr aria-hidden="true" className="records-virtual-spacer">
+                      <td colSpan={5} style={{ height: win.topSpacerPx, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                  {visibleRecords.map((record) => {
+                    const status = expiryStatus(record.expiryDate, todayMs, type === 'pending');
+                    const linkedPdf = linkedPdfMap?.[record.id];
                     return (
                       <tr
                         key={record.id}
@@ -128,7 +187,23 @@ export default function RecordsView({
                             aria-label={`Edit ${record.clientName}, ${record.vehicleNumber}`}
                           >
                             <strong>{record.clientName || '-'}</strong>
-                            {type === 'insurance' && <small>{record.insuranceCompany?.trim() || '-'}</small>}
+                            {type === 'insurance' && (
+                              <div className="record-client-meta">
+                                <small>{record.insuranceCompany?.trim() || '-'}</small>
+                                {linkedPdf && (
+                                  <span className="record-pdf-badge" title={`Linked local PDF: ${linkedPdf.fileName}`}>
+                                    PDF
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {type !== 'insurance' && type !== 'pending' && linkedPdf && (
+                              <div className="record-client-meta">
+                                <span className="record-pdf-badge" title={`Linked local PDF: ${linkedPdf.fileName}`}>
+                                  PDF
+                                </span>
+                              </div>
+                            )}
                             {type === 'pending' && record.amount && (
                               <small className="record-amount">₹{record.amount}</small>
                             )}
@@ -148,6 +223,17 @@ export default function RecordsView({
                         </td>
                         <td>
                           <div className="record-table-actions" onClick={(event) => event.stopPropagation()}>
+                            {hasElectronPdf && type !== 'pending' && (
+                              <button
+                                type="button"
+                                className={`glass-icon-action ${linkedPdf ? 'pdf-linked' : 'pdf-unlinked'}`}
+                                title={linkedPdf ? `View policy PDF: ${linkedPdf.fileName}` : 'Link local PDF from this PC'}
+                                aria-label={linkedPdf ? 'View PDF for ' + record.vehicleNumber : 'Link PDF for ' + record.vehicleNumber}
+                                onClick={() => (linkedPdf ? onOpenRecordPdf?.(record) : onLinkRecordPdf?.(record))}
+                              >
+                                {linkedPdf ? <FileText size={15} /> : <Paperclip size={14} />}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="glass-icon-action blue"
@@ -189,6 +275,11 @@ export default function RecordsView({
                       </tr>
                     );
                   })}
+                  {win.bottomSpacerPx > 0 && (
+                    <tr aria-hidden="true" className="records-virtual-spacer">
+                      <td colSpan={5} style={{ height: win.bottomSpacerPx, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
                 </tbody>
               </table>
             )}
@@ -204,3 +295,5 @@ export default function RecordsView({
     </div>
   );
 }
+
+export default memo(RecordsView);

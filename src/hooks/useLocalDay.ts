@@ -6,7 +6,9 @@ export function useLocalDay() {
   const [today, setToday] = useState(() => localDateISO(new Date()));
   useEffect(() => {
     const refresh = () => setToday(localDateISO(new Date()));
-    const timer = window.setInterval(refresh, 60000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 60000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Shield,
@@ -16,16 +16,25 @@ import {
   Clock3,
   AlertTriangle,
   Wallet,
+  ArrowLeftRight,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from "lucide-react";
 import {
   useDashboardMetrics,
   formatIndianAmount,
   RECORD_TYPE_LABELS,
 } from "../../hooks/useDashboardMetrics";
+import {
+  computeBranchLedgerSummary,
+  formatRupee,
+  formatSignedRupee,
+  getLedgerNetStatusCopy,
+} from "../../utils/branchLedger";
 import { reminderCallList, candidateKey } from "../../utils/reminderDispatch";
 import { dismissReminderKeys } from "../../utils/reminderState";
 import { notificationStatus, type ExpiryNotification } from "../../utils/notifications";
-import type { RecordType, YearData, SentReminderEntry, NotificationStatus } from "../../types";
+import type { BranchLedgerEntry, RecordType, YearData, SentReminderEntry, NotificationStatus } from "../../types";
 
 interface Props {
   yearDataList: YearData[];
@@ -35,7 +44,9 @@ interface Props {
   onSetSentReminders?: (
     value: SentReminderEntry[] | ((prev: SentReminderEntry[]) => SentReminderEntry[])
   ) => void;
+  branchLedgerEntries?: BranchLedgerEntry[];
   onOpenNotifications: () => void;
+  onOpenBranchLedger?: () => void;
   onOpenRecords: (category: RecordType) => void;
   onOpenNewRecord?: () => void;
   onOpenInstant?: () => void;
@@ -59,19 +70,29 @@ const CATEGORY_LABELS_GUJARATI: Record<RecordType, string> = {
   pending: "બાકી ફી",
 };
 
-export default function MobileOverview({
+function MobileOverview({
   yearDataList,
   onYearDataChange,
   expiringNotifications,
   sentReminders = [],
   onSetSentReminders,
+  branchLedgerEntries = [],
   onOpenNotifications,
+  onOpenBranchLedger,
   onOpenRecords,
   onOpenNewRecord,
   onOpenInstant,
   leadDays = 7,
 }: Props) {
   const metrics = useDashboardMetrics(yearDataList, expiringNotifications, leadDays);
+  const ledgerSummary = useMemo(
+    () => computeBranchLedgerSummary(branchLedgerEntries),
+    [branchLedgerEntries],
+  );
+  const ledgerStatus = useMemo(
+    () => getLedgerNetStatusCopy(ledgerSummary.netBalance, ledgerSummary.openEntriesCount),
+    [ledgerSummary.netBalance, ledgerSummary.openEntriesCount],
+  );
   const dueCount = metrics.soonExpiring + metrics.overdueExpiring;
   const [justCalledKeys, setJustCalledKeys] = useState<Set<string>>(new Set());
 
@@ -190,6 +211,82 @@ export default function MobileOverview({
           </span>
         </div>
         <ChevronRight size={18} className="m-dash-chevron" />
+      </motion.button>
+
+      {/* Branch Ledger Net Hisab Summary Card */}
+      <motion.button
+        type="button"
+        className="m-dash-card m-dash-ledger-card block w-full text-left"
+        onClick={onOpenBranchLedger}
+        disabled={!onOpenBranchLedger}
+        whileTap={{ scale: 0.985 }}
+        transition={{ type: "spring", stiffness: 450, damping: 28 }}
+        aria-label="Open Branch Ledger"
+      >
+        <div className="m-dash-card-header">
+          <div className="m-dash-card-title-wrap">
+            <span className="m-dash-symbol orange">
+              <ArrowLeftRight size={17} />
+            </span>
+            <div>
+              <h2>Branch Ledger</h2>
+              <span className="m-dash-card-sub font-gu-rounded">જામકંડોરણા ↔ ધોરાજી હિસાબ</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`m-dash-pill-badge ${
+                ledgerSummary.openEntriesCount > 0 ? "active" : "done"
+              }`}
+            >
+              {ledgerSummary.openEntriesCount > 0
+                ? `${ledgerSummary.openEntriesCount} open`
+                : "Settled"}
+            </span>
+            <ChevronRight size={16} className="m-dash-chevron" />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-0.5">
+          <div
+            className={`text-[26px] font-bold tracking-tight tabular-nums leading-tight ${
+              ledgerStatus.state === "settled"
+                ? "text-[#15803d] dark:text-[#34d399]"
+                : ledgerStatus.state === "jamkandorna_takes"
+                ? "text-[#0066cc] dark:text-[#5ac8fa]"
+                : "text-[#c2410c] dark:text-[#fb923c]"
+            }`}
+          >
+            {formatSignedRupee(ledgerSummary.netBalance)}
+          </div>
+          <span className="text-[12.5px] font-semibold text-black dark:text-white">
+            {ledgerStatus.headline}
+          </span>
+          <span lang="gu" className="text-[11.5px] text-[#6e6e73] dark:text-[#98989d] font-gu-rounded">
+            {ledgerStatus.gujHeadline}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          <div className="rounded-[12px] bg-black/[0.03] dark:bg-white/[0.05] px-3 py-2">
+            <span className="text-[10.5px] font-semibold text-[#6e6e73] dark:text-[#98989d] flex items-center gap-1">
+              <ArrowDownLeft size={12} className="text-[#16a34a]" />
+              <span>JK (+) Total</span>
+            </span>
+            <strong className="block text-[14px] font-bold text-black dark:text-white tabular-nums mt-0.5">
+              {formatRupee(ledgerSummary.jamkandornaReceivableEntriesTotal)}
+            </strong>
+          </div>
+          <div className="rounded-[12px] bg-black/[0.03] dark:bg-white/[0.05] px-3 py-2">
+            <span className="text-[10.5px] font-semibold text-[#6e6e73] dark:text-[#98989d] flex items-center gap-1">
+              <ArrowUpRight size={12} className="text-[#ea580c]" />
+              <span>DH (-) Total</span>
+            </span>
+            <strong className="block text-[14px] font-bold text-black dark:text-white tabular-nums mt-0.5">
+              {formatRupee(ledgerSummary.dhorajiReceivableEntriesTotal)}
+            </strong>
+          </div>
+        </div>
       </motion.button>
 
       {/* 2. Record Categories Grouped List (Flat rectangular highlight edge-to-edge) */}
@@ -337,3 +434,5 @@ export default function MobileOverview({
     </div>
   );
 }
+
+export default memo(MobileOverview);

@@ -1,0 +1,774 @@
+/* Bespoke macOS-inspired Desktop Branch Ledger workspace. Uses global Apple tokens (--desk-*, --apple-*). */
+@media (min-width: 1024px) {
+  .ledger-workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    padding: 16px 18px 18px;
+    color: var(--desk-text);
+  }
+
+  .ledger-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ledger-export-btn {
+    border-radius: 12px !important;
+  }
+
+  .ledger-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px !important;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--desk-blue);
+    background: var(--apple-selected);
+    white-space: nowrap;
+  }
+
+  /* 3-card Top Stat Row aligned with DesktopDashboard .glass-stat discipline */
+  .ledger-stats-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    flex: none;
+  }
+
+  .ledger-stat-card {
+    background: var(--desk-glass);
+    border-radius: var(--apple-radius-card);
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+    transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1), background-color 180ms ease;
+  }
+
+  .ledger-hero-card {
+    background: var(--desk-glass);
+    border-radius: var(--apple-radius-card);
+    padding: 16px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    min-width: 0;
+    transition: background-color 180ms ease;
+  }
+
+  .ledger-hero-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ledger-hero-eyebrow {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--desk-muted);
+    letter-spacing: -0.1px;
+  }
+
+  .ledger-state-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px !important;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .ledger-state-badge.jk {
+    color: var(--desk-blue);
+    background: rgba(0, 102, 204, 0.11);
+  }
+  .dark .ledger-state-badge.jk {
+    background: rgba(41, 151, 255, 0.16);
+  }
+  .ledger-state-badge.dh {
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.14);
+  }
+  .dark .ledger-state-badge.dh {
+    color: #fbbf24;
+    background: rgba(251, 191, 36, 0.16);
+  }
+  .ledger-state-badge.settled {
+    color: var(--apple-success);
+    background: rgba(40, 116, 73, 0.12);
+  }
+  .dark .ledger-state-badge.settled {
+    background: rgba(118, 199, 144, 0.16);
+  }
+
+  .ledger-hero-figure-row {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ledger-hero-amount {
+    font-size: 36px;
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -1.3px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ledger-hero-amount.jk {
+    color: var(--desk-blue);
+  }
+  .ledger-hero-amount.dh {
+    color: #c2410c;
+  }
+  .dark .ledger-hero-amount.dh {
+    color: #fb923c;
+  }
+  .ledger-hero-amount.settled {
+    color: var(--apple-success);
+  }
+
+  .ledger-hero-desc {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ledger-hero-desc strong {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.22px;
+    color: var(--desk-text);
+  }
+  .ledger-hero-desc span {
+    font-size: 12.5px;
+    color: var(--desk-muted);
+    margin-top: 2px;
+  }
+
+  .ledger-stat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--desk-muted);
+  }
+  .ledger-stat-value {
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.9px;
+    font-variant-numeric: tabular-nums;
+    color: var(--desk-text);
+    margin: 8px 0 4px;
+  }
+  .ledger-stat-foot {
+    font-size: 12px;
+    color: var(--desk-muted);
+  }
+
+  .ledger-settle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 8px 16px;
+    border-radius: 999px !important;
+    font-size: 13px;
+    font-weight: 600;
+    color: #ffffff;
+    background: #16a34a;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 150ms ease, box-shadow 150ms ease;
+    box-shadow: 0 2px 8px rgba(22, 163, 74, 0.22);
+  }
+  .ledger-settle-btn:hover {
+    background: #15803d;
+  }
+
+  /* 2-Column Split Workspace: Left Entry Composer + Right Statement History */
+  .ledger-split-grid {
+    display: grid;
+    grid-template-columns: 364px minmax(0, 1fr);
+    gap: 14px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ledger-composer-card {
+    background: var(--desk-glass);
+    border-radius: var(--apple-radius-card);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+  }
+
+  .ledger-composer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ledger-composer-head h2 {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.35px;
+    color: var(--desk-text);
+    margin: 0;
+  }
+  .ledger-composer-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--desk-muted);
+    background: var(--apple-soft);
+    padding: 4px 10px;
+    border-radius: 999px !important;
+  }
+
+  .ledger-cancel-edit {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--desk-blue);
+    background: var(--apple-selected);
+    padding: 4px 10px;
+    border-radius: 999px !important;
+    transition: opacity 140ms ease;
+  }
+  .ledger-cancel-edit:hover {
+    opacity: 0.85;
+  }
+
+  .ledger-direction-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .ledger-direction-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 11px 12px;
+    border-radius: 14px !important;
+    border: 1.5px solid var(--desk-border);
+    background: var(--glass-control);
+    text-align: left;
+    transition:
+      border-color 160ms ease,
+      background-color 160ms ease,
+      box-shadow 160ms ease;
+  }
+  .ledger-direction-tile:hover {
+    border-color: var(--desk-muted);
+  }
+  .ledger-direction-tile[aria-checked='true'].jk {
+    border-color: var(--desk-blue);
+    background: var(--apple-selected);
+    box-shadow: 0 0 0 1px rgba(0, 102, 204, 0.14);
+  }
+  .ledger-direction-tile[aria-checked='true'].dh {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.12);
+    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.14);
+  }
+  .dark .ledger-direction-tile[aria-checked='true'].dh {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.16);
+  }
+  .ledger-direction-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--desk-text);
+    white-space: nowrap;
+  }
+  .ledger-direction-sub {
+    font-size: 11px;
+    color: var(--desk-muted);
+    line-height: 1.3;
+  }
+
+  .ledger-field-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--desk-muted);
+    margin-bottom: 6px;
+  }
+
+  .ledger-amount-date-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .ledger-amount-date-row .ledger-date-btn {
+    min-height: 40px;
+    border-radius: 999px !important;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .ledger-amount-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .ledger-currency-prefix {
+    position: absolute;
+    left: 14px;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--desk-muted);
+    pointer-events: none;
+  }
+  .ledger-amount-input {
+    width: 100%;
+    height: 40px;
+    padding: 0 14px 0 32px !important;
+    border-radius: 999px !important;
+    border: 1px solid var(--desk-border) !important;
+    background: var(--glass-control) !important;
+    color: var(--desk-text) !important;
+    font-size: 15.5px !important;
+    font-weight: 600 !important;
+    font-variant-numeric: tabular-nums;
+    outline: none !important;
+    appearance: textfield;
+    -moz-appearance: textfield;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+  .ledger-amount-input::-webkit-inner-spin-button,
+  .ledger-amount-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .ledger-amount-input:focus {
+    border-color: var(--desk-blue) !important;
+    box-shadow: 0 0 0 3px var(--apple-selected) !important;
+  }
+
+  .ledger-settled-toggle-card {
+    border-radius: 14px;
+    border: 1px solid var(--desk-border);
+    background: var(--glass-control);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .ledger-settled-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ledger-settled-toggle-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--desk-text);
+  }
+  .ledger-settled-date-btn {
+    border-radius: 11px !important;
+    min-height: 36px !important;
+  }
+
+  .ledger-note-textarea {
+    width: 100%;
+    min-height: 58px;
+    resize: none;
+    padding: 9px 12px;
+    border-radius: 14px !important;
+    border: 1px solid var(--desk-border);
+    background: var(--glass-control);
+    color: var(--desk-text);
+    font-size: 13px;
+    line-height: 1.45;
+    outline: none;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+  .ledger-note-textarea:focus {
+    border-color: var(--desk-blue);
+    box-shadow: 0 0 0 3px var(--apple-selected);
+  }
+
+  .ledger-quick-notes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 7px;
+  }
+  .ledger-quick-chip {
+    padding: 4px 10px;
+    border-radius: 999px !important;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--desk-muted);
+    background: var(--apple-soft);
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .ledger-quick-chip:hover {
+    color: var(--desk-text);
+    background: var(--apple-selected);
+  }
+
+  .ledger-form-error {
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--glass-rose);
+    background: rgba(180, 35, 24, 0.1);
+  }
+
+  .ledger-submit-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 4px;
+  }
+  .ledger-submit-btn {
+    flex: 1;
+    min-height: 40px;
+    font-weight: 600;
+    border-radius: 999px !important;
+  }
+
+  /* Right Panel: Statement Card */
+  .ledger-history-card {
+    background: var(--desk-glass);
+    border-radius: var(--apple-radius-card);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .ledger-history-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 18px;
+    border-bottom: 1px solid var(--apple-soft);
+    flex-wrap: wrap;
+    flex: none;
+  }
+
+  .ledger-segmented-track {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px !important;
+    background: var(--apple-soft);
+  }
+  .ledger-segmented-btn {
+    position: relative;
+    z-index: 1;
+    padding: 5px 12px;
+    border-radius: 999px !important;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--desk-muted);
+    white-space: nowrap;
+    transition: color 160ms ease;
+  }
+  .ledger-segmented-btn:hover {
+    color: var(--desk-text);
+  }
+  .ledger-segmented-btn[aria-pressed='true'] {
+    color: var(--desk-text);
+  }
+  .ledger-seg-pill {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 999px !important;
+    background: var(--desk-panel);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 0.5px 0 rgba(255, 255, 255, 0.3) inset;
+  }
+  .dark .ledger-seg-pill {
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45), 0 0.5px 0 rgba(255, 255, 255, 0.1) inset;
+  }
+
+  .ledger-search-slot {
+    width: 248px;
+    max-width: 100%;
+    margin-left: auto;
+  }
+  .ledger-search-slot .glass-search {
+    border-radius: 999px !important;
+  }
+
+  /* Precision CSS-Grid Ledger Rows: Entry Date | Reason | Direction | Amount | Settled Date | Actions */
+  .ledger-grid-head,
+  .ledger-grid-row {
+    display: grid;
+    grid-template-columns: 102px minmax(0, 1.4fr) 134px 110px 136px 140px;
+    align-items: center;
+    gap: 10px;
+    padding-inline: 18px;
+  }
+
+  .ledger-grid-head {
+    flex: none;
+    height: 38px;
+    background: var(--apple-parchment);
+    box-shadow: 0 1px 0 var(--apple-hairline);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--desk-muted);
+  }
+  .ledger-grid-head > span:nth-child(4),
+  .ledger-grid-head > span:nth-child(5),
+  .ledger-grid-head > span:nth-child(6) {
+    text-align: right;
+  }
+
+  .ledger-grid-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-behavior: auto;
+  }
+
+  .ledger-grid-row {
+    min-height: 62px;
+    padding-block: 10px;
+    border-bottom: 1px solid var(--apple-soft);
+    font-size: 12.5px;
+    transition: background-color 140ms ease;
+    content-visibility: auto;
+    contain-intrinsic-size: 100% 62px;
+  }
+  .ledger-grid-row:last-child {
+    border-bottom: 0;
+  }
+  .ledger-grid-row:hover {
+    background: var(--apple-soft);
+  }
+  .ledger-grid-row.is-editing {
+    background: var(--apple-selected);
+  }
+
+  .ledger-row-date {
+    font-weight: 600;
+    color: var(--desk-text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ledger-row-note-col {
+    min-width: 0;
+  }
+  .ledger-row-note {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--desk-text);
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  .ledger-row-meta {
+    display: block;
+    font-size: 11px;
+    color: var(--desk-muted);
+    margin-top: 2px;
+  }
+
+  .ledger-dir-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px !important;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    justify-self: start;
+  }
+  .ledger-dir-pill.jk {
+    color: var(--desk-blue);
+    background: rgba(0, 102, 204, 0.11);
+  }
+  .dark .ledger-dir-pill.jk {
+    background: rgba(41, 151, 255, 0.16);
+  }
+  .ledger-dir-pill.dh {
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.14);
+  }
+  .dark .ledger-dir-pill.dh {
+    color: #fbbf24;
+    background: rgba(251, 191, 36, 0.16);
+  }
+
+  .ledger-row-amount {
+    text-align: right;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ledger-row-amount.jk {
+    color: var(--apple-success);
+  }
+  .ledger-row-amount.dh {
+    color: #c2410c;
+  }
+  .dark .ledger-row-amount.dh {
+    color: #fb923c;
+  }
+
+  .ledger-status-col {
+    text-align: right;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .ledger-settled-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px !important;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--apple-success);
+    background: rgba(40, 116, 73, 0.12);
+  }
+  .dark .ledger-settled-badge {
+    background: rgba(118, 199, 144, 0.16);
+  }
+  .ledger-open-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px !important;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--desk-blue);
+    background: var(--apple-selected);
+    white-space: nowrap;
+  }
+  .ledger-run-sub {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--desk-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ledger-row-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+  }
+  .ledger-row-settle-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #15803d;
+    background: rgba(22, 163, 74, 0.12);
+    white-space: nowrap;
+    transition: background-color 140ms ease;
+  }
+  .ledger-row-settle-btn:hover {
+    background: rgba(22, 163, 74, 0.2);
+  }
+  .dark .ledger-row-settle-btn {
+    color: #4ade80;
+    background: rgba(74, 222, 128, 0.15);
+  }
+  .dark .ledger-row-settle-btn:hover {
+    background: rgba(74, 222, 128, 0.24);
+  }
+
+  .ledger-row-actions .glass-icon-action {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px !important;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1239px) {
+  .ledger-workspace {
+    padding: 12px 14px 14px;
+    gap: 10px;
+  }
+  .ledger-split-grid {
+    grid-template-columns: 316px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .ledger-composer-card {
+    padding: 14px 16px;
+  }
+  .ledger-direction-tile {
+    padding: 9px 10px;
+  }
+  .ledger-direction-title {
+    font-size: 11.5px;
+    gap: 4px;
+  }
+  .ledger-grid-head,
+  .ledger-grid-row {
+    grid-template-columns: 88px minmax(0, 1.2fr) 118px 94px 114px 132px;
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .ledger-row-settle-btn {
+    padding: 0 7px;
+    font-size: 11px;
+    height: 26px;
+  }
+  .ledger-row-actions .glass-icon-action {
+    width: 26px;
+    height: 26px;
+  }
+  .ledger-search-slot {
+    width: 215px;
+  }
+}

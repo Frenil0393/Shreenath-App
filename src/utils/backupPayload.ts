@@ -1,5 +1,14 @@
-import { BranchId, Settings as SettingsType, YearData, SentReminderEntry, PendingInsuranceRecord } from '../types';
+import {
+  BranchId,
+  BranchLedgerEntry,
+  Settings as SettingsType,
+  YearData,
+  SentReminderEntry,
+  PendingInsuranceRecord,
+} from '../types';
 import { canonicalizeYearData } from './yearData';
+import { canonicalizeBranchLedgerEntries } from './branchLedger';
+import { uploadRemoteBranchLedger } from '../services/branchLedgerRemote';
 import { canonicalizePendingRecords, uploadRemotePendingInsurance } from '../services/pendingInsuranceRemote';
 import { uploadRemoteYearData } from '../services/yearDataRemote';
 import { isFirebaseConfigured } from '../lib/firebase';
@@ -23,6 +32,7 @@ export interface ShreenathBackupV2 {
   clientYearData: YearData[];
   sentReminderHistory?: SentReminderEntry[];
   pendingInsurance?: PendingInsuranceRecord[];
+  branchLedger?: BranchLedgerEntry[];
   pendingNotificationRemovals?: unknown;
 }
 
@@ -87,6 +97,8 @@ export function buildFullAppBackup(
 
   const activeReminders = activeBranch === 'dhoraji' ? dhorajiReminders : jamkandornaReminders;
   const activePending = activeBranch === 'dhoraji' ? dhorajiPending : jamkandornaPending;
+  const rawBranchLedger = safeGetJson<BranchLedgerEntry[]>('branchLedgerEntries_v1') || [];
+  const branchLedger = canonicalizeBranchLedgerEntries(rawBranchLedger);
 
   return {
     version: 'shreenath-auto-backup-v2',
@@ -109,6 +121,7 @@ export function buildFullAppBackup(
     clientYearData: canonicalizeYearData(currentActiveYearData),
     sentReminderHistory: activeReminders,
     pendingInsurance: canonicalizePendingRecords(activePending),
+    branchLedger,
     pendingNotificationRemovals,
   };
 }
@@ -252,10 +265,26 @@ export async function restoreFullAppBackup(
       safeSetJson('pendingNotificationRemovals', raw.pendingNotificationRemovals);
     }
 
+    let restoredLedgerCount = 0;
+    if (Array.isArray(raw.branchLedger)) {
+      const canonicalLedger = canonicalizeBranchLedgerEntries(raw.branchLedger);
+      safeSetJson('branchLedgerEntries_v1', canonicalLedger);
+      restoredLedgerCount = canonicalLedger.length;
+      if (isFirebaseConfigured) {
+        try {
+          void uploadRemoteBranchLedger(canonicalLedger);
+        } catch (e) {
+          console.warn('[Restore] Branch ledger remote sync warning:', e);
+        }
+      }
+    }
+
     // Dispatch global event so all components and hooks immediately refresh
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('shreenath-data-restored', { detail: { version: 'v2' } }));
     }
+
+    const ledgerNote = restoredLedgerCount > 0 ? `, ${restoredLedgerCount} ledger entries` : '';
 
     return {
       success: true,
@@ -263,7 +292,7 @@ export async function restoreFullAppBackup(
       branchesRestored,
       totalRecordsCount: totalRecords,
       totalPendingCount: totalPending,
-      summary: `Restored both Jamkandorna & Dhoraji branches (${totalRecords} client records, ${totalPending} pending policies).`,
+      summary: `Restored both Jamkandorna & Dhoraji branches (${totalRecords} client records, ${totalPending} pending policies${ledgerNote}).`,
     };
   }
 

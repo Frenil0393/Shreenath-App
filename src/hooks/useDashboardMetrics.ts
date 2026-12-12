@@ -133,6 +133,18 @@ export const useDashboardMetrics = (
 
     const bucketMap = new Map(monthlyBuckets.map(bucket => [bucket.key, bucket]));
 
+    const bucketKeyFromDateStr = (value: string): string | null => {
+      if (value.length >= 7 && value.charCodeAt(4) === 45) {
+        const y = Number(value.slice(0, 4));
+        const m = Number(value.slice(5, 7));
+        if (Number.isInteger(y) && Number.isInteger(m) && m >= 1 && m <= 12) {
+          return `${y}-${m - 1}`;
+        }
+      }
+      const d = new Date(value);
+      return Number.isNaN(d.getTime()) ? null : `${d.getFullYear()}-${d.getMonth()}`;
+    };
+
     recordWrappers.forEach(({ record }) => {
       if (typeof record.createdAt === 'number') {
         const created = new Date(record.createdAt);
@@ -142,8 +154,8 @@ export const useDashboardMetrics = (
         }
       }
       if (record.pending && typeof record.pending.expiryDate === 'string') {
-        const pendingDate = new Date(record.pending.expiryDate);
-        const bucket = bucketMap.get(`${pendingDate.getFullYear()}-${pendingDate.getMonth()}`);
+        const bKey = bucketKeyFromDateStr(record.pending.expiryDate);
+        const bucket = bKey ? bucketMap.get(bKey) : undefined;
         if (bucket) {
           bucket.pendingRaised += 1;
         }
@@ -151,8 +163,8 @@ export const useDashboardMetrics = (
     });
 
     expiringNotifications.forEach(notification => {
-      const expiry = new Date(notification.expiryDate);
-      const bucket = bucketMap.get(`${expiry.getFullYear()}-${expiry.getMonth()}`);
+      const bKey = bucketKeyFromDateStr(notification.expiryDate);
+      const bucket = bKey ? bucketMap.get(bKey) : undefined;
       if (bucket) {
         bucket.renewals += 1;
       }

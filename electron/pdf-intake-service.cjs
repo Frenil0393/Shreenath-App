@@ -7,7 +7,7 @@ const path = require('path');
  * Windows 7 (main-win7.cjs). Avoids re-reading entire folders by serving
  * lightweight metadata first and reading/emitting only new or modified PDFs.
  */
-function createPdfIntakeService({ ipcMain, dialog, BrowserWindow }) {
+function createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell }) {
   let activeWatcher = null;
   let activeFolder = null;
   let pollInterval = null;
@@ -265,7 +265,7 @@ function createPdfIntakeService({ ipcMain, dialog, BrowserWindow }) {
           console.warn('[Electron Watcher] Watcher error:', err?.message || err);
         });
 
-        // Lightweight directory mtime guard catches silent OS drops without reading any PDF bytes
+        // Lightweight directory mtime guard (45s) catches silent OS drops without churning Win7 HDDs; fs.watch handles immediate arrivals.
         pollInterval = setInterval(async () => {
           if (activeFolder !== folderPath || !fs.existsSync(folderPath)) return;
           try {
@@ -277,7 +277,7 @@ function createPdfIntakeService({ ipcMain, dialog, BrowserWindow }) {
           } catch {
             // ignore transient stat failures
           }
-        }, 12000);
+        }, 45000);
         if (typeof pollInterval.unref === 'function') {
           pollInterval.unref();
         }
@@ -287,6 +287,96 @@ function createPdfIntakeService({ ipcMain, dialog, BrowserWindow }) {
         console.error('[Electron] Failed to start folder watcher:', err);
         stopWatcher();
         return false;
+      }
+    });
+
+    ipcMain.handle('pdf-intake:select-file', async (event, defaultPath) => {
+      const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+      const options = {
+        title: 'Select Policy PDF',
+        defaultPath: typeof defaultPath === 'string' && defaultPath.trim() && fs.existsSync(defaultPath)
+          ? defaultPath
+          : undefined,
+        properties: ['openFile'],
+        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+      };
+      const result =
+        win && !win.isDestroyed()
+          ? await dialog.showOpenDialog(win, options)
+          : await dialog.showOpenDialog(options);
+      if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+        return null;
+      }
+      const chosen = result.filePaths[0];
+      if (!chosen || !chosen.toLowerCase().endsWith('.pdf') || !fs.existsSync(chosen)) {
+        return null;
+      }
+      try {
+        const stat = await fsp.stat(chosen);
+        return {
+          name: path.basename(chosen),
+          fullPath: chosen,
+          size: stat.size,
+          mtimeMs: Math.round(stat.mtimeMs),
+        };
+      } catch {
+        return { name: path.basename(chosen), fullPath: chosen, size: 0, mtimeMs: 0 };
+      }
+    });
+
+    ipcMain.handle('pdf-intake:check-file', async (_event, fullPath) => {
+      if (!fullPath || typeof fullPath !== 'string' || !fullPath.toLowerCase().endsWith('.pdf')) {
+        return { exists: false };
+      }
+      if (!fs.existsSync(fullPath)) return { exists: false };
+      try {
+        const stat = await fsp.stat(fullPath);
+        if (!stat.isFile()) return { exists: false };
+        return {
+          exists: true,
+          name: path.basename(fullPath),
+          fullPath,
+          size: stat.size,
+          mtimeMs: Math.round(stat.mtimeMs),
+        };
+      } catch {
+        return { exists: false };
+      }
+    });
+
+    ipcMain.handle('pdf-intake:open-file', async (_event, fullPath) => {
+      if (!fullPath || typeof fullPath !== 'string' || !fullPath.toLowerCase().endsWith('.pdf')) {
+        return { success: false, error: 'Invalid PDF file path.' };
+      }
+      if (!fs.existsSync(fullPath)) {
+        return { success: false, error: 'PDF file not found on this PC.' };
+      }
+      if (!shell || typeof shell.openPath !== 'function') {
+        return { success: false, error: 'System file launcher is unavailable.' };
+      }
+      try {
+        const errText = await shell.openPath(fullPath);
+        if (errText) {
+          return { success: false, error: errText };
+        }
+        return { success: true };
+      } catch (err) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    });
+
+    ipcMain.handle('pdf-intake:show-in-folder', async (_event, fullPath) => {
+      if (!fullPath || typeof fullPath !== 'string' || !fs.existsSync(fullPath)) {
+        return { success: false, error: 'PDF file not found on this PC.' };
+      }
+      if (!shell || typeof shell.showItemInFolder !== 'function') {
+        return { success: false, error: 'Explorer reveal is unavailable.' };
+      }
+      try {
+        shell.showItemInFolder(fullPath);
+        return { success: true };
+      } catch (err) {
+        return { success: false, error: err?.message || String(err) };
       }
     });
 

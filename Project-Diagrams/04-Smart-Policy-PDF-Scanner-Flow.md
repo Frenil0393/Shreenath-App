@@ -87,6 +87,10 @@ flowchart TD
     end
 ```
 
+### Desktop Local Policy PDF Linking (`localPdfLinks.ts`, Zero Cloud Storage)
+- Approved/auto-approved policies and manually attached local PDFs (`Attach PDF` / `Match PDFs`) map strictly on the Windows PC in `shreenath_local_pdf_links_v1` + `shreenath_scanned_pdf_index_v1`.
+- Searching a client/vehicle/policy in Desktop `RecordsView` exposes a direct **`View PDF`** action opening `DesktopPdfPreviewModal` (`pdfjs-dist` zoomable viewer + Explorer reveal / system PDF launch).
+
 ---
 
 ## 2. Branch Isolation & Deduplication Rules

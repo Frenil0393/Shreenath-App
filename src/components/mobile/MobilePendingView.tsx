@@ -120,14 +120,16 @@ export default function MobilePendingView({
 
   return (
     <div
-      data-tour-id="tour-pending-mobile"
       className="m-notifications-container relative flex flex-col h-full overflow-hidden"
       style={{
         fontFamily: 'var(--apple-font, -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", "Helvetica Neue", sans-serif)',
       }}
     >
       {/* Header bar */}
-      <div className="m-notifications-header flex items-center justify-between px-4 py-3 flex-none border-b border-black/5 dark:border-white/10">
+      <div
+        data-tour-id="tour-pending-mobile"
+        className="m-notifications-header flex items-center justify-between px-4 py-3 flex-none border-b border-black/5 dark:border-white/10"
+      >
         <div className="flex items-center gap-2">
           <h1 className="text-[20px] font-bold tracking-tight text-black dark:text-white">
             Pending Policies

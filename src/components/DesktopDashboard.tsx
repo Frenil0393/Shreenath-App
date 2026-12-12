@@ -9,12 +9,18 @@ import {
 } from './icons/WorkspaceSymbols';
 import { PageHeading, GlassCard, GlassSwitch, EmptyState } from './desktop/Glass';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
-import type { YearData, SentReminderEntry, Settings as SettingsType } from '../types';
+import type { BranchLedgerEntry, YearData, SentReminderEntry, Settings as SettingsType } from '../types';
 import type { ExpiryNotification } from '../utils/notifications';
 import { collectExpiringNotifications } from '../utils/notifications';
 import { dispatchReminder, isOpenWASafeDelayEnabled } from '../services/reminderQueue';
 import { dispatchCandidates, dispatchSummary, reminderCallList, candidateKey } from '../utils/reminderDispatch';
 import { dismissReminderKeys } from '../utils/reminderState';
+import {
+  computeBranchLedgerSummary,
+  formatRupee,
+  formatSignedRupee,
+  getLedgerNetStatusCopy,
+} from '../utils/branchLedger';
 import {
   Send,
   Phone,
@@ -24,6 +30,10 @@ import {
   MessageSquare,
   Radio,
   RotateCcw,
+  ArrowLeftRight,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronRight,
 } from 'lucide-react';
 import {
   resolveDesktopOpenWAApiKey,
@@ -80,6 +90,8 @@ interface DesktopDashboardProps {
   onSetSentReminders: (value: SentReminderEntry[] | ((prev: SentReminderEntry[]) => SentReminderEntry[])) => void;
   settings: SettingsType;
   onUpdateSettings?: (settings: SettingsType) => void;
+  branchLedgerEntries?: BranchLedgerEntry[];
+  onOpenBranchLedger?: () => void;
   onOpenWorkspace?: () => void;
   onOpenSettings?: () => void;
   onOpenNotifications?: () => void;
@@ -93,6 +105,8 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   onSetSentReminders,
   settings,
   onUpdateSettings,
+  branchLedgerEntries = [],
+  onOpenBranchLedger,
 }) => {
   const leadDays = settings.notificationLeadDays ?? 7;
   const metrics = useDashboardMetrics(yearDataList, expiringNotifications, leadDays);
@@ -233,6 +247,14 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   }, [sentReminders]);
   const allTimeMetrics = useMemo(() => dispatchSummary(sentReminders), [sentReminders]);
   const dailyCallList = useMemo(() => reminderCallList(yearDataList, sentReminders), [yearDataList, sentReminders]);
+  const ledgerSummary = useMemo(
+    () => computeBranchLedgerSummary(branchLedgerEntries),
+    [branchLedgerEntries],
+  );
+  const ledgerStatus = useMemo(
+    () => getLedgerNetStatusCopy(ledgerSummary.netBalance, ledgerSummary.openEntriesCount),
+    [ledgerSummary.netBalance, ledgerSummary.openEntriesCount],
+  );
 
   const safeDelayEnabled = isOpenWASafeDelayEnabled(settings);
 
@@ -379,6 +401,95 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
           </article>
         ))}
       </div>
+      <section
+        data-tour-id="tour-dashboard-ledger"
+        aria-label="Branch ledger summary"
+        className="glass-card -mt-3 mb-6 px-[18px] py-3.5 flex items-center justify-between gap-5 flex-wrap"
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <span
+            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+              ledgerStatus.state === 'settled'
+                ? 'bg-[#16a34a]/12 text-[#15803d] dark:text-[#34d399]'
+                : ledgerStatus.state === 'jamkandorna_takes'
+                  ? 'bg-[#007aff]/12 text-[#0066cc] dark:text-[#66b3ff]'
+                  : 'bg-[#f97316]/14 text-[#c2410c] dark:text-[#fb923c]'
+            }`}
+          >
+            <ArrowLeftRight size={18} />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[12.5px] font-semibold text-[#6e6e73] dark:text-[#98989d]">
+                Branch Ledger · Jamkandorna ↔ Dhoraji
+              </span>
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                  ledgerStatus.state === 'settled'
+                    ? 'bg-[#16a34a]/12 text-[#15803d] dark:text-[#34d399]'
+                    : ledgerStatus.state === 'jamkandorna_takes'
+                      ? 'bg-[#007aff]/12 text-[#0066cc] dark:text-[#66b3ff]'
+                      : 'bg-[#f97316]/14 text-[#c2410c] dark:text-[#fb923c]'
+                }`}
+              >
+                {ledgerSummary.openEntriesCount > 0
+                  ? `${ledgerSummary.openEntriesCount} open`
+                  : ledgerStatus.shortLabel}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2.5 flex-wrap mt-0.5">
+              <strong
+                className={`text-[22px] font-bold tracking-tight tabular-nums leading-tight ${
+                  ledgerStatus.state === 'settled'
+                    ? 'text-[#15803d] dark:text-[#34d399]'
+                    : ledgerStatus.state === 'jamkandorna_takes'
+                      ? 'text-[#0066cc] dark:text-[#5ac8fa]'
+                      : 'text-[#c2410c] dark:text-[#fb923c]'
+                }`}
+              >
+                {formatSignedRupee(ledgerSummary.netBalance)}
+              </strong>
+              <span className="text-[13px] font-medium text-black/75 dark:text-white/80 truncate">
+                {ledgerStatus.headline}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-5 flex-wrap ml-auto">
+          <div className="h-8 w-px bg-black/[0.08] dark:bg-white/10 hidden xl:block" />
+          <div className="flex items-center gap-6">
+            <div>
+              <span className="text-[11.5px] font-medium text-[#6e6e73] dark:text-[#98989d] inline-flex items-center gap-1">
+                <ArrowDownLeft size={12} className="text-[#16a34a]" />
+                <span>JK (+)</span>
+              </span>
+              <strong className="block text-[15px] font-semibold text-black dark:text-white tabular-nums">
+                {formatRupee(ledgerSummary.jamkandornaReceivableEntriesTotal)}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[11.5px] font-medium text-[#6e6e73] dark:text-[#98989d] inline-flex items-center gap-1">
+                <ArrowUpRight size={12} className="text-[#ea580c]" />
+                <span>DH (-)</span>
+              </span>
+              <strong className="block text-[15px] font-semibold text-black dark:text-white tabular-nums">
+                {formatRupee(ledgerSummary.dhorajiReceivableEntriesTotal)}
+              </strong>
+            </div>
+          </div>
+          {onOpenBranchLedger && (
+            <button
+              type="button"
+              className="glass-button secondary"
+              onClick={onOpenBranchLedger}
+            >
+              <span>Open Ledger</span>
+              <ChevronRight size={15} />
+            </button>
+          )}
+        </div>
+      </section>
       <GlassCard
         tourId="tour-dashboard-reminders"
         title="Reminders"
@@ -541,4 +652,4 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
   );
 };
 
-export default DesktopDashboard;
+export default React.memo(DesktopDashboard);

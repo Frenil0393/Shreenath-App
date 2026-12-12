@@ -1,11 +1,24 @@
 import MobileRecordsView from './mobile/MobileRecordsView';
 import RecordsView from './desktop/RecordsView';
+import DesktopPdfPreviewModal from './desktop/DesktopPdfPreviewModal';
 import { useDesktopLayout } from '../hooks/useDesktopLayout';
-import { forwardRef, useImperativeHandle, useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { RecordType, YearData, MessageTemplate, ClientRecord, SentReminderEntry } from '../types';
+import { forwardRef, memo, useImperativeHandle, useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
+import { RecordType, YearData, MessageTemplate, ClientRecord, SentReminderEntry, type BranchId, DEFAULT_BRANCH_ID } from '../types';
 import type { Settings as SettingsType } from '../types';
 import { sendDesktopWhatsApp } from '../services/desktopWhatsApp';
 import { showNotification } from '../utils/notifications';
+import { getIntakeFolderPath, promptIntakeFolder } from '../services/pdfFolderWatcher';
+import {
+  getLocalPdfLink,
+  isLocalPdfFeatureAvailable,
+  linkLocalPdfToRecord,
+  LOCAL_PDF_LINKS_CHANGED_EVENT,
+  matchFolderPdfsToRecords,
+  pickLocalPdfViaElectron,
+  resolveExistingLocalPdfPath,
+  unlinkLocalPdfFromRecord,
+  type LocalPdfLink,
+} from '../services/localPdfLinks';
 import IosDialog from './IosDialog';
 import RecordFormModal, { RecordFormData } from './RecordFormModal';
 
@@ -18,6 +31,7 @@ export interface ClientRecordPageHandle {
 }
 
 interface ClientRecordPageProps {
+  activeBranch?: BranchId;
   initialTab: RecordType;
   yearDataList: YearData[];
   onYearDataChange: (data: YearData[]) => void;
@@ -150,6 +164,7 @@ const createOrUpdateRecord = (formData: RecordFormData, type: RecordType, existi
 
 const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProps>((props, ref) => {
   const {
+    activeBranch = DEFAULT_BRANCH_ID,
     initialTab,
     yearDataList,
     onYearDataChange,
@@ -164,14 +179,47 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
     signature,
   } = props;
   const isDesktop = useDesktopLayout();
+  const hasElectronPdf = isDesktop && isLocalPdfFeatureAvailable();
   const [activeTab, setActiveTab] = useState<RecordType>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewRecordDialog, setShowNewRecordDialog] = useState(false);
   const [editingRecord, setEditingRecord] = useState<RecordView | null>(null);
   const [showMissingInfoDialog, setShowMissingInfoDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-
   const [recordToDelete, setRecordToDelete] = useState<string | null>(null);
+  const [pdfLinksRevision, setPdfLinksRevision] = useState(0);
+  const [draftLocalPdf, setDraftLocalPdf] = useState<LocalPdfLink | null>(null);
+  const [matchingFolderPdfs, setMatchingFolderPdfs] = useState(false);
+  const [pdfAlertDialog, setPdfAlertDialog] = useState<{ title: string; message: string } | null>(null);
+  const [missingPdfDialog, setMissingPdfDialog] = useState<{
+    record: RecordView;
+    fileName: string;
+    filePath: string;
+  } | null>(null);
+  const [pdfPreviewState, setPdfPreviewState] = useState<{
+    isOpen: boolean;
+    record: RecordView | null;
+    fileName: string;
+    filePath: string;
+    pdfBuffer: ArrayBuffer | null;
+    loading: boolean;
+    error: string | null;
+  }>({
+    isOpen: false,
+    record: null,
+    fileName: '',
+    filePath: '',
+    pdfBuffer: null,
+    loading: false,
+    error: null,
+  });
+
+  useEffect(() => {
+    if (!hasElectronPdf) return;
+    const onLinksChanged = () => setPdfLinksRevision((prev) => prev + 1);
+    window.addEventListener(LOCAL_PDF_LINKS_CHANGED_EVENT, onLinksChanged);
+    return () => window.removeEventListener(LOCAL_PDF_LINKS_CHANGED_EVENT, onLinksChanged);
+  }, [hasElectronPdf]);
 
   // Form state
   const [formData, setFormData] = useState<RecordFormData>({
@@ -329,6 +377,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
   const handleAddNewRecord = useCallback(() => {
     resetForm();
     setEditingRecord(null);
+    setDraftLocalPdf(null);
 
     const isKeyboardUp = !isDesktop && typeof document !== 'undefined' && (
       document.body.hasAttribute('data-keyboard') ||
@@ -476,6 +525,18 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
           );
         }
         const newRecord = createOrUpdateRecord(savedFormData, activeTab);
+        if (hasElectronPdf && activeTab !== 'pending' && draftLocalPdf) {
+          linkLocalPdfToRecord({
+            branchId: activeBranch,
+            year: selectedYear,
+            recordId: newRecord.id,
+            recordType: activeTab,
+            vehicleNumber: newRecord.vehicleNumber,
+            policyNumber: newRecord.insurance?.policyNumber,
+            filePath: draftLocalPdf.filePath,
+            fileName: draftLocalPdf.fileName,
+          });
+        }
         return [...yd.records, newRecord];
       })();
 
@@ -486,6 +547,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
     onYearDataChange(nextYearData);
     setShowNewRecordDialog(false);
     setEditingRecord(null);
+    setDraftLocalPdf(null);
     resetForm();
   };
 
@@ -504,6 +566,16 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
   const confirmDeleteRecord = () => {
     if (!recordToDelete || !selectedYear) return;
     const deletingCurrentRecord = editingRecord?.id === recordToDelete;
+    const removedRecord = currentYearData?.records.find((r) => r.id === recordToDelete);
+    if (hasElectronPdf) {
+      unlinkLocalPdfFromRecord({
+        branchId: activeBranch,
+        year: selectedYear,
+        recordId: recordToDelete,
+        vehicleNumber: removedRecord?.vehicleNumber,
+        recordType: activeTab,
+      });
+    }
 
     const updatedYearData = yearDataList
       .map((yd) => {
@@ -598,19 +670,212 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
       .filter((record): record is RecordView => Boolean(record));
   }, [currentYearData, activeTab]);
 
+  const linkedPdfMap = useMemo<Record<string, LocalPdfLink>>(() => {
+    void pdfLinksRevision;
+    if (!hasElectronPdf || !selectedYear || activeTab === 'pending') {
+      return {};
+    }
+    const next: Record<string, LocalPdfLink> = {};
+    for (const rec of activeRecords) {
+      const link = getLocalPdfLink({
+        branchId: activeBranch,
+        year: selectedYear,
+        recordId: rec.id,
+        vehicleNumber: rec.vehicleNumber,
+        policyNumber: rec.policyNumber,
+        recordType: activeTab,
+      });
+      if (link) {
+        next[rec.id] = link;
+      }
+    }
+    return next;
+  }, [hasElectronPdf, selectedYear, activeTab, activeBranch, activeRecords, pdfLinksRevision]);
+
+  const handleLinkRecordPdf = useCallback(
+    async (record: RecordView) => {
+      if (!hasElectronPdf || !selectedYear || activeTab === 'pending') return;
+      const defaultFolder = getIntakeFolderPath(activeBranch, selectedYear) || undefined;
+      const picked = await pickLocalPdfViaElectron(defaultFolder);
+      if (!picked) return;
+      linkLocalPdfToRecord({
+        branchId: activeBranch,
+        year: selectedYear,
+        recordId: record.id,
+        recordType: activeTab,
+        vehicleNumber: record.vehicleNumber,
+        policyNumber: record.policyNumber,
+        filePath: picked.fullPath,
+        fileName: picked.name,
+      });
+    },
+    [hasElectronPdf, selectedYear, activeTab, activeBranch],
+  );
+
+  const handleOpenRecordPdf = useCallback(
+    async (record: RecordView) => {
+      if (!hasElectronPdf || !selectedYear || activeTab === 'pending') return;
+      const link =
+        linkedPdfMap[record.id] ||
+        getLocalPdfLink({
+          branchId: activeBranch,
+          year: selectedYear,
+          recordId: record.id,
+          vehicleNumber: record.vehicleNumber,
+          policyNumber: record.policyNumber,
+          recordType: activeTab,
+        });
+
+      if (!link) {
+        await handleLinkRecordPdf(record);
+        return;
+      }
+
+      const resolved = await resolveExistingLocalPdfPath({
+        branchId: activeBranch,
+        year: selectedYear,
+        recordId: record.id,
+        recordType: activeTab,
+        link,
+      });
+
+      if (!resolved.exists) {
+        setMissingPdfDialog({
+          record,
+          fileName: resolved.fileName || link.fileName,
+          filePath: resolved.resolvedPath || link.filePath,
+        });
+        return;
+      }
+
+      setPdfPreviewState({
+        isOpen: true,
+        record,
+        fileName: resolved.fileName,
+        filePath: resolved.resolvedPath,
+        pdfBuffer: null,
+        loading: true,
+        error: null,
+      });
+
+      try {
+        const fileData = await window.electronAPI?.pdfIntake?.readFile?.(resolved.resolvedPath);
+        if (!fileData?.buffer) {
+          setPdfPreviewState((prev) => ({
+            ...prev,
+            loading: false,
+            error: 'Could not read the PDF bytes in preview. Use "Open with Windows Viewer" below.',
+          }));
+          return;
+        }
+        setPdfPreviewState((prev) => ({
+          ...prev,
+          loading: false,
+          pdfBuffer: fileData.buffer,
+        }));
+      } catch (err: any) {
+        setPdfPreviewState((prev) => ({
+          ...prev,
+          loading: false,
+          error: err?.message || 'Unable to load policy PDF.',
+        }));
+      }
+    },
+    [hasElectronPdf, selectedYear, activeTab, activeBranch, linkedPdfMap, handleLinkRecordPdf],
+  );
+
+  const handlePickForModal = useCallback(async () => {
+    if (!hasElectronPdf) return;
+    const defaultFolder = (selectedYear ? getIntakeFolderPath(activeBranch, selectedYear) : '') || undefined;
+    const picked = await pickLocalPdfViaElectron(defaultFolder);
+    if (!picked) return;
+
+    if (editingRecord && selectedYear) {
+      linkLocalPdfToRecord({
+        branchId: activeBranch,
+        year: selectedYear,
+        recordId: editingRecord.id,
+        recordType: activeTab,
+        vehicleNumber: editingRecord.vehicleNumber,
+        policyNumber: editingRecord.policyNumber,
+        filePath: picked.fullPath,
+        fileName: picked.name,
+      });
+    } else {
+      setDraftLocalPdf({
+        filePath: picked.fullPath,
+        fileName: picked.name,
+        linkedAt: Date.now(),
+        vehicleNumber: formData.vehicleNumber,
+      });
+    }
+  }, [hasElectronPdf, activeBranch, selectedYear, editingRecord, activeTab, formData.vehicleNumber]);
+
+  const handleMatchFolderPdfs = useCallback(async () => {
+    if (!hasElectronPdf) return;
+    if (!selectedYear) {
+      setPdfAlertDialog({
+        title: 'Working Year Required',
+        message: 'Please select a working year in Settings before matching policy PDFs.',
+      });
+      return;
+    }
+
+    let folder = getIntakeFolderPath(activeBranch, selectedYear);
+    if (!folder) {
+      const picked = await promptIntakeFolder(activeBranch, selectedYear, '');
+      if (!picked) return;
+      folder = picked;
+    }
+
+    setMatchingFolderPdfs(true);
+    try {
+      const recordsInYear = currentYearData?.records ?? [];
+      const res = await matchFolderPdfsToRecords({
+        branchId: activeBranch,
+        year: selectedYear,
+        records: recordsInYear,
+        userCompanies: insuranceCompanies,
+      });
+
+      if (res.totalFiles === 0) {
+        setPdfAlertDialog({
+          title: 'No PDFs Found',
+          message: `No .pdf files were found in ${res.folderPath || folder}.`,
+        });
+      } else {
+        setPdfAlertDialog({
+          title: 'Local Policy PDFs Matched',
+          message: `Checked ${res.totalFiles} PDF${res.totalFiles === 1 ? '' : 's'} in ${res.folderPath}: linked ${res.newlyMatched} new client record${res.newlyMatched === 1 ? '' : 's'} (${res.alreadyLinked} already linked).`,
+        });
+      }
+    } finally {
+      setMatchingFolderPdfs(false);
+    }
+  }, [hasElectronPdf, selectedYear, activeBranch, currentYearData, insuranceCompanies]);
+
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const filteredRecords = useMemo(() => {
-    if (!searchQuery.trim()) {
+    const trimmed = deferredSearchQuery.trim();
+    if (!trimmed) {
       return activeRecords;
     }
 
-    const query = searchQuery.toLowerCase();
+    const query = trimmed.toLowerCase();
     return activeRecords.filter(
       (record) =>
         record.vehicleNumber?.toLowerCase().includes(query) ||
         record.clientName?.toLowerCase().includes(query) ||
-        record.phoneNumber?.toLowerCase().includes(query),
+        record.phoneNumber?.toLowerCase().includes(query) ||
+        record.policyNumber?.toLowerCase().includes(query) ||
+        (hasElectronPdf && linkedPdfMap[record.id]?.fileName?.toLowerCase().includes(query)),
     );
-  }, [activeRecords, searchQuery]);
+  }, [activeRecords, deferredSearchQuery, hasElectronPdf, linkedPdfMap]);
+
+  const editingModalLocalPdf = editingRecord
+    ? linkedPdfMap[editingRecord.id] ?? null
+    : draftLocalPdf;
 
   return (
     <div
@@ -628,6 +893,12 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
           onEdit={handleEditRecord}
           onDelete={handleDeleteRecord}
           onMessage={handleQuickMessage}
+          hasElectronPdf={hasElectronPdf}
+          linkedPdfMap={linkedPdfMap}
+          onOpenRecordPdf={handleOpenRecordPdf}
+          onLinkRecordPdf={handleLinkRecordPdf}
+          onMatchFolderPdfs={handleMatchFolderPdfs}
+          matchingFolderPdfs={matchingFolderPdfs}
  /> : <MobileRecordsView
           type={activeTab}
           records={filteredRecords}
@@ -648,6 +919,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
           }
           setShowNewRecordDialog(false);
           setEditingRecord(null);
+          setDraftLocalPdf(null);
           resetForm();
         }}
         onSave={handleSaveRecord}
@@ -659,7 +931,169 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
         onQuickWhatsApp={editingRecord ? () => handleQuickMessage(editingRecord, 'whatsapp') : undefined}
         onQuickSms={editingRecord ? () => handleQuickMessage(editingRecord, 'sms') : undefined}
         onDeleteRequest={editingRecord ? handleDeleteFromModal : undefined}
+        localPdf={hasElectronPdf ? editingModalLocalPdf : undefined}
+        onPickLocalPdf={hasElectronPdf ? () => void handlePickForModal() : undefined}
+        onOpenLocalPdf={
+          hasElectronPdf && editingRecord && editingModalLocalPdf
+            ? () => void handleOpenRecordPdf(editingRecord)
+            : hasElectronPdf && draftLocalPdf
+              ? () => void window.electronAPI?.pdfIntake?.openFile?.(draftLocalPdf.filePath)
+              : undefined
+        }
+        onShowLocalPdfInFolder={
+          hasElectronPdf && editingModalLocalPdf
+            ? () => void window.electronAPI?.pdfIntake?.showInFolder?.(editingModalLocalPdf.filePath)
+            : undefined
+        }
+        onUnlinkLocalPdf={
+          hasElectronPdf && editingModalLocalPdf
+            ? () => {
+                if (editingRecord && selectedYear) {
+                  unlinkLocalPdfFromRecord({
+                    branchId: activeBranch,
+                    year: selectedYear,
+                    recordId: editingRecord.id,
+                    vehicleNumber: editingRecord.vehicleNumber,
+                    recordType: activeTab,
+                  });
+                } else {
+                  setDraftLocalPdf(null);
+                }
+              }
+            : undefined
+        }
       />
+
+      {hasElectronPdf && (
+        <DesktopPdfPreviewModal
+          isOpen={pdfPreviewState.isOpen}
+          fileName={pdfPreviewState.fileName}
+          filePath={pdfPreviewState.filePath}
+          clientName={pdfPreviewState.record?.clientName}
+          vehicleNumber={pdfPreviewState.record?.vehicleNumber}
+          pdfBuffer={pdfPreviewState.pdfBuffer}
+          loading={pdfPreviewState.loading}
+          error={pdfPreviewState.error}
+          onClose={() =>
+            setPdfPreviewState({
+              isOpen: false,
+              record: null,
+              fileName: '',
+              filePath: '',
+              pdfBuffer: null,
+              loading: false,
+              error: null,
+            })
+          }
+          onOpenExternal={() => {
+            if (pdfPreviewState.filePath) {
+              void window.electronAPI?.pdfIntake?.openFile?.(pdfPreviewState.filePath);
+            }
+          }}
+          onShowInFolder={() => {
+            if (pdfPreviewState.filePath) {
+              void window.electronAPI?.pdfIntake?.showInFolder?.(pdfPreviewState.filePath);
+            }
+          }}
+          onChangePdf={async () => {
+            const target = pdfPreviewState.record;
+            if (!target || !selectedYear) return;
+            const defaultFolder = getIntakeFolderPath(activeBranch, selectedYear) || undefined;
+            const picked = await pickLocalPdfViaElectron(defaultFolder);
+            if (!picked) return;
+            linkLocalPdfToRecord({
+              branchId: activeBranch,
+              year: selectedYear,
+              recordId: target.id,
+              recordType: activeTab,
+              vehicleNumber: target.vehicleNumber,
+              policyNumber: target.policyNumber,
+              filePath: picked.fullPath,
+              fileName: picked.name,
+            });
+            setPdfPreviewState((prev) => ({
+              ...prev,
+              fileName: picked.name,
+              filePath: picked.fullPath,
+              loading: true,
+              error: null,
+            }));
+            const fileData = await window.electronAPI?.pdfIntake?.readFile?.(picked.fullPath);
+            setPdfPreviewState((prev) => ({
+              ...prev,
+              loading: false,
+              pdfBuffer: fileData?.buffer || null,
+              error: fileData?.buffer ? null : 'Could not load selected PDF preview.',
+            }));
+          }}
+          onUnlinkPdf={
+            pdfPreviewState.record && selectedYear
+              ? () => {
+                  const target = pdfPreviewState.record!;
+                  unlinkLocalPdfFromRecord({
+                    branchId: activeBranch,
+                    year: selectedYear,
+                    recordId: target.id,
+                    vehicleNumber: target.vehicleNumber,
+                    recordType: activeTab,
+                  });
+                  setPdfPreviewState({
+                    isOpen: false,
+                    record: null,
+                    fileName: '',
+                    filePath: '',
+                    pdfBuffer: null,
+                    loading: false,
+                    error: null,
+                  });
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {missingPdfDialog && (
+        <IosDialog
+          isOpen
+          onClose={() => setMissingPdfDialog(null)}
+          onConfirm={async () => {
+            const target = missingPdfDialog.record;
+            setMissingPdfDialog(null);
+            const defaultFolder = selectedYear ? getIntakeFolderPath(activeBranch, selectedYear) : '';
+            const picked = await pickLocalPdfViaElectron(defaultFolder || undefined);
+            if (picked && selectedYear) {
+              linkLocalPdfToRecord({
+                branchId: activeBranch,
+                year: selectedYear,
+                recordId: target.id,
+                recordType: activeTab,
+                vehicleNumber: target.vehicleNumber,
+                policyNumber: target.policyNumber,
+                filePath: picked.fullPath,
+                fileName: picked.name,
+              });
+              void handleOpenRecordPdf(target);
+            }
+          }}
+          title="Policy PDF Not Found"
+          message={`Could not find "${missingPdfDialog.fileName}" at ${missingPdfDialog.filePath}. Would you like to locate & relink the PDF on this computer?`}
+          type="confirm"
+          confirmText="Locate PDF"
+          cancelText="Cancel"
+        />
+      )}
+
+      {pdfAlertDialog && (
+        <IosDialog
+          isOpen
+          onClose={() => setPdfAlertDialog(null)}
+          onConfirm={() => setPdfAlertDialog(null)}
+          title={pdfAlertDialog.title}
+          message={pdfAlertDialog.message}
+          type="alert"
+          confirmText="OK"
+        />
+      )}
 
       {/* Missing Information Dialog */}
       <IosDialog
@@ -692,4 +1126,4 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
 
 ClientRecordPage.displayName = 'ClientRecordPage';
 
-export default ClientRecordPage;
+export default memo(ClientRecordPage);

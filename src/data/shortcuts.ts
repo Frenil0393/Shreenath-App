@@ -5,7 +5,7 @@ export const appShortcuts = [
   { keys: 'Ctrl + F / Ctrl + K', description: 'ગ્રાહક રેકોર્ડમાં શોધો' },
   { keys: 'Ctrl + Tab / Ctrl + Shift + Tab', description: 'આગળની / પાછળની શ્રેણી (ડેસ્કટોપ એપમાં)' },
   { keys: 'Alt + Shift + 1–5', description: 'વીમો, PUC, ફિટનેસ, રજિસ્ટ્રેશન અથવા બાકી રકમ' },
-  { keys: 'Alt + 1–5', description: 'ડેશબોર્ડ, ગ્રાહક રેકોર્ડ, સંદેશા, પેન્ડિંગ પોલિસી અથવા OpenWA' },
+  { keys: 'Alt + 1–6', description: 'ડેશબોર્ડ, ગ્રાહક રેકોર્ડ, સંદેશા, પેન્ડિંગ પોલિસી, બ્રાન્ચ હિસાબ અથવા OpenWA' },
   { keys: 'Ctrl + ,', description: 'સેટિંગ્સ ખોલો' },
   { keys: 'Ctrl + B', description: 'સાઇડબાર નાની / મોટી કરો (લખાણ ભરતી વખતે નહીં)' },
   { keys: 'F1', description: 'આ માર્ગદર્શિકા ખોલો' },

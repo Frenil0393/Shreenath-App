@@ -3,7 +3,7 @@
  *
  * Capabilities:
  * - Checks GitHub Releases API (Frenil0393/Shreenath-App) for new releases
- * - Compares Semver version against current __APP_VERSION__ (5.5.0)
+ * - Compares Semver version against current __APP_VERSION__ (5.8.0)
  * - 7-day grace period logic: allows 'Later' for 7 days, then enforces 'Mandatory Update / Exit'
  * - Real-time progress download engine via ReadableStream
  * - Seamless in-place upgrade invocation for Desktop (Electron) and Mobile (Android)
@@ -13,7 +13,7 @@ declare const __APP_VERSION__: string | undefined;
 
 import { getElectronSystemInfo, type ElectronSystemInfo } from '../utils/openwaConfig';
 
-export const CURRENT_APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.5.0';
+export const CURRENT_APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.8.0';
 export const GITHUB_REPO_OWNER = 'Frenil0393';
 export const GITHUB_REPO_NAME = 'Shreenath-App';
 
@@ -104,28 +104,92 @@ export function compareSemver(v1: string, v2: string): number {
 let cachedUpdateInfo: { data: AppUpdateInfo; timestamp: number } | null = null;
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
+async function fetchLatestReleaseViaBrowserFetch(force: boolean): Promise<any | null> {
+  const fetchOptions: RequestInit = {
+    headers: {
+      Accept: 'application/vnd.github.v3+json',
+    },
+    cache: force ? 'no-store' : 'default',
+  };
+
+  const latestEndpoint = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases/latest`;
+  const latestRes = await fetch(latestEndpoint, fetchOptions);
+
+  if (latestRes.ok) {
+    const parsed = await latestRes.json();
+    if (parsed && (parsed.tag_name || parsed.name)) {
+      return parsed;
+    }
+  } else if (latestRes.status !== 404) {
+    throw new Error(`GitHub API error: ${latestRes.status} ${latestRes.statusText}`);
+  }
+
+  // Fallback to /releases list when /releases/latest returns 404 or lacks a tag
+  const listEndpoint = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases?per_page=10`;
+  const listRes = await fetch(listEndpoint, fetchOptions);
+  if (listRes.status === 404) {
+    return null;
+  }
+  if (!listRes.ok) {
+    throw new Error(`GitHub API error: ${listRes.status} ${listRes.statusText}`);
+  }
+
+  const listJson = await listRes.json();
+  if (!Array.isArray(listJson)) return null;
+  const published = listJson.filter((r: any) => r && !r.draft && (r.tag_name || r.name));
+  const stable = published.filter((r: any) => !r.prerelease);
+  const candidates = stable.length ? stable : published;
+  candidates.sort((a: any, b: any) =>
+    compareSemver(b.tag_name || b.name, a.tag_name || a.name),
+  );
+  return candidates[0] ?? null;
+}
+
 /**
  * Check GitHub repository for the latest release
  */
 export async function checkForAppUpdate(options?: { force?: boolean }): Promise<AppUpdateInfo> {
   const now = Date.now();
-  if (!options?.force && cachedUpdateInfo && now - cachedUpdateInfo.timestamp < CACHE_TTL_MS) {
+  const force = Boolean(options?.force);
+  if (force) {
+    cachedUpdateInfo = null;
+  } else if (cachedUpdateInfo && now - cachedUpdateInfo.timestamp < CACHE_TTL_MS) {
     return cachedUpdateInfo.data;
   }
 
-  const endpoint = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases/latest`;
-
   try {
-    const response = await fetch(endpoint, {
-      headers: {
-        Accept: 'application/vnd.github.v3+json',
-      },
-      cache: options?.force ? 'no-cache' : 'default',
-    });
+    let release: any = null;
+    const electron = getElectronBridge();
 
-    if (response.status === 404) {
-      // No release published yet or repository is private without token
-      const noUpdate: AppUpdateInfo = {
+    // Desktop Electron (Windows 7 & 10/11): query via main-process Node/Electron net first
+    // so stale OS root CAs or Chromium cache never silently break GitHub API checks.
+    if (electron?.checkGithubRelease) {
+      const ipcRes: {
+        success: boolean;
+        status?: number;
+        release?: any;
+        error?: string;
+      } = await electron
+        .checkGithubRelease({ owner: GITHUB_REPO_OWNER, repo: GITHUB_REPO_NAME })
+        .catch((err: unknown) => ({
+          success: false,
+          error: err instanceof Error ? err.message : String(err),
+        }));
+      if (ipcRes?.success && ipcRes.release) {
+        release = ipcRes.release;
+      } else {
+        try {
+          release = await fetchLatestReleaseViaBrowserFetch(true);
+        } catch (browserErr) {
+          throw new Error(ipcRes?.error || (browserErr instanceof Error ? browserErr.message : String(browserErr)));
+        }
+      }
+    } else {
+      release = await fetchLatestReleaseViaBrowserFetch(force);
+    }
+
+    if (!release) {
+      return {
         hasUpdate: false,
         currentVersion: CURRENT_APP_VERSION,
         latestVersion: CURRENT_APP_VERSION,
@@ -139,15 +203,8 @@ export async function checkForAppUpdate(options?: { force?: boolean }): Promise<
         exeUrl: null,
         source: 'github',
       };
-      cachedUpdateInfo = { data: noUpdate, timestamp: now };
-      return noUpdate;
     }
 
-    if (!response.ok) {
-      throw new Error(`GitHub API error: ${response.status} ${response.statusText}`);
-    }
-
-    const release = await response.json();
     const tagName: string = release.tag_name || release.name || '';
     const cleanTag = tagName.replace(/^[^\d]*/, '');
 
@@ -290,6 +347,12 @@ export async function downloadUpdateWithProgress(
 }
 
 interface ElectronUpdateBridge {
+  checkGithubRelease?: (payload: { owner: string; repo: string }) => Promise<{
+    success: boolean;
+    status?: number;
+    release?: any;
+    error?: string;
+  }>;
   saveAndLaunchInstaller?: (payload: { fileName: string; buffer: ArrayBuffer }) => Promise<{ success: boolean; error?: string }>;
   downloadAndInstallUpdate?: (payload: { url: string; fileName: string }) => Promise<{ success: boolean; aborted?: boolean; error?: string }>;
   cancelUpdateDownload?: () => Promise<{ success: boolean }>;

@@ -54,6 +54,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
       { id: 'record' as DesktopView, label: 'Client records' },
       { id: 'instant' as DesktopView, label: 'Messages' },
       { id: 'pending' as DesktopView, label: 'Pending policies' },
+      { id: 'ledger' as DesktopView, label: 'Branch ledger' },
       { id: 'openwa' as DesktopView, label: 'OpenWA' },
     ].filter(tab => showOpenWA || tab.id !== 'openwa'),
     [showOpenWA],
@@ -64,7 +65,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     <header
       data-tour-id="tour-header"
       data-custom-chrome={hasCustomWindowControls ? 'true' : undefined}
-      className={`fixed left-0 right-0 top-0 z-50 border-b border-black/10 backdrop-blur-2xl transition-all duration-300 dark:border-white/10 ios-safe-top ${headerSurfaceClass} ${
+      className={`fixed left-0 right-0 top-0 z-50 border-b border-black/10 backdrop-blur-2xl transition-colors duration-300 dark:border-white/10 ios-safe-top ${headerSurfaceClass} ${
         hasCustomWindowControls && !isNotificationDetailOpen ? 'desktop-header-custom-chrome' : ''
       }`}
     >
@@ -156,4 +157,4 @@ const AppHeader: React.FC<AppHeaderProps> = ({
   );
 };
 
-export default AppHeader;
+export default React.memo(AppHeader);

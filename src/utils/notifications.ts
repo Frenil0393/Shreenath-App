@@ -1,5 +1,6 @@
 import { ClientRecord, RecordType, YearData, NotificationStatus } from '../types';
 import { reminderKey } from './reminderState';
+import { parseCalendarDateMs } from './calendar';
 
 export interface ExpiryNotification {
   record: ClientRecord;
@@ -26,13 +27,28 @@ export function notificationStatus(type: RecordType, days: number, leadDays = 7)
   return days <= effectiveLead ? 'inweek' : null;
 }
 
-const normalizeDate = (value: string) => {
+const RAW_DATE_MS_CACHE = new Map<string, number | null>();
+
+const normalizeDateMs = (value: string): number | null => {
+  const isoMs = parseCalendarDateMs(value);
+  if (isoMs !== null) {
+    return isoMs;
+  }
+  const cached = RAW_DATE_MS_CACHE.get(value);
+  if (cached !== undefined) {
+    return cached;
+  }
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
+    if (RAW_DATE_MS_CACHE.size >= 4000) RAW_DATE_MS_CACHE.clear();
+    RAW_DATE_MS_CACHE.set(value, null);
     return null;
   }
   date.setHours(0, 0, 0, 0);
-  return date;
+  const ms = date.getTime();
+  if (RAW_DATE_MS_CACHE.size >= 4000) RAW_DATE_MS_CACHE.clear();
+  RAW_DATE_MS_CACHE.set(value, ms);
+  return ms;
 };
 
 type RecordEntry = {
@@ -72,13 +88,13 @@ export const collectExpiringNotifications = (yearDataList: YearData[], threshold
 
         const vehicleNumber = record.vehicleNumber ? record.vehicleNumber.trim().toUpperCase() : record.vehicleNumber;
         const rawExpiry = entry.expiryDate;
-        const expiryDate = normalizeDate(rawExpiry);
-        if (!expiryDate) {
+        const expiryMs = normalizeDateMs(rawExpiry);
+        if (expiryMs === null) {
           console.warn(`Invalid date format for ${vehicleNumber} - ${type}: ${rawExpiry}`);
           return;
         }
 
-        const diffTime = expiryDate.getTime() - today.getTime();
+        const diffTime = expiryMs - today.getTime();
         const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
         if (type === 'pending') {
@@ -143,10 +159,11 @@ export const scheduleNotifications = (yearDataList: YearData[]): ScheduledNotifi
         }
 
         const vehicleNumber = record.vehicleNumber ? record.vehicleNumber.trim().toUpperCase() : record.vehicleNumber;
-        const expiryDate = normalizeDate(entry.expiryDate);
-        if (!expiryDate) {
+        const expiryMs = normalizeDateMs(entry.expiryDate);
+        if (expiryMs === null) {
           return;
         }
+        const expiryDate = new Date(expiryMs);
 
         // Skip pending type for scheduled notifications
         if (type === 'pending') {

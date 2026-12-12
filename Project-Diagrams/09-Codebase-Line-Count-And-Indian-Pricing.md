@@ -1,6 +1,6 @@
 # 09 — Exact Project Line Counts & Indian Market Valuation
 
-Measured source metrics across the entire **Shreenath Auto (v5.5.0)** codebase (`d:\Work\Shreenath App - PC-Mobile\V2`), paired with a realistic **Indian software engineering effort & pricing estimate (INR ₹)**.
+Measured source metrics across the entire **Shreenath Auto (v5.7.0)** codebase (`d:\Work\Shreenath App - PC-Mobile\V2`), paired with a realistic **Indian software engineering effort & pricing estimate (INR ₹)**.
 
 ---
 

@@ -624,8 +624,8 @@
     height: 26px;
   }
   .desktop-view-switcher button {
-    font-size: 12.5px;
-    padding: 6px 10px;
+    font-size: 12px;
+    padding: 5px 8.5px;
   }
   .desktop-database-status {
     font-size: 12px;
@@ -700,7 +700,22 @@
     background: var(--desk-panel) !important;
   }
 }
-/* Non-destructive scroll containment for Windows 7 (preserves every animation & transition) */
+/* Non-destructive scroll & paint containment for Windows 11 & Windows 7 (preserves every animation & transition) */
+@media (min-width: 1024px) {
+  .desktop-app :is(
+    .records-table tbody,
+    .notification-list,
+    .glass-scroll-page,
+    .picker-options
+  ) {
+    contain: layout style;
+  }
+  .desktop-app .records-table tbody tr,
+  .desktop-app .notification-row,
+  .desktop-app .notification-history {
+    contain: layout style;
+  }
+}
 html[data-win7='true'] :is(
   .records-table tbody,
   .notification-list,
@@ -710,11 +725,6 @@ html[data-win7='true'] :is(
   .desktop-form-panel .overflow-y-auto
 ) {
   will-change: scroll-position;
-  contain: layout style;
-}
-html[data-win7='true'] .records-table tbody tr,
-html[data-win7='true'] .notification-row,
-html[data-win7='true'] .notification-history {
   contain: layout style;
 }
 /* Only inside virtualized/basic displays (e.g. VirtualBox), replace live CPU backdrop blur with translucent glass */

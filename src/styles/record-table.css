@@ -60,9 +60,18 @@
 .records-table tbody tr {
   cursor: pointer;
   transition: background-color 140ms ease;
+  content-visibility: auto;
+  contain-intrinsic-size: 100% 60px;
 }
 .records-table tbody tr:hover {
   background: var(--apple-soft);
+}
+.records-table tbody tr.records-virtual-spacer,
+.records-table tbody tr.records-virtual-spacer:hover {
+  cursor: default;
+  pointer-events: none;
+  background: transparent !important;
+  content-visibility: visible;
 }
 .record-client-open {
   display: block;
@@ -77,6 +86,13 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.record-client-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+}
 .record-client-open small {
   display: block;
   margin-top: 2px;
@@ -85,6 +101,40 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.record-client-meta small {
+  margin-top: 0;
+}
+.record-pdf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--desk-blue, #007aff);
+  background: rgba(0, 122, 255, 0.12);
+  border: 1px solid rgba(0, 122, 255, 0.24);
+  flex: none;
+}
+.glass-icon-action.pdf-linked {
+  color: var(--desk-blue, #007aff);
+  background: rgba(0, 122, 255, 0.12);
+}
+.glass-icon-action.pdf-linked:hover {
+  background: rgba(0, 122, 255, 0.2);
+}
+.glass-icon-action.pdf-unlinked {
+  color: var(--apple-muted);
+  background: transparent;
+  border: 1px dashed var(--desk-border);
+}
+.glass-icon-action.pdf-unlinked:hover {
+  color: var(--desk-blue, #007aff);
+  border-color: var(--desk-blue, #007aff);
+  background: rgba(0, 122, 255, 0.08);
 }
 .record-vehicle {
   font-size: 12px;
@@ -188,7 +238,7 @@
   width: 190px;
 }
 .desktop-app .records-table :is(th, td):last-child {
-  width: 152px;
+  width: 192px;
   padding-right: 8px;
   padding-left: 6px;
 }

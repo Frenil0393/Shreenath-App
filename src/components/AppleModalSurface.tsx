@@ -31,6 +31,7 @@ export default function AppleModalSurface({
   ariaLabel,
 }: AppleModalSurfaceProps) {
   const isDesktop = useDesktopLayout();
+  const layerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -38,13 +39,21 @@ export default function AppleModalSurface({
 
   useEffect(() => {
     if (!dismissible) return;
+    const isTopOverlay = () => {
+      if (document.querySelector('.anchored-popover, .m-calendar-dialog[data-state="open"], [role="alertdialog"]')) {
+        return false;
+      }
+      const layers = document.querySelectorAll('[data-mobile-overlay="true"], .modal-layer[data-state="open"]');
+      return layers.length === 0 || layers[layers.length - 1] === layerRef.current;
+    };
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && isTopOverlay()) {
         event.stopImmediatePropagation();
         closeRef.current();
       }
     };
     const handleDismissOverlay = (event: Event) => {
+      if (!isTopOverlay()) return;
       event.preventDefault();
       closeRef.current();
     };
@@ -94,6 +103,7 @@ export default function AppleModalSurface({
 
   return (
     <div
+      ref={layerRef}
       className={`modal-layer fixed inset-0 ${zIndexClass} flex items-center justify-center ${containerClassName}`}
       data-state={present ? 'open' : 'closing'}
       data-mobile-overlay={!isDesktop ? 'true' : undefined}

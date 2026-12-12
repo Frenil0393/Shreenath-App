@@ -337,8 +337,6 @@ function registerBackupAndExportIpc({ ipcMain, dialog, BrowserWindow, app, expor
 
 function applyBackgroundCommandLineSwitches(app) {
   try {
-    app.commandLine.appendSwitch('disable-renderer-backgrounding');
-    app.commandLine.appendSwitch('disable-background-timer-throttling');
     if (process.platform === 'win32') {
       // Keep Windows text rasterized cleanly by Skia CPU/ClearType while keeping GPU compositing enabled so modals/popovers animate smoothly at 60Hz/120Hz.
       app.commandLine.appendSwitch('disable-gpu-rasterization');
@@ -550,9 +548,25 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
     return getPublicSettings();
   }
 
+  function setWindowThrottled(win, throttled) {
+    if (
+      !win ||
+      (typeof win.isDestroyed === 'function' && win.isDestroyed()) ||
+      !win.webContents ||
+      (typeof win.webContents.isDestroyed === 'function' && win.webContents.isDestroyed())
+    ) {
+      return;
+    }
+    try {
+      win.webContents.setBackgroundThrottling?.(Boolean(throttled));
+    } catch {}
+  }
+
   function showMainWindow() {
     if (!mainWindow || mainWindow.isDestroyed()) return false;
     try {
+      // Always unthrottle before restoring/showing so every opening animation plays at full framerate.
+      setWindowThrottled(mainWindow, false);
       if (mainWindow.isMinimized()) mainWindow.restore();
       if (!mainWindow.isVisible()) mainWindow.show();
       mainWindow.focus();
@@ -835,15 +849,50 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
     }
   }
 
+  function isWindowInactiveForThrottling(win) {
+    if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return true;
+    const isVisible = typeof win.isVisible === 'function' ? win.isVisible() : true;
+    const isMinimized = typeof win.isMinimized === 'function' ? win.isMinimized() : false;
+    return !isVisible || isMinimized;
+  }
+
   function attachWindow(win) {
     mainWindow = win;
     applyWindowThemeIcon(win);
-    try {
-      win.webContents.setBackgroundThrottling?.(false);
-    } catch {}
+    let idleThrottleTimer = null;
 
-    win.on('focus', () => refreshSystemTaskbarTone());
-    win.on('show', () => refreshSystemTaskbarTone());
+    const clearThrottleTimer = () => {
+      if (idleThrottleTimer) {
+        clearTimeout(idleThrottleTimer);
+        idleThrottleTimer = null;
+      }
+    };
+
+    const scheduleIdleThrottle = () => {
+      clearThrottleTimer();
+      idleThrottleTimer = setTimeout(() => {
+        idleThrottleTimer = null;
+        if (!win || win.isDestroyed()) return;
+        if (isWindowInactiveForThrottling(win)) {
+          setWindowThrottled(win, true);
+        }
+      }, 300);
+      idleThrottleTimer.unref?.();
+    };
+
+    const markActiveWindow = () => {
+      clearThrottleTimer();
+      setWindowThrottled(win, false);
+      refreshSystemTaskbarTone();
+    };
+
+    setWindowThrottled(win, isWindowInactiveForThrottling(win));
+
+    win.on('focus', markActiveWindow);
+    win.on('show', markActiveWindow);
+    win.on('restore', markActiveWindow);
+    win.on('hide', scheduleIdleThrottle);
+    win.on('minimize', scheduleIdleThrottle);
 
     win.on('close', (event) => {
       if (quitting || !settings.runInBackground) return;
@@ -852,6 +901,7 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
 
       event.preventDefault();
       win.hide();
+      scheduleIdleThrottle();
 
       if (!settings.shownTrayNotice && process.platform === 'win32') {
         settings.shownTrayNotice = true;
@@ -870,6 +920,7 @@ function createBackgroundService({ app, ipcMain, BrowserWindow, Tray, Menu, nati
     });
 
     win.on('closed', () => {
+      clearThrottleTimer();
       if (mainWindow === win) {
         mainWindow = null;
       }

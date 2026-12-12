@@ -246,56 +246,116 @@ function cleanNameCandidate(raw: string): string {
   return str;
 }
 
+const PDF_OPEN_TIMEOUT_MS = 15000;
+
 /**
- * Extracts plain text and visually reconstructed lines from all pages of a PDF ArrayBuffer
+ * Extracts plain text and visually reconstructed lines from up to the first 3 pages
+ * of a PDF ArrayBuffer, releasing all PDF.js document/page worker resources cleanly.
  */
 export async function extractTextAndLinesFromPDF(buffer: ArrayBuffer): Promise<{ fullText: string; lines: string[] }> {
   const getDoc = (pdfjsLib as any).getDocument || (pdfjsLib as any).default?.getDocument || (pdfjsLib as any).default;
   if (typeof getDoc !== 'function') {
     throw new Error('pdfjsLib getDocument function could not be resolved');
   }
-  const loadingTask = getDoc({ data: buffer });
-  const pdfDoc = await loadingTask.promise;
-  const numPages = pdfDoc.numPages;
-  const allLines: string[] = [];
 
-  for (let i = 1; i <= Math.min(numPages, 3); i++) {
-    const page = await pdfDoc.getPage(i);
-    const textContent = await page.getTextContent();
-    const items = (textContent.items as any[]).filter((it) => it.str && it.str.trim());
+  const loadingTask = getDoc({
+    data: buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer),
+    disableFontFace: true,
+    disableAutoFetch: true,
+    disableStream: true,
+    isEvalSupported: false,
+    useSystemFonts: false,
+    verbosity: 0,
+  });
 
-    // Sort items by Y descending (top to bottom), then X ascending (left to right)
-    items.sort((a, b) => {
-      const yA = a.transform[5];
-      const yB = b.transform[5];
-      if (Math.abs(yA - yB) > 3) return yB - yA;
-      return a.transform[4] - b.transform[4];
-    });
+  let pdfDoc: any = null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    pdfDoc = await Promise.race([
+      loadingTask.promise,
+      new Promise<never>((_resolve, reject) => {
+        timeoutId = setTimeout(() => {
+          try {
+            void loadingTask?.destroy?.();
+          } catch {
+            // ignore cleanup failure on timeout
+          }
+          reject(new Error('PDF load timed out'));
+        }, PDF_OPEN_TIMEOUT_MS);
+      }),
+    ]);
 
-    let currentY: number | null = null;
-    let currentLine: string[] = [];
+    const numPages = Math.min(Number(pdfDoc?.numPages) || 0, 3);
+    const allLines: string[] = [];
 
-    for (const it of items) {
-      const y = it.transform[5];
-      if (currentY === null || Math.abs(currentY - y) > 3) {
+    for (let i = 1; i <= numPages; i++) {
+      let page: any = null;
+      try {
+        page = await pdfDoc.getPage(i);
+        const textContent = await page.getTextContent();
+        const items = (textContent.items as any[]).filter((it) => it.str && it.str.trim());
+
+        // Sort items by Y descending (top to bottom), then X ascending (left to right)
+        items.sort((a, b) => {
+          const yA = a.transform[5];
+          const yB = b.transform[5];
+          if (Math.abs(yA - yB) > 3) return yB - yA;
+          return a.transform[4] - b.transform[4];
+        });
+
+        let currentY: number | null = null;
+        let currentLine: string[] = [];
+
+        for (const it of items) {
+          const y = it.transform[5];
+          if (currentY === null || Math.abs(currentY - y) > 3) {
+            if (currentLine.length) {
+              allLines.push(currentLine.join(' '));
+            }
+            currentLine = [it.str.trim()];
+            currentY = y;
+          } else {
+            currentLine.push(it.str.trim());
+          }
+        }
         if (currentLine.length) {
           allLines.push(currentLine.join(' '));
         }
-        currentLine = [it.str.trim()];
-        currentY = y;
-      } else {
-        currentLine.push(it.str.trim());
+      } finally {
+        try {
+          page?.cleanup?.();
+        } catch {
+          // ignore page cleanup error
+        }
+        page = null;
       }
     }
-    if (currentLine.length) {
-      allLines.push(currentLine.join(' '));
-    }
-  }
 
-  return {
-    fullText: allLines.join('\n'),
-    lines: allLines,
-  };
+    return {
+      fullText: allLines.join('\n'),
+      lines: allLines,
+    };
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+    try {
+      await pdfDoc?.cleanup?.();
+    } catch {
+      // ignore doc cleanup error
+    }
+    try {
+      await pdfDoc?.destroy?.();
+    } catch {
+      // ignore doc destroy error
+    }
+    try {
+      await loadingTask?.destroy?.();
+    } catch {
+      // ignore task destroy error
+    }
+    pdfDoc = null;
+  }
 }
 
 /**

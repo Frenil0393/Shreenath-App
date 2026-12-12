@@ -95,8 +95,38 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
     setInitialSyncComplete(!isRemoteEnabled);
   }, [branchId, isRemoteEnabled]);
 
+function sentReminderEqual(a: SentReminderEntry, b: SentReminderEntry): boolean {
+  if (a === b) return true;
+  return (
+    a.id === b.id &&
+    a.sentAt === b.sentAt &&
+    a.vehicleNumber === b.vehicleNumber &&
+    a.clientName === b.clientName &&
+    a.phoneNumber === b.phoneNumber &&
+    a.documentType === b.documentType &&
+    a.recordType === b.recordType &&
+    a.status === b.status &&
+    a.channel === b.channel &&
+    a.expiryDateISO === b.expiryDateISO &&
+    a.deliveryStatus === b.deliveryStatus &&
+    a.deliveryError === b.deliveryError &&
+    a.deliveryUncertain === b.deliveryUncertain &&
+    a.amount === b.amount &&
+    a.notes === b.notes
+  );
+}
+
+function areSentReminderListsEqual(a: SentReminderEntry[], b: SentReminderEntry[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!sentReminderEqual(a[i], b[i])) return false;
+  }
+  return true;
+}
+
   const publish = useCallback((entries: SentReminderEntry[]) => {
-    if (JSON.stringify(current.current) === JSON.stringify(entries)) return;
+    if (areSentReminderListsEqual(current.current, entries)) return;
     current.current = entries;
     save(getStorageKey(branchId), entries);
     if (mounted.current) setState(entries);
@@ -145,7 +175,9 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
           if (!disposed) setStatus('offline');
           return;
         }
-        await ensureSharedUser();
+        if (!firebaseAuth?.currentUser) {
+          await ensureSharedUser();
+        }
         if (disposed) return;
         unsubscribe?.();
         unsubscribe = subscribeToRemoteSentReminders(
@@ -187,7 +219,10 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
     window.addEventListener('online', retry);
     window.addEventListener('offline', offline);
     const interval = window.setInterval(() => {
-      if (navigator.onLine) retry();
+      if (!navigator.onLine) return;
+      if (!ready.current || queue.current.length > 0) {
+        retry();
+      }
     }, 15000);
     return () => {
       disposed = true;
@@ -205,7 +240,10 @@ export const useSentRemindersSync = (branchId: string = 'jamkandorna') => {
       const next = canonicalizeSentReminders(typeof value === 'function' ? value(previous) : value);
       const before = new Map(previous.map((entry) => [entry.id, entry]));
       const after = new Set(next.map((entry) => entry.id));
-      const upserts = next.filter((entry) => JSON.stringify(before.get(entry.id)) !== JSON.stringify(entry));
+      const upserts = next.filter((entry) => {
+        const prev = before.get(entry.id);
+        return !prev || !sentReminderEqual(prev, entry);
+      });
       const removedIds = previous.filter((entry) => !after.has(entry.id)).map((entry) => entry.id);
       if (!upserts.length && !removedIds.length) return;
       if (isRemoteEnabled) {

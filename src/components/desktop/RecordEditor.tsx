@@ -1,13 +1,14 @@
 import Check from '../icons/Checkmark';
 import FieldFeedback from './FieldFeedback';
 import { useEffect, useRef } from 'react';
-import { X, UserRound, CalendarDays, Trash2, FileText } from 'lucide-react';
+import { X, UserRound, CalendarDays, Trash2, FileText, Paperclip, FolderOpen } from 'lucide-react';
 import { CarSymbol } from '../icons/WorkspaceSymbols';
 import DatePicker from '../DatePicker';
 import IosSelect from '../IosSelect';
 import type { IosSelectOption } from '../IosSelect';
 import type { RecordFormData } from '../RecordFormModal';
 import type { RecordType } from '../../types';
+import type { LocalPdfLink } from '../../services/localPdfLinks';
 import { WhatsAppIcon, SmsIcon } from '../icons/MessagingIcons';
 
 interface Props {
@@ -27,6 +28,11 @@ interface Props {
   onWhatsApp?: () => void;
   onSms?: () => void;
   onDelete?: () => void;
+  localPdf?: LocalPdfLink | null;
+  onPickLocalPdf?: () => void;
+  onOpenLocalPdf?: () => void;
+  onShowLocalPdfInFolder?: () => void;
+  onUnlinkLocalPdf?: () => void;
 }
 export default function RecordEditor(p: Props) {
   const first = useRef<HTMLInputElement>(null);
@@ -210,6 +216,81 @@ export default function RecordEditor(p: Props) {
               </div>
             )}
           </div>
+          {p.type !== 'pending' && p.onPickLocalPdf && (
+            <div className="glass-local-pdf-card">
+              <div className="glass-local-pdf-meta">
+                {p.localPdf ? (
+                  <>
+                    <strong title={p.localPdf.fileName}>
+                      Linked PDF: {p.localPdf.fileName}
+                    </strong>
+                    <small title={p.localPdf.filePath}>
+                      Local only · {p.localPdf.filePath}
+                    </small>
+                  </>
+                ) : (
+                  <>
+                    <strong>Local Policy PDF (This PC Only)</strong>
+                    <small>Attach a policy PDF from this computer — stored locally, never uploaded to cloud.</small>
+                  </>
+                )}
+              </div>
+              <div className="glass-local-pdf-actions">
+                {p.localPdf ? (
+                  <>
+                    {p.onOpenLocalPdf && (
+                      <button
+                        type="button"
+                        className="glass-button primary !py-1.5 !px-3 text-xs"
+                        onClick={p.onOpenLocalPdf}
+                      >
+                        <FileText size={14} />
+                        Open PDF
+                      </button>
+                    )}
+                    {p.onShowLocalPdfInFolder && (
+                      <button
+                        type="button"
+                        className="glass-icon-action"
+                        onClick={p.onShowLocalPdfInFolder}
+                        title="Show file in Explorer"
+                        aria-label="Show linked PDF in folder"
+                      >
+                        <FolderOpen size={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="glass-button secondary !py-1.5 !px-3 text-xs"
+                      onClick={p.onPickLocalPdf}
+                    >
+                      Change
+                    </button>
+                    {p.onUnlinkLocalPdf && (
+                      <button
+                        type="button"
+                        className="glass-icon-action rose"
+                        onClick={p.onUnlinkLocalPdf}
+                        title="Unlink local PDF"
+                        aria-label="Unlink local PDF"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="glass-button secondary !py-1.5 !px-3 text-xs"
+                    onClick={p.onPickLocalPdf}
+                  >
+                    <Paperclip size={14} />
+                    Attach PDF
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </section>
         <section className="glass-editor-section">
           <h3>

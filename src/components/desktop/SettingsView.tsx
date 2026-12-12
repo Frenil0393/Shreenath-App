@@ -20,7 +20,13 @@ import {
 } from '../../types';
 import AppLogo from '../../../icon-pc.png';
 import { PageHeading } from './Glass';
-import { getIntakeFolderPath, setIntakeFolderPath, promptIntakeFolder } from '../../services/pdfFolderWatcher';
+import {
+  getIntakeFolderPath,
+  setIntakeFolderPath,
+  promptIntakeFolder,
+  listUnscannedFolderPdfs,
+  markFilesScanned,
+} from '../../services/pdfFolderWatcher';
 
 const LEAD_DAY_OPTIONS = [
   { value: 3, label: '3 days' },
@@ -30,11 +36,12 @@ const LEAD_DAY_OPTIONS = [
 ];
 
 const STARTUP_PAGE_OPTIONS: Array<{ value: StartupPage; label: string }> = [
-  { value: 'record', label: 'Client records' },
   { value: 'dashboard', label: 'Dashboard' },
-  { value: 'pending', label: 'Pending policies' },
-  { value: 'notifications', label: 'Notifications' },
+  { value: 'record', label: 'Client records' },
   { value: 'instant', label: 'Messages' },
+  { value: 'pending', label: 'Pending policies' },
+  { value: 'ledger', label: 'Branch ledger' },
+  { value: 'notifications', label: 'Notifications' },
 ];
 
 const CATEGORY_OPTIONS: Array<{ value: RecordType; label: string }> = [
@@ -216,9 +223,28 @@ export default function SettingsView(p: Props) {
   const handleLinkFolder = async (year: string) => {
     const existing = folderMap[year] || '';
     const selected = await promptIntakeFolder(branch, year, existing);
-    if (selected !== null) {
-      setIntakeFolderPath(branch, year, selected);
-      setFolderMap((prev) => ({ ...prev, [year]: selected }));
+    if (selected === null) return;
+
+    const trimmedSelected = selected.trim();
+    const { unscanned } = trimmedSelected
+      ? await listUnscannedFolderPdfs(trimmedSelected, branch, year)
+      : { unscanned: [] };
+
+    setIntakeFolderPath(branch, year, trimmedSelected, { skipInitialCatchup: true });
+    setFolderMap((prev) => ({ ...prev, [year]: trimmedSelected }));
+
+    if (unscanned.length > 0 && p.onRequestConfirm) {
+      p.onRequestConfirm(
+        'Existing PDFs Detected',
+        `This folder already has ${unscanned.length} existing PDF${unscanned.length === 1 ? '' : 's'}. Skip existing files so Auto-Watch and 'Scan Now' only pick up NEW PDFs added later? (You can still attach existing PDFs in Client Records via 'Match PDFs'.)`,
+        () => {
+          markFilesScanned(branch, year, unscanned);
+        },
+        {
+          confirmText: 'New PDFs Only',
+          cancelText: 'Allow Scan Now',
+        },
+      );
     }
   };
 
@@ -742,7 +768,7 @@ export default function SettingsView(p: Props) {
         <SettingsSection
           tourId="tour-settings-data"
           title="Data & reports"
-          description="Back up, schedule daily snapshots, restore or export your records."
+          description="Back up, schedule daily snapshots, restore or export your records and branch ledger."
         >
           <div className="settings-autobackup-card">
             <div className="settings-autobackup-row">

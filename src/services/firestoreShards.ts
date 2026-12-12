@@ -22,6 +22,20 @@ export type CloudStorageMode = 'sharded' | 'single-doc' | 'unknown';
 
 let detectedShardSupport: boolean | null = null;
 const shardModeListeners = new Set<(mode: CloudStorageMode) => void>();
+const knownServerChunkHashes = new Map<string, Map<string, string>>();
+
+function docCacheKey(collectionName: string, docId: string): string {
+  return `${collectionName}/${docId}`;
+}
+
+function recordKnownChunkHashes(collectionName: string, docId: string, chunks: Map<string, DocumentData>) {
+  const next = new Map<string, string>();
+  chunks.forEach((data, id) => {
+    const h = data?.hash;
+    next.set(id, typeof h === 'string' ? h : '');
+  });
+  knownServerChunkHashes.set(docCacheKey(collectionName, docId), next);
+}
 
 export function getCloudStorageMode(): CloudStorageMode {
   if (detectedShardSupport === true) return 'sharded';
@@ -117,6 +131,17 @@ export interface AdaptiveReadResult {
   rootData: DocumentData | null;
   usingShards: boolean;
   fromCache?: boolean;
+  hasPendingWrites?: boolean;
+}
+
+function isOfflineFetchError(error: unknown): boolean {
+  const code = (error as { code?: string; message?: string } | null)?.code;
+  const message = (error as { message?: string } | null)?.message || '';
+  return (
+    code === 'unavailable' ||
+    code === 'failed-precondition' ||
+    /client is offline|failed to get document.*offline|network|unavailable/i.test(message)
+  );
 }
 
 /**
@@ -140,6 +165,7 @@ export async function readAdaptiveDocument(
       rootData,
       usingShards: false,
       fromCache: rootSnap.metadata.fromCache,
+      hasPendingWrites: rootSnap.metadata.hasPendingWrites,
     };
   }
 
@@ -148,11 +174,16 @@ export async function readAdaptiveDocument(
     setShardSupport(true);
     const chunks = new Map<string, DocumentData>();
     chunksSnap.forEach((d) => chunks.set(d.id, d.data()));
+    const fromCache = rootSnap.metadata.fromCache || chunksSnap.metadata.fromCache;
+    if (options?.fromServer || !fromCache) {
+      recordKnownChunkHashes(collectionName, docId, chunks);
+    }
     return {
       chunks,
       rootData,
       usingShards: true,
-      fromCache: rootSnap.metadata.fromCache || chunksSnap.metadata.fromCache,
+      fromCache,
+      hasPendingWrites: rootSnap.metadata.hasPendingWrites || chunksSnap.metadata.hasPendingWrites,
     };
   } catch (err) {
     if (isPermissionDeniedError(err)) {
@@ -162,6 +193,7 @@ export async function readAdaptiveDocument(
         rootData,
         usingShards: false,
         fromCache: rootSnap.metadata.fromCache,
+        hasPendingWrites: rootSnap.metadata.hasPendingWrites,
       };
     }
     throw err;
@@ -181,33 +213,71 @@ export function subscribeAdaptiveDocument(
   const rootRef = doc(firebaseFirestore, collectionName, docId);
   const chunksRef = collection(firebaseFirestore, collectionName, docId, 'chunks');
 
+  let disposed = false;
   let rootResolved = false;
   let rootFromCache = false;
+  let rootHasPendingWrites = false;
   let rootData: DocumentData | null = null;
   let chunksResolved = detectedShardSupport === false;
   let chunksFromCache = false;
+  let chunksHasPendingWrites = false;
   let chunksBlocked = detectedShardSupport === false;
   const chunkMap = new Map<string, DocumentData>();
   let unsubChunks: Unsubscribe | null = null;
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const emitIfReady = () => {
-    if (!rootResolved) return;
-    if (!chunksResolved && !chunksBlocked) return;
+  const isManifestInSyncWithChunks = (): boolean => {
+    if (chunksBlocked || !rootData || rootData.schemaVersion !== 2) return true;
+    const expectedIds = Array.isArray(rootData.chunkIds) ? (rootData.chunkIds as unknown[]) : null;
+    if (expectedIds) {
+      if (chunkMap.size !== expectedIds.length) return false;
+      for (const rawId of expectedIds) {
+        if (typeof rawId !== 'string' || !chunkMap.has(rawId)) return false;
+      }
+      return true;
+    }
+    if (typeof rootData.chunkCount === 'number') {
+      return chunkMap.size === rootData.chunkCount;
+    }
+    return true;
+  };
+
+  const emitNow = () => {
+    flushTimer = null;
+    if (disposed || !rootResolved || (!chunksResolved && !chunksBlocked)) return;
+    const fromCache = rootFromCache || chunksFromCache;
+    const hasPendingWrites = rootHasPendingWrites || chunksHasPendingWrites;
+    if (!chunksBlocked && !fromCache && !hasPendingWrites) {
+      recordKnownChunkHashes(collectionName, docId, chunkMap);
+    }
     onResolve({
       chunks: new Map(chunkMap),
       rootData,
       usingShards: !chunksBlocked,
-      fromCache: rootFromCache || chunksFromCache,
+      fromCache,
+      hasPendingWrites,
     });
+  };
+
+  const scheduleEmit = () => {
+    if (disposed || !rootResolved || (!chunksResolved && !chunksBlocked)) return;
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+    }
+    // Emit immediately (0ms) when manifest and chunks match, or wait 35ms for sibling listener during mid-commit transitions.
+    const delayMs = isManifestInSyncWithChunks() ? 0 : 35;
+    flushTimer = setTimeout(emitNow, delayMs);
   };
 
   const unsubRoot = onSnapshot(
     rootRef,
+    { includeMetadataChanges: true },
     (snap) => {
       rootResolved = true;
       rootFromCache = snap.metadata.fromCache;
+      rootHasPendingWrites = snap.metadata.hasPendingWrites;
       rootData = snap.exists() ? snap.data() : null;
-      emitIfReady();
+      scheduleEmit();
     },
     (err) => {
       onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -217,22 +287,25 @@ export function subscribeAdaptiveDocument(
   if (!chunksBlocked) {
     unsubChunks = onSnapshot(
       chunksRef,
+      { includeMetadataChanges: true },
       (snap) => {
         setShardSupport(true);
         chunksResolved = true;
         chunksFromCache = snap.metadata.fromCache;
+        chunksHasPendingWrites = snap.metadata.hasPendingWrites;
         chunkMap.clear();
         snap.forEach((d) => chunkMap.set(d.id, d.data()));
-        emitIfReady();
+        scheduleEmit();
       },
       (err) => {
         if (isPermissionDeniedError(err)) {
           setShardSupport(false);
           chunksBlocked = true;
           chunksFromCache = false;
+          chunksHasPendingWrites = false;
           chunksResolved = true;
           chunkMap.clear();
-          emitIfReady();
+          scheduleEmit();
           return;
         }
         onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -241,13 +314,18 @@ export function subscribeAdaptiveDocument(
   }
 
   return () => {
+    disposed = true;
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
     unsubRoot();
     unsubChunks?.();
   };
 }
 
 /**
- * Writes chunked documents (diff-only batches + lightweight root manifest) when rules permit,
+ * Writes chunked documents (diff-only batches + lightweight root manifest) atomically when rules permit,
  * or falls back cleanly to writing the legacy single-document payload under older Firestore rules.
  */
 export async function writeAdaptiveDocument(options: {
@@ -267,18 +345,35 @@ export async function writeAdaptiveDocument(options: {
   if (detectedShardSupport !== false) {
     try {
       const chunksRef = collection(firebaseFirestore, collectionName, docId, 'chunks');
-      const existingSnap = await getDocs(chunksRef);
-      setShardSupport(true);
+      const cacheKey = docCacheKey(collectionName, docId);
+      let existingHashes = knownServerChunkHashes.get(cacheKey);
+      if (!existingHashes) {
+        // Cold write before live listener/read settled: fetch authoritative server chunks once so stale cache cannot skip deletes.
+        let existingSnap;
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          try {
+            existingSnap = await getDocsFromServer(chunksRef);
+          } catch (serverErr) {
+            if (!isOfflineFetchError(serverErr)) {
+              throw serverErr;
+            }
+            existingSnap = await getDocs(chunksRef);
+          }
+        } else {
+          existingSnap = await getDocs(chunksRef);
+        }
+        setShardSupport(true);
 
-      const existingHashes = new Map<string, string>();
-      existingSnap.forEach((d) => {
-        const h = d.data()?.hash;
-        existingHashes.set(d.id, typeof h === 'string' ? h : '');
-      });
+        existingHashes = new Map<string, string>();
+        existingSnap.forEach((d) => {
+          const h = d.data()?.hash;
+          existingHashes!.set(d.id, typeof h === 'string' ? h : '');
+        });
+      }
 
       const ops: { type: 'set' | 'delete'; id: string; data?: Record<string, unknown> }[] = [];
       chunks.forEach((data, id) => {
-        if (existingHashes.get(id) !== data.hash) {
+        if (existingHashes!.get(id) !== data.hash) {
           ops.push({ type: 'set', id, data });
         }
       });
@@ -288,33 +383,38 @@ export async function writeAdaptiveDocument(options: {
         }
       });
 
-      const BATCH_MAX = 400;
-      for (let i = 0; i < ops.length; i += BATCH_MAX) {
-        const batch = writeBatch(firebaseFirestore);
-        const slice = ops.slice(i, i + BATCH_MAX);
-        for (const op of slice) {
-          const ref = doc(firebaseFirestore, collectionName, docId, 'chunks', op.id);
-          if (op.type === 'set' && op.data) {
-            batch.set(ref, op.data);
-          } else {
-            batch.delete(ref);
+      const manifestDoc = {
+        ...cleanFirestoreValue(manifestMeta),
+        schemaVersion: 2,
+        chunkCount: chunks.size,
+        chunkIds: Array.from(chunks.keys()),
+        updatedAt: serverTimestamp(),
+      };
+
+      const BATCH_MAX = 400; // Firestore hard batch limit is 500; reserving room for rootRef keeps final commit <= 401 ops.
+      if (ops.length === 0) {
+        await setDoc(rootRef, manifestDoc, { merge: false });
+      } else {
+        for (let i = 0; i < ops.length; i += BATCH_MAX) {
+          const isFinalBatch = i + BATCH_MAX >= ops.length;
+          const batch = writeBatch(firebaseFirestore);
+          const slice = ops.slice(i, i + BATCH_MAX);
+          for (const op of slice) {
+            const ref = doc(firebaseFirestore, collectionName, docId, 'chunks', op.id);
+            if (op.type === 'set' && op.data) {
+              batch.set(ref, op.data);
+            } else {
+              batch.delete(ref);
+            }
           }
+          if (isFinalBatch) {
+            batch.set(rootRef, manifestDoc, { merge: false });
+          }
+          await batch.commit();
         }
-        await batch.commit();
       }
 
-      // Store compact v2 manifest on root document (removes legacy bloated monolithic array)
-      await setDoc(
-        rootRef,
-        {
-          ...cleanFirestoreValue(manifestMeta),
-          schemaVersion: 2,
-          chunkCount: chunks.size,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: false },
-      );
-
+      recordKnownChunkHashes(collectionName, docId, chunks);
       return 'sharded';
     } catch (err) {
       if (!isPermissionDeniedError(err)) {

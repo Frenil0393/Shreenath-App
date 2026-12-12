@@ -101,10 +101,21 @@ const FormPage: React.FC<FormPageProps> = ({
       }
     };
     void refreshStatus();
-    const interval = window.setInterval(refreshStatus, 8000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void refreshStatus();
+      }
+    }, 8000);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void refreshStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [isDesktop, settings?.whatsappAutomateUrl, settings?.whatsappAutomateApiKey, settings?.whatsappAutomateSessionId, settings?.mockWhatsAppAutomate]);
 

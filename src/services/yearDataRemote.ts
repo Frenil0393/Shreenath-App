@@ -1,10 +1,10 @@
 import { doc, getDoc, type DocumentData, type DocumentReference, type Unsubscribe } from 'firebase/firestore';
-import { firebaseFirestore, isFirebaseConfigured } from '../lib/firebase';
+import { firebaseAuth, firebaseFirestore, isFirebaseConfigured } from '../lib/firebase';
+import { ensureSharedUser } from './firebaseAuth';
 import { ClientRecord, YearData } from '../types';
 import { canonicalizeYearData } from '../utils/yearData';
 import {
   buildChunkMap,
-  cleanFirestoreValue,
   readAdaptiveDocument,
   subscribeAdaptiveDocument,
   writeAdaptiveDocument,
@@ -35,13 +35,14 @@ export interface RemoteYearDataPayload {
   version: number;
   usingShards?: boolean;
   fromCache?: boolean;
+  hasPendingWrites?: boolean;
 }
 
 /**
  * Compacts records for minimal Firestore storage footprint:
  * - Omits empty strings (""), nulls, undefined, and false flags (e.g. notified: false).
  * - Omits empty sections entirely.
- * - Prunes empty years that contain 0 records.
+ * - Preserves empty year buckets ({ year, records: [] }) so created years stay synced across devices.
  */
 export const compactYearDataForCloud = (years: YearData[]): YearData[] => {
   return years
@@ -106,48 +107,91 @@ export const compactYearDataForCloud = (years: YearData[]): YearData[] => {
         year: y.year,
         records,
       };
-    })
-    .filter((y) => y.records.length > 0);
+    });
 };
 
-export const estimateYearDataCloudBytes = (years: YearData[]): number => {
-  const compacted = compactYearDataForCloud(canonicalizeYearData(years));
-  const json = JSON.stringify(cleanFirestoreValue({ years: compacted, version: SCHEMA_VERSION }));
+export const estimateYearDataCloudBytes = (years: YearData[], alreadyCanonical = false): number => {
+  const source = alreadyCanonical ? years : canonicalizeYearData(years);
+  const compacted = compactYearDataForCloud(source);
+  const json = JSON.stringify({ years: compacted, version: SCHEMA_VERSION });
   if (typeof TextEncoder !== 'undefined') {
     return new TextEncoder().encode(json).length;
   }
   return json.length;
 };
 
+type YearSummaryMeta = { year?: unknown; count?: unknown };
+
+type RootManifestDoc = {
+  years?: YearData[];
+  yearsSummary?: YearSummaryMeta[];
+  chunkIds?: unknown[];
+  updatedAt?: { toDate?: () => Date } | null;
+  version?: number;
+  schemaVersion?: number;
+};
+
 function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataPayload {
   const yearBuckets = new Map<string, ClientRecord[]>();
+  const raw = result.rootData as RootManifestDoc | null;
+  const manifestSummaryYears = Array.isArray(raw?.yearsSummary)
+    ? raw!.yearsSummary
+        .map((entry) => (typeof entry?.year === 'string' ? entry.year.trim() : ''))
+        .filter((yearLabel): yearLabel is string => yearLabel.length > 0)
+    : null;
+  const hasExplicitChunkIds = raw?.schemaVersion && raw.schemaVersion >= 2 && Array.isArray(raw?.chunkIds);
+  const allowedChunkIds = hasExplicitChunkIds
+    ? new Set((raw!.chunkIds as unknown[]).filter((id): id is string => typeof id === 'string'))
+    : null;
+  const allowedSummaryYears =
+    raw?.schemaVersion && raw.schemaVersion >= 2 && manifestSummaryYears ? new Set(manifestSummaryYears) : null;
 
   if (result.chunks.size > 0) {
     const entries = [...result.chunks.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-    for (const [, chunkData] of entries) {
+    for (const [chunkId, chunkData] of entries) {
+      if (allowedChunkIds && !allowedChunkIds.has(chunkId)) continue;
       const yearLabel = typeof chunkData?.year === 'string' ? chunkData.year.trim() : '';
+      if (!yearLabel) continue;
+      if (allowedSummaryYears && !allowedSummaryYears.has(yearLabel)) continue;
       const recs = Array.isArray(chunkData?.records) ? chunkData.records : [];
-      if (!yearLabel || recs.length === 0) continue;
+      if (recs.length === 0) continue;
       const existing = yearBuckets.get(yearLabel) || [];
       existing.push(...(recs as ClientRecord[]));
       yearBuckets.set(yearLabel, existing);
     }
+
+    // Reattach empty years preserved in root manifest's yearsSummary so newly created/cleared years remain synced.
+    if (manifestSummaryYears) {
+      for (const yearLabel of manifestSummaryYears) {
+        if (!yearBuckets.has(yearLabel)) {
+          yearBuckets.set(yearLabel, []);
+        }
+      }
+    }
+
     const years: YearData[] = [...yearBuckets.entries()].map(([year, records]) => ({ year, records }));
-    const raw = result.rootData as { updatedAt?: { toDate?: () => Date } | null; version?: number; schemaVersion?: number } | null;
     return {
       data: canonicalizeYearData(years),
       updatedAt: raw?.updatedAt?.toDate?.() ?? null,
       version: typeof raw?.schemaVersion === 'number' ? raw.schemaVersion : typeof raw?.version === 'number' ? raw.version : SCHEMA_VERSION,
       usingShards: result.usingShards,
       fromCache: result.fromCache,
+      hasPendingWrites: result.hasPendingWrites,
     };
   }
 
-  const raw = result.rootData as {
-    years?: YearData[];
-    updatedAt?: { toDate?: () => Date } | null;
-    version?: number;
-  } | null;
+  // When all years are empty (0 chunks), reconstruct empty-year shells from schemaVersion >= 2 manifest if present.
+  if (raw && typeof raw.schemaVersion === 'number' && raw.schemaVersion >= 2 && manifestSummaryYears) {
+    const emptyYears: YearData[] = manifestSummaryYears.map((year) => ({ year, records: [] }));
+    return {
+      data: canonicalizeYearData(emptyYears),
+      updatedAt: raw?.updatedAt?.toDate?.() ?? null,
+      version: raw.schemaVersion,
+      usingShards: result.usingShards,
+      fromCache: result.fromCache,
+      hasPendingWrites: result.hasPendingWrites,
+    };
+  }
 
   return {
     data: canonicalizeYearData(raw?.years ?? []),
@@ -155,6 +199,7 @@ function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataP
     version: typeof raw?.version === 'number' ? raw.version : 0,
     usingShards: result.usingShards,
     fromCache: result.fromCache,
+    hasPendingWrites: result.hasPendingWrites,
   };
 }
 
@@ -174,8 +219,8 @@ export const subscribeToRemoteYearData = (
     async (result) => {
       const assembled = assembleYearDataFromResult(result);
 
-      // If jamkandorna has no data yet, fall back once to legacy 'primary' if present
-      if (assembled.data.length === 0 && !result.rootData && (ns === 'jamkandorna' || !namespace)) {
+      // If jamkandorna has no data yet on server, fall back once to legacy 'primary' if present
+      if (assembled.data.length === 0 && !result.rootData && !result.fromCache && (ns === 'jamkandorna' || !namespace)) {
         try {
           const primaryRes = await readAdaptiveDocument(DATA_COLLECTION, 'primary');
           if (primaryRes) {
@@ -214,7 +259,7 @@ export const fetchRemoteYearData = async (
   const result = await readAdaptiveDocument(DATA_COLLECTION, ns, options);
   const assembled = result ? assembleYearDataFromResult(result) : null;
 
-  if ((!result || (assembled && assembled.data.length === 0 && !result.rootData)) && (ns === 'jamkandorna' || !namespace)) {
+  if ((!result || (assembled && assembled.data.length === 0 && !result.rootData && !result.fromCache)) && (ns === 'jamkandorna' || !namespace)) {
     const primaryRes = await readAdaptiveDocument(DATA_COLLECTION, 'primary', options).catch(() => null);
     if (primaryRes) {
       const primaryPayload = assembleYearDataFromResult(primaryRes);
@@ -227,23 +272,27 @@ export const fetchRemoteYearData = async (
   return assembled;
 };
 
-export const uploadRemoteYearData = async (yearData: YearData[], namespace?: string): Promise<void> => {
+export const uploadRemoteYearData = async (
+  yearData: YearData[],
+  namespace?: string,
+  options?: { allowEmptyOverwrite?: boolean; alreadyCanonical?: boolean },
+): Promise<void> => {
   const docRef = getDocumentRef(namespace);
   if (!docRef || !firebaseFirestore) {
     throw new Error('Firestore is not configured.');
   }
   const ns = namespace || resolveNamespace();
-  const canonical = canonicalizeYearData(yearData);
+  const canonical = options?.alreadyCanonical ? yearData : canonicalizeYearData(yearData);
 
-  // Safety guard against accidental data wipe on new devices / uninitialized states:
+  // Safety guard against accidental data wipe only when caller marks uninitialized state:
   const totalRecords = canonical.reduce((sum, y) => sum + (y.records?.length ?? 0), 0);
-  if (totalRecords === 0) {
+  if (totalRecords === 0 && options?.allowEmptyOverwrite === false) {
     const existing = await readAdaptiveDocument(DATA_COLLECTION, ns);
     if (existing) {
       const existingPayload = assembleYearDataFromResult(existing);
       const existingCount = existingPayload.data.reduce((sum, y) => sum + (y.records?.length ?? 0), 0);
       if (existingCount > 0) {
-        console.warn('[sync] Prevented overwriting remote records with empty dataset');
+        console.warn('[sync] Prevented overwriting remote records with uninitialized empty dataset');
         return;
       }
     }
@@ -258,12 +307,14 @@ export const uploadRemoteYearData = async (yearData: YearData[], namespace?: str
     })),
   );
 
-  const approxBytes = estimateYearDataCloudBytes(canonical);
-  const legacyPayload = cleanFirestoreValue({
+  const legacyPayload = {
     years: compacted,
     version: 1,
     totalRecords,
-  });
+  };
+  const payloadJson = JSON.stringify(legacyPayload);
+  const approxBytes =
+    typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(payloadJson).length : payloadJson.length;
 
   await writeAdaptiveDocument({
     collectionName: DATA_COLLECTION,
@@ -283,4 +334,97 @@ export const checkPrimaryFallbackExists = async (): Promise<boolean> => {
   if (!firebaseFirestore || !isFirebaseConfigured) return false;
   const snap = await getDoc(doc(firebaseFirestore, DATA_COLLECTION, 'primary'));
   return snap.exists();
+};
+
+export interface BranchSummaryMetrics {
+  recordsCount: number;
+  approxBytes: number;
+}
+
+const getSummaryCacheKey = (branch: string) => `branchCloudSummary_${branch}`;
+
+export const readCachedBranchMetrics = (branch: string): BranchSummaryMetrics => {
+  if (typeof window === 'undefined') return { recordsCount: 0, approxBytes: 0 };
+  try {
+    const cachedRaw = window.localStorage.getItem(getSummaryCacheKey(branch));
+    if (cachedRaw) {
+      const parsed = JSON.parse(cachedRaw) as Partial<BranchSummaryMetrics>;
+      if (typeof parsed.recordsCount === 'number' && typeof parsed.approxBytes === 'number') {
+        return { recordsCount: parsed.recordsCount, approxBytes: parsed.approxBytes };
+      }
+    }
+    let raw = window.localStorage.getItem(`clientYearData_${branch}`);
+    if (!raw && branch === 'jamkandorna') {
+      raw = window.localStorage.getItem('clientYearData');
+    }
+    if (!raw) return { recordsCount: 0, approxBytes: 0 };
+    const years = JSON.parse(raw) as YearData[];
+    if (!Array.isArray(years)) return { recordsCount: 0, approxBytes: 0 };
+    const recordsCount = years.reduce((sum, y) => sum + (Array.isArray(y?.records) ? y.records.length : 0), 0);
+    const approxBytes = estimateYearDataCloudBytes(years, true);
+    const result = { recordsCount, approxBytes };
+    window.localStorage.setItem(getSummaryCacheKey(branch), JSON.stringify(result));
+    return result;
+  } catch {
+    return { recordsCount: 0, approxBytes: 0 };
+  }
+};
+
+export const writeCachedBranchMetrics = (branch: string, metrics: BranchSummaryMetrics) => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(getSummaryCacheKey(branch), JSON.stringify(metrics));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+/**
+ * Fetches lightweight storage/count totals from ONLY a branch's root manifest (1 small doc read, zero chunk reads).
+ */
+export const fetchBranchSummaryMetrics = async (branch: string): Promise<BranchSummaryMetrics> => {
+  if (!firebaseFirestore || !isFirebaseConfigured) {
+    return readCachedBranchMetrics(branch);
+  }
+  if (!firebaseAuth?.currentUser) {
+    await ensureSharedUser();
+  }
+
+  const extractMetrics = (raw: DocumentData | undefined | null): BranchSummaryMetrics | null => {
+    if (!raw) return null;
+    if (typeof raw.totalRecords === 'number' && typeof raw.approxBytes === 'number') {
+      return { recordsCount: raw.totalRecords, approxBytes: raw.approxBytes };
+    }
+    if (Array.isArray(raw.years)) {
+      const canonical = canonicalizeYearData(raw.years as YearData[]);
+      return {
+        recordsCount: canonical.reduce((sum, y) => sum + (y.records?.length ?? 0), 0),
+        approxBytes: estimateYearDataCloudBytes(canonical, true),
+      };
+    }
+    if (Array.isArray(raw.yearsSummary)) {
+      const recordsCount = raw.yearsSummary.reduce(
+        (sum: number, item: { count?: unknown }) => sum + (typeof item?.count === 'number' ? item.count : 0),
+        0,
+      );
+      return {
+        recordsCount,
+        approxBytes: typeof raw.approxBytes === 'number' ? raw.approxBytes : 0,
+      };
+    }
+    return null;
+  };
+
+  const docRef = doc(firebaseFirestore, DATA_COLLECTION, branch);
+  const snap = await getDoc(docRef);
+  let metrics = snap.exists() ? extractMetrics(snap.data()) : null;
+
+  if (!metrics && branch === 'jamkandorna') {
+    const primarySnap = await getDoc(doc(firebaseFirestore, DATA_COLLECTION, 'primary'));
+    metrics = primarySnap.exists() ? extractMetrics(primarySnap.data()) : null;
+  }
+
+  const resolved = metrics ?? { recordsCount: 0, approxBytes: 0 };
+  writeCachedBranchMetrics(branch, resolved);
+  return resolved;
 };

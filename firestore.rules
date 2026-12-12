@@ -44,6 +44,17 @@ service cloud.firestore {
       }
     }
 
+    // 4. Shared Inter-Branch Ledger (Jamkandorna <-> Dhoraji mutual settlement)
+    match /sharedBranchLedger/{namespace} {
+      allow read: if isAuthenticated() && isValidNamespace(namespace);
+      allow write: if isAuthenticated() && isValidNamespace(namespace);
+
+      match /chunks/{chunkId} {
+        allow read: if isAuthenticated() && isValidNamespace(namespace);
+        allow write: if isAuthenticated() && isValidNamespace(namespace) && isValidChunkId(chunkId);
+      }
+    }
+
     // Deny all other collections and documents
     match /{document=**} {
       allow read, write: if false;

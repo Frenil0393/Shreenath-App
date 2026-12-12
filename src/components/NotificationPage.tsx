@@ -2,7 +2,7 @@ import { dismissReminderKeys, handledReminderKeys, reminderKey } from '../utils/
 import NotificationsView from './desktop/NotificationsView';
 import MobileNotificationsView from './mobile/MobileNotificationsView';
 import { useDesktopLayout } from '../hooks/useDesktopLayout';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { DEFAULT_TEMPLATES, MessageTemplate, RecordType, SendChannel, SentReminderEntry, YearData } from '../types';
 import type { Settings as SettingsType } from '../types';
@@ -87,7 +87,7 @@ const describeSentGroupLabel = (date: Date) => {
   return sentGroupFormatter.format(date);
 };
 
-export default function NotificationPage({
+function NotificationPage({
   yearDataList,
   onUpdateYearData,
   templates,
@@ -631,3 +631,5 @@ export default function NotificationPage({
     </div>
   );
 }
+
+export default memo(NotificationPage);

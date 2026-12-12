@@ -51,11 +51,16 @@ function runBrowserHost() {
   app.commandLine.appendSwitch('disable-software-rasterizer');
   app.commandLine.appendSwitch('disable-dev-shm-usage');
   app.commandLine.appendSwitch('disable-accelerated-2d-canvas');
-  app.commandLine.appendSwitch('disable-background-timer-throttling');
-  app.commandLine.appendSwitch('disable-renderer-backgrounding');
-  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
-  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
   app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
+  // Trim headless Chromium background footprint on 32-bit Windows 7 without stalling active CDP traffic.
+  app.commandLine.appendSwitch('mute-audio');
+  app.commandLine.appendSwitch('no-first-run');
+  app.commandLine.appendSwitch('disable-default-apps');
+  app.commandLine.appendSwitch('disable-extensions');
+  app.commandLine.appendSwitch('disable-sync');
+  app.commandLine.appendSwitch('disable-component-update');
+  app.commandLine.appendSwitch('disable-domain-reliability');
+  app.commandLine.appendSwitch('js-flags', '--max-old-space-size=384');
 
   const loggedCertHosts = new Set();
   app.on('certificate-error', (event, _webContents, urlStr, error, _certificate, callback) => {
@@ -164,10 +169,10 @@ function runBrowserHost() {
       return flushInFlight;
     };
 
-    // Periodically commit IndexedDB/LocalStorage/Cookies to disk so overnight keys survive even hard OS restarts.
+    // Periodically commit IndexedDB/LocalStorage/Cookies to disk (every 5m to avoid Win7 HDD churn; shutdownHost flushes on exit).
     const periodicFlushTimer = setInterval(() => {
       if (!closing) void flushPersistentSessionData();
-    }, 45000);
+    }, 5 * 60 * 1000);
     periodicFlushTimer.unref?.();
 
     const markNormalProfileExit = () => {
@@ -287,6 +292,23 @@ function runBrowserHost() {
       };
     };
 
+    const wakeTargetActivity = (rec) => {
+      if (!rec || !rec.win || rec.win.isDestroyed()) return;
+      try {
+        rec.win.webContents.setBackgroundThrottling(false);
+      } catch {}
+      if (rec.idleTimer) clearTimeout(rec.idleTimer);
+      rec.idleTimer = setTimeout(() => {
+        rec.idleTimer = null;
+        if (!closing && rec.win && !rec.win.isDestroyed()) {
+          try {
+            rec.win.webContents.setBackgroundThrottling(true);
+          } catch {}
+        }
+      }, 15000);
+      rec.idleTimer.unref?.();
+    };
+
     const createPageTarget = (initialUrl = 'about:blank') => {
       const targetId = `E22_TARGET_${seq++}`;
       const cdpSessionId = `E22_SESSION_${seq}`;
@@ -300,7 +322,7 @@ function runBrowserHost() {
           sandbox: false,
           nodeIntegration: false,
           contextIsolation: true,
-          backgroundThrottling: false,
+          backgroundThrottling: true,
           spellcheck: false,
           session: ses,
         },
@@ -320,8 +342,9 @@ function runBrowserHost() {
         console.error('[Win7 BrowserHost] Failed to attach debugger:', err && err.message ? err.message : err);
       }
 
-      const rec = { targetId, sessionId: cdpSessionId, win, wsClients: new Set() };
+      const rec = { targetId, sessionId: cdpSessionId, win, wsClients: new Set(), idleTimer: null };
       targets.set(targetId, rec);
+      wakeTargetActivity(rec);
 
       win.webContents.debugger.on('message', (_event, method, params, childSessId) => {
         if (method === 'Target.attachedToTarget' && params && params.sessionId) {
@@ -337,6 +360,10 @@ function runBrowserHost() {
       });
 
       win.on('closed', () => {
+        if (rec.idleTimer) {
+          clearTimeout(rec.idleTimer);
+          rec.idleTimer = null;
+        }
         targets.delete(targetId);
         for (const [cid, owner] of childSessions.entries()) {
           if (owner === rec) childSessions.delete(cid);
@@ -381,6 +408,7 @@ function runBrowserHost() {
             return replyErr(id, 'Target closed', sessionId);
           }
           rec.wsClients.add(ws);
+          wakeTargetActivity(rec);
 
           try {
             if (method === 'Emulation.setUserAgentOverride' || method === 'Network.setUserAgentOverride') {
@@ -468,6 +496,7 @@ function runBrowserHost() {
           const rec = targets.get(params.targetId);
           if (!rec) return replyErr(id, 'No such target');
           rec.wsClients.add(ws);
+          wakeTargetActivity(rec);
           if (ws.readyState === 1) {
             ws.send(
               JSON.stringify({

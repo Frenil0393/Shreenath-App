@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Plus, FileText } from "lucide-react";
@@ -7,21 +7,22 @@ import SearchField from "../desktop/SearchField";
 import CategoryTransition from "../desktop/CategoryTransition";
 import MobileChannelActions from "./MobileChannelActions";
 import ScrollToTopButton from "../ScrollToTopButton";
-import type { RecordsViewProps } from "../desktop/RecordsView";
+import { getRecordSearchPlaceholder, type RecordsViewProps } from "../desktop/RecordsView";
 import MobileRecordPeek, { type RecordPeek } from "./MobileRecordPeek";
 import { useScrollHideToolbar } from "../../hooks/useScrollHideToolbar";
+import { useVirtualWindow } from "../../hooks/useVirtualWindow";
 
 type RecordRow = RecordsViewProps["records"][number];
-function RecordItem({
+const RecordItem = memo(function RecordItem({
   record,
-  onEdit,
-  onMessage,
-  onPreview,
+  onEditRecord,
+  onMessageRecord,
+  onPreviewRecord,
 }: {
   record: RecordRow;
-  onEdit: () => void;
-  onMessage: (channel: "whatsapp" | "sms") => void;
-  onPreview: (anchor: DOMRect) => void;
+  onEditRecord: (record: RecordRow) => void;
+  onMessageRecord: (record: RecordRow, channel: "whatsapp" | "sms") => void;
+  onPreviewRecord: (record: RecordRow, anchor: DOMRect) => void;
 }) {
   const hit = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -46,7 +47,7 @@ function RecordItem({
           start.current = { x: event.clientX, y: event.clientY };
           timer.current = setTimeout(() => {
             held.current = true;
-            if (hit.current) onPreview(hit.current.getBoundingClientRect());
+            if (hit.current) onPreviewRecord(record, hit.current.getBoundingClientRect());
           }, 450);
         }}
         onPointerMove={(event) => {
@@ -66,7 +67,7 @@ function RecordItem({
           event.preventDefault();
           cancel();
           if (!held.current && hit.current)
-            onPreview(hit.current.getBoundingClientRect());
+            onPreviewRecord(record, hit.current.getBoundingClientRect());
           held.current = true;
         }}
         onClick={() => {
@@ -77,7 +78,7 @@ function RecordItem({
           if (document.activeElement instanceof HTMLElement) {
             document.activeElement.blur();
           }
-          onEdit();
+          onEditRecord(record);
         }}
         aria-label={`Edit ${record.clientName}, ${record.vehicleNumber}`}
       >
@@ -87,19 +88,31 @@ function RecordItem({
       <MobileChannelActions
         compact
         clientName={record.clientName}
-        onSms={() => onMessage("sms")}
-        onWhatsApp={() => onMessage("whatsapp")}
+        onSms={() => onMessageRecord(record, "sms")}
+        onWhatsApp={() => onMessageRecord(record, "whatsapp")}
       />
     </li>
   );
-}
-export default function MobileRecordsView(p: RecordsViewProps) {
+});
+function MobileRecordsView(p: RecordsViewProps) {
   const [preview, setPreview] = useState<RecordPeek | null>(null);
   const pendingEdit = useRef<RecordRow | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const touchStartY = useRef<number | null>(null);
   const { onScroll, forceShow, reset } = useScrollHideToolbar(toolbarRef, { bodyClass: 'records-scroll-hiding' });
+  const win = useVirtualWindow({
+    itemCount: p.records.length,
+    estimatedRowHeight: 54,
+    containerRef: scrollRef,
+    overscan: 16,
+    threshold: 120,
+    resetKey: p.type,
+  });
+  const visibleRecords = win.isVirtualized ? p.records.slice(win.startIndex, win.endIndex) : p.records;
+  const handlePreviewRecord = useCallback((record: RecordRow, anchor: DOMRect) => {
+    setPreview({ record, anchor });
+  }, []);
 
   useEffect(() => {
     pendingEdit.current = null;
@@ -116,18 +129,39 @@ export default function MobileRecordsView(p: RecordsViewProps) {
   return (
     <div className="m-records">
       <CategoryTransition value={p.type}>
-        <div ref={scrollRef} className="m-record-scroll" onScroll={onScroll}>
+        <div
+          ref={scrollRef}
+          className="m-record-scroll"
+          onScroll={(e) => {
+            onScroll(e);
+            win.onScroll();
+          }}
+        >
           {p.records.length ? (
             <ul className="m-record-list">
-              {p.records.map((record) => (
+              {win.topSpacerPx > 0 && (
+                <li
+                  aria-hidden="true"
+                  className="m-record-spacer"
+                  style={{ height: win.topSpacerPx, listStyle: 'none', pointerEvents: 'none' }}
+                />
+              )}
+              {visibleRecords.map((record) => (
                 <RecordItem
                   key={record.id}
                   record={record}
-                  onEdit={() => p.onEdit(record)}
-                  onMessage={(channel) => p.onMessage(record, channel)}
-                  onPreview={(anchor) => setPreview({ record, anchor })}
+                  onEditRecord={p.onEdit}
+                  onMessageRecord={p.onMessage}
+                  onPreviewRecord={handlePreviewRecord}
                 />
               ))}
+              {win.bottomSpacerPx > 0 && (
+                <li
+                  aria-hidden="true"
+                  className="m-record-spacer"
+                  style={{ height: win.bottomSpacerPx, listStyle: 'none', pointerEvents: 'none' }}
+                />
+              )}
             </ul>
           ) : (
             <div className="m-empty">
@@ -181,7 +215,7 @@ export default function MobileRecordsView(p: RecordsViewProps) {
           value={p.search}
           onChange={p.onSearch}
           label="Search client records"
-          placeholder="Search"
+          placeholder={getRecordSearchPlaceholder(p.type, true)}
           onFocus={() => {
             forceShow();
             document.body.classList.add('search-focused');
@@ -236,3 +270,5 @@ export default function MobileRecordsView(p: RecordsViewProps) {
     </div>
   );
 }
+
+export default memo(MobileRecordsView);

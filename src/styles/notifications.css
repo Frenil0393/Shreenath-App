@@ -191,6 +191,8 @@
   gap: 8px;
   padding: 7px 6px;
   border-bottom: 1px solid var(--apple-hairline);
+  content-visibility: auto;
+  contain-intrinsic-size: 100% 66px;
 }
 .notification-row:last-child,
 .notification-history:last-child {
