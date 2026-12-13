@@ -5,7 +5,7 @@
     <string name="package_name">com.shreenath.auto</string>
     <string name="custom_url_scheme">com.shreenath.auto</string>
 
-    <!-- Android Home Screen Widgets (8 Minimal Widgets) -->
+    <!-- Android Home Screen Widgets (10 System-Themed Widgets) -->
     <string name="widget_expiries_small_name">Expiries Ring (2×2)</string>
     <string name="widget_expiries_small_desc">Clean dual progress ring showing Expired, Due Today, and This Week vehicle renewals.</string>
 
@@ -25,8 +25,14 @@
     <string name="widget_daily_desk_desc">Scrollable urgent vehicle queue with 1-tap Call, WhatsApp, Mark Settled ✓, and 5-section quick add.</string>
 
     <string name="widget_collections_large_name">Pending Collections (4×4)</string>
-    <string name="widget_collections_large_desc">Live unpaid fee balance with scrollable accounts, 1-tap WhatsApp reminders, and Mark Settled ✓.</string>
+    <string name="widget_collections_large_desc">Live unpaid fee balance with partial payment breakdown, 1-tap WhatsApp reminders, and Mark Settled ✓.</string>
 
     <string name="widget_category_bar_name">Quick Bar (4×1)</string>
     <string name="widget_category_bar_desc">Floating capsule search bar with + Add Record and Direct Message shortcuts.</string>
+
+    <string name="widget_branch_ledger_name">Branch Ledger Hisab (4×2)</string>
+    <string name="widget_branch_ledger_desc">Live Jamkandorna ↔ Dhoraji mutual net Hisab balance with scrollable open &amp; settled ledger history.</string>
+
+    <string name="widget_trash_recovery_name">Trash &amp; Recovery (2×2)</string>
+    <string name="widget_trash_recovery_desc">30-day Recently Deleted undo counter, settled Pending archive, and partial payment summary.</string>
 </resources>

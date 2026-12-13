@@ -274,6 +274,7 @@ public final class WidgetDataStore {
             if (fees != null) {
                 int rawCount = fees.optInt("count", 0);
                 int rawOverdue = fees.optInt("overdueCount", 0);
+                snapshot.pendingFeesPartialPaidCount = fees.optInt("partialPaidCount", 0);
                 double rawAmount = fees.optDouble("amount", 0.0);
                 int settledCount = 0;
                 int settledOverdue = 0;
@@ -295,6 +296,8 @@ public final class WidgetDataStore {
                         f.amount = item.optString("amount", "");
                         f.numericAmount = parseNumericAmount(f.amount);
                         f.formattedAmount = item.optString("formattedAmount", "₹0");
+                        f.paidAmount = item.optString("paidAmount", "");
+                        f.hasPartialHistory = item.optBoolean("hasPartialHistory", false);
                         f.expiryDate = item.optString("expiryDate", "");
                         int fallbackOverdue = item.optInt("daysOverdue", 0);
                         f.daysOverdue = (f.expiryDate != null && f.expiryDate.trim().length() >= 10)
@@ -340,6 +343,42 @@ public final class WidgetDataStore {
                         snapshot.pendingPolicyItems.add(p);
                     }
                 }
+            }
+
+            JSONObject ledger = root.optJSONObject("branchLedger");
+            if (ledger != null) {
+                snapshot.ledgerNetBalance = ledger.optDouble("netBalance", 0.0);
+                snapshot.ledgerFormattedNet = ledger.optString("formattedNetBalance", "₹0");
+                snapshot.ledgerCompactNet = ledger.optString("compactNetBalance", "₹0");
+                snapshot.ledgerOpenCount = ledger.optInt("openCount", 0);
+                snapshot.ledgerSettledCount = ledger.optInt("settledCount", 0);
+                JSONArray lItems = ledger.optJSONArray("items");
+                if (lItems != null) {
+                    for (int i = 0; i < lItems.length(); i++) {
+                        JSONObject item = lItems.optJSONObject(i);
+                        if (item == null) continue;
+                        LedgerItem l = new LedgerItem();
+                        l.id = item.optString("id", String.valueOf(i));
+                        l.date = item.optString("date", "");
+                        l.direction = item.optString("direction", "jamkandorna_receives");
+                        l.amount = item.optDouble("amount", 0.0);
+                        l.formattedAmount = item.optString("formattedAmount", "₹0");
+                        l.note = item.optString("note", "");
+                        l.settledDate = item.optString("settledDate", "");
+                        l.isSettled = item.optBoolean("isSettled", false);
+                        snapshot.ledgerItems.add(l);
+                    }
+                }
+            }
+
+            JSONObject trash = root.optJSONObject("trash");
+            if (trash != null) {
+                snapshot.trashCount = trash.optInt("count", 0);
+                snapshot.trashSettledCount = trash.optInt("settledPendingCount", 0);
+                snapshot.trashLatestVehicle = trash.optString("latestVehicle", "");
+                snapshot.trashLatestClient = trash.optString("latestClient", "");
+                snapshot.trashLatestReason = trash.optString("latestReasonLabel", "");
+                snapshot.trashNearestDaysLeft = trash.optInt("nearestDaysLeft", 30);
             }
 
             JSONObject expiries = root.optJSONObject("expiries");
@@ -522,6 +561,7 @@ public final class WidgetDataStore {
 
         public int pendingFeesCount = 0;
         public int pendingFeesOverdueCount = 0;
+        public int pendingFeesPartialPaidCount = 0;
         public String pendingFeesFormatted = "₹0";
         public String pendingFeesCompact = "₹0";
 
@@ -529,9 +569,23 @@ public final class WidgetDataStore {
         public int pendingPolicyWithPhone = 0;
         public int pendingPolicyMissingPhone = 0;
 
+        public double ledgerNetBalance = 0.0;
+        public String ledgerFormattedNet = "₹0";
+        public String ledgerCompactNet = "₹0";
+        public int ledgerOpenCount = 0;
+        public int ledgerSettledCount = 0;
+
+        public int trashCount = 0;
+        public int trashSettledCount = 0;
+        public String trashLatestVehicle = "";
+        public String trashLatestClient = "";
+        public String trashLatestReason = "";
+        public int trashNearestDaysLeft = 30;
+
         public final List<ExpiryItem> expiryItems = new ArrayList<>();
         public final List<PendingPolicyItem> pendingPolicyItems = new ArrayList<>();
         public final List<PendingFeeItem> pendingFeeItems = new ArrayList<>();
+        public final List<LedgerItem> ledgerItems = new ArrayList<>();
 
         public static Snapshot empty() {
             return new Snapshot();
@@ -567,8 +621,22 @@ public final class WidgetDataStore {
 
             demo.pendingFeesCount = 14;
             demo.pendingFeesOverdueCount = 4;
+            demo.pendingFeesPartialPaidCount = 4;
             demo.pendingFeesFormatted = "₹1,42,500";
             demo.pendingFeesCompact = "₹1.4L";
+
+            demo.ledgerNetBalance = 6500.0;
+            demo.ledgerFormattedNet = "+₹6,500";
+            demo.ledgerCompactNet = "+₹6.5K";
+            demo.ledgerOpenCount = 2;
+            demo.ledgerSettledCount = 9;
+
+            demo.trashCount = 3;
+            demo.trashSettledCount = 2;
+            demo.trashLatestVehicle = "GJ03AB4821";
+            demo.trashLatestClient = "PATEL RAJESH";
+            demo.trashLatestReason = "Settled ₹0";
+            demo.trashNearestDaysLeft = 18;
 
             String[][] demoExpRows = {
                 {"demo-e1", "GJ01KP4137", "CHAVDA KANTIBHAI", "insurance", "INS", "Insurance", "-2"},
@@ -600,10 +668,10 @@ public final class WidgetDataStore {
             }
 
             String[][] demoFeeRows = {
-                {"demo-f1", "GJ01KP4137", "CHAVDA KANTIBHAI", "₹24,500", "4", "false"},
-                {"demo-f2", "GJ03AB4821", "PATEL RAJESH", "₹18,000", "0", "true"},
-                {"demo-f3", "GJ13CC2966", "SOJITRA JASMIN", "₹12,500", "-3", "false"},
-                {"demo-f4", "GJ11CD9012", "DOSHI VIKRAM", "₹8,200", "-5", "false"},
+                {"demo-f1", "GJ01KP4137", "CHAVDA KANTIBHAI", "₹24,500", "₹5,000", "4", "false"},
+                {"demo-f2", "GJ03AB4821", "PATEL RAJESH", "₹18,000", "", "0", "true"},
+                {"demo-f3", "GJ13CC2966", "SOJITRA JASMIN", "₹12,500", "₹2,500", "-3", "false"},
+                {"demo-f4", "GJ11CD9012", "DOSHI VIKRAM", "₹8,200", "", "-5", "false"},
             };
             for (String[] row : demoFeeRows) {
                 PendingFeeItem f = new PendingFeeItem();
@@ -614,11 +682,31 @@ public final class WidgetDataStore {
                 f.phoneNumber = "";
                 f.amount = row[3];
                 f.formattedAmount = row[3];
-                f.daysOverdue = Integer.parseInt(row[4]);
-                f.settled = Boolean.parseBoolean(row[5]);
+                f.paidAmount = row[4];
+                f.hasPartialHistory = row[4] != null && !row[4].isEmpty();
+                f.daysOverdue = Integer.parseInt(row[5]);
+                f.settled = Boolean.parseBoolean(row[6]);
                 f.waUrl = "";
                 f.waWebUrl = "";
                 demo.pendingFeeItems.add(f);
+            }
+
+            String[][] demoLedgerRows = {
+                {"demo-l1", "2026-12-11", "jamkandorna_receives", "+₹8,000", "Cash sent with driver", "false"},
+                {"demo-l2", "2026-12-10", "dhoraji_receives", "-₹1,500", "RTO passing expense", "false"},
+                {"demo-l3", "2026-12-08", "jamkandorna_receives", "+₹3,000", "Policy collection settle", "true"},
+            };
+            for (String[] row : demoLedgerRows) {
+                LedgerItem l = new LedgerItem();
+                l.id = row[0];
+                l.isDemo = true;
+                l.date = row[1];
+                l.direction = row[2];
+                l.formattedAmount = row[3];
+                l.note = row[4];
+                l.isSettled = Boolean.parseBoolean(row[5]);
+                l.settledDate = l.isSettled ? "2026-12-09" : "";
+                demo.ledgerItems.add(l);
             }
 
             return demo;
@@ -675,6 +763,8 @@ public final class WidgetDataStore {
         public String amount;
         public double numericAmount;
         public String formattedAmount;
+        public String paidAmount;
+        public boolean hasPartialHistory;
         public String expiryDate;
         public int daysOverdue;
         public String waUrl;
@@ -682,9 +772,47 @@ public final class WidgetDataStore {
 
         public String statusLabel() {
             if (settled) return "Settled ✓";
-            if (daysOverdue > 0) return "Overdue " + daysOverdue + "d";
-            if (daysOverdue == 0) return "Due Today";
-            return "In " + Math.abs(daysOverdue) + "d";
+            String base;
+            if (daysOverdue > 0) base = "Overdue " + daysOverdue + "d";
+            else if (daysOverdue == 0) base = "Due Today";
+            else base = "In " + Math.abs(daysOverdue) + "d";
+            if (hasPartialHistory && paidAmount != null && !paidAmount.isEmpty()) {
+                return "Paid " + paidAmount + " · " + base;
+            }
+            return base;
+        }
+    }
+
+    public static final class LedgerItem {
+        public String id;
+        public boolean isDemo;
+        public String date;
+        public String direction;
+        public double amount;
+        public String formattedAmount;
+        public String note;
+        public String settledDate;
+        public boolean isSettled;
+
+        public String subtitle() {
+            String d = formatShortDate(date);
+            String dir = "dhoraji_receives".equals(direction) ? "DH takes" : "JK takes";
+            String status = isSettled
+                ? ("Settled" + (settledDate != null && !settledDate.isEmpty() ? " " + formatShortDate(settledDate) : ""))
+                : "Open";
+            return (d.isEmpty() ? "" : d + " · ") + dir + " · " + status;
+        }
+
+        private static String formatShortDate(String iso) {
+            if (iso == null || iso.length() < 10) return "";
+            try {
+                SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                SimpleDateFormat out = new SimpleDateFormat("dd MMM", Locale.US);
+                Date parsed = in.parse(iso.substring(0, 10));
+                return parsed != null ? out.format(parsed) : iso;
+            } catch (Exception e) {
+                return iso;
+            }
         }
     }
 }

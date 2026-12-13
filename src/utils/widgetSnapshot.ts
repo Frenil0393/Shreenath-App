@@ -2,14 +2,18 @@ import {
   BRANCHES,
   DEFAULT_TEMPLATES,
   type BranchId,
+  type BranchLedgerEntry,
   type MessageTemplate,
   type PendingInsuranceRecord,
   type RecordType,
+  type TrashRecordItem,
   type YearData,
 } from '../types';
 import { formatIndianAmount } from '../hooks/useDashboardMetrics';
 import { notificationStatus, type ExpiryNotification } from './notifications';
 import { formatMessageDate } from './template';
+import { computeBranchLedgerSummary } from './branchLedger';
+import { formatRupeeDisplay, getPendingPaymentSummary } from './pendingPayments';
 
 export interface WidgetExpiryItem {
   id: string;
@@ -46,10 +50,23 @@ export interface WidgetPendingFeeItem {
   phoneNumber: string;
   amount: string;
   formattedAmount: string;
+  paidAmount: string;
+  hasPartialHistory: boolean;
   expiryDate: string;
   daysOverdue: number;
   waUrl: string;
   waWebUrl: string;
+}
+
+export interface WidgetLedgerItem {
+  id: string;
+  date: string;
+  direction: 'jamkandorna_receives' | 'dhoraji_receives';
+  amount: number;
+  formattedAmount: string;
+  note: string;
+  settledDate: string | null;
+  isSettled: boolean;
 }
 
 export interface WidgetSnapshot {
@@ -74,6 +91,7 @@ export interface WidgetSnapshot {
   pendingFees: {
     count: number;
     overdueCount: number;
+    partialPaidCount: number;
     amount: number;
     formattedAmount: string;
     compactAmount: string;
@@ -84,6 +102,26 @@ export interface WidgetSnapshot {
     withPhoneCount: number;
     missingPhoneCount: number;
     items: WidgetPendingPolicyItem[];
+  };
+  branchLedger: {
+    netBalance: number;
+    formattedNetBalance: string;
+    compactNetBalance: string;
+    jkTotal: number;
+    dhTotal: number;
+    compactJkTotal: string;
+    compactDhTotal: string;
+    openCount: number;
+    settledCount: number;
+    items: WidgetLedgerItem[];
+  };
+  trash: {
+    count: number;
+    settledPendingCount: number;
+    latestVehicle: string;
+    latestClient: string;
+    latestReasonLabel: string;
+    nearestDaysLeft: number;
   };
 }
 
@@ -168,6 +206,8 @@ export interface BuildWidgetSnapshotInput {
   yearDataList: YearData[];
   expiringNotifications: ExpiryNotification[];
   pendingRecords: PendingInsuranceRecord[];
+  branchLedgerEntries?: BranchLedgerEntry[];
+  trashItems?: TrashRecordItem[];
   activeBranch: BranchId;
   activeYear: string;
   templates: MessageTemplate;
@@ -176,14 +216,30 @@ export interface BuildWidgetSnapshotInput {
   leadDays?: number;
 }
 
+const formatSignedRupees = (amount: number): string => {
+  const absFormatted = formatIndianAmount(Math.abs(amount));
+  if (amount > 0) return `+₹${absFormatted}`;
+  if (amount < 0) return `-₹${absFormatted}`;
+  return '₹0';
+};
+
+const formatSignedCompactRupees = (amount: number): string => {
+  if (amount === 0) return '₹0';
+  const sign = amount > 0 ? '+' : '-';
+  return `${sign}${formatCompactRupees(Math.abs(amount))}`;
+};
+
 /**
  * Builds a complete offline-resilient widget payload using real in-app records,
- * notifications, saved message templates, pending fee balances, and branch-filtered pending policies.
+ * notifications, saved message templates, pending fee balances, branch ledger hisab,
+ * 30-day trash state, and branch-filtered pending policies.
  */
 export function buildWidgetSnapshot({
   yearDataList,
   expiringNotifications,
   pendingRecords,
+  branchLedgerEntries = [],
+  trashItems = [],
   activeBranch,
   activeYear,
   templates,
@@ -204,6 +260,7 @@ export function buildWidgetSnapshot({
   let pendingFeeAmount = 0;
   let pendingFeeCount = 0;
   let pendingFeeOverdueCount = 0;
+  let partialPaidCount = 0;
   const rawPendingFees: Array<WidgetPendingFeeItem & { numericAmount: number }> = [];
 
   const todayMidnight = new Date();
@@ -219,8 +276,12 @@ export function buildWidgetSnapshot({
       });
       if (record.pending) {
         pendingFeeCount += 1;
-        const amtNum = normalizeAmount(record.pending.amount);
+        const paySummary = getPendingPaymentSummary(record.pending);
+        const amtNum = paySummary.remaining > 0 ? paySummary.remaining : normalizeAmount(record.pending.amount);
         pendingFeeAmount += amtNum;
+        if (paySummary.hasPartialHistory) {
+          partialPaidCount += 1;
+        }
 
         const vehicle = (record.vehicleNumber || '').trim().toUpperCase();
         const client = (record.clientName || '').trim() || 'Client';
@@ -252,6 +313,8 @@ export function buildWidgetSnapshot({
           phoneNumber: cleanDigits(record.phoneNumber),
           amount: record.pending.amount || String(Math.round(amtNum)),
           formattedAmount: `₹${formatIndianAmount(amtNum)}`,
+          paidAmount: paySummary.hasPartialHistory ? `₹${formatRupeeDisplay(paySummary.paidTotal)}` : '',
+          hasPartialHistory: paySummary.hasPartialHistory,
           expiryDate: dueStr,
           daysOverdue,
           waUrl: feeUrls.waUrl,
@@ -362,8 +425,46 @@ export function buildWidgetSnapshot({
     };
   });
 
+  const ledgerSummary = computeBranchLedgerSummary(branchLedgerEntries);
+  const ledgerWidgetRows: WidgetLedgerItem[] = [
+    ...ledgerSummary.openNewestFirstRows,
+    ...ledgerSummary.settledNewestFirstRows.slice(0, Math.max(0, 24 - ledgerSummary.openNewestFirstRows.length)),
+  ]
+    .slice(0, 32)
+    .map((row) => ({
+      id: row.id,
+      date: row.date,
+      direction: row.direction,
+      amount: row.amount,
+      formattedAmount: `${row.direction === 'jamkandorna_receives' ? '+' : '-'}₹${formatIndianAmount(row.amount)}`,
+      note: (row.note || '').trim() || (row.direction === 'jamkandorna_receives' ? 'Jamkandorna takes' : 'Dhoraji takes'),
+      settledDate: row.settledDate,
+      isSettled: row.isSettled,
+    }));
+
+  const nowMs = Date.now();
+  const activeTrash = (trashItems || [])
+    .filter((item) => item && item.expiresAt > nowMs)
+    .sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+  const settledPendingTrashCount = activeTrash.filter((item) => item.reason === 'pending_settled').length;
+  const topTrash = activeTrash[0];
+  const minExpiresAt = activeTrash.reduce(
+    (min, item) => (item.expiresAt < min ? item.expiresAt : min),
+    activeTrash[0]?.expiresAt ?? nowMs,
+  );
+  const nearestDaysLeft = activeTrash.length > 0
+    ? Math.max(1, Math.ceil((minExpiresAt - nowMs) / 86400000))
+    : 30;
+  const latestReasonLabel = topTrash
+    ? topTrash.reason === 'pending_settled'
+      ? 'Settled ₹0'
+      : topTrash.reason === 'year_deleted'
+        ? 'Year Deleted'
+        : 'Deleted'
+    : '';
+
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     updatedAt: Date.now(),
     branchId: activeBranch,
     branchLabel: branchInfo?.name || 'Jamkandorna',
@@ -384,6 +485,7 @@ export function buildWidgetSnapshot({
     pendingFees: {
       count: pendingFeeCount,
       overdueCount: pendingFeeOverdueCount,
+      partialPaidCount,
       amount: pendingFeeAmount,
       formattedAmount: `₹${formatIndianAmount(pendingFeeAmount)}`,
       compactAmount: formatCompactRupees(pendingFeeAmount),
@@ -394,6 +496,26 @@ export function buildWidgetSnapshot({
       withPhoneCount,
       missingPhoneCount: Math.max(0, branchPendingPolicies.length - withPhoneCount),
       items: pendingPolicyItems,
+    },
+    branchLedger: {
+      netBalance: ledgerSummary.netBalance,
+      formattedNetBalance: formatSignedRupees(ledgerSummary.netBalance),
+      compactNetBalance: formatSignedCompactRupees(ledgerSummary.netBalance),
+      jkTotal: ledgerSummary.jamkandornaReceivableEntriesTotal,
+      dhTotal: ledgerSummary.dhorajiReceivableEntriesTotal,
+      compactJkTotal: formatCompactRupees(ledgerSummary.jamkandornaReceivableEntriesTotal),
+      compactDhTotal: formatCompactRupees(ledgerSummary.dhorajiReceivableEntriesTotal),
+      openCount: ledgerSummary.openEntriesCount,
+      settledCount: ledgerSummary.settledEntriesCount,
+      items: ledgerWidgetRows,
+    },
+    trash: {
+      count: activeTrash.length,
+      settledPendingCount: settledPendingTrashCount,
+      latestVehicle: (topTrash?.record?.vehicleNumber || '').trim().toUpperCase(),
+      latestClient: (topTrash?.record?.clientName || '').trim() || 'Client',
+      latestReasonLabel,
+      nearestDaysLeft,
     },
   };
 }

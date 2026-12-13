@@ -21,6 +21,7 @@ public class WidgetRemoteListService extends RemoteViewsService {
     public static final String KIND_MEDIUM_EXPIRIES = "medium_expiries";
     public static final String KIND_DAILY_DESK = "daily_desk";
     public static final String KIND_COLLECTIONS = "collections";
+    public static final String KIND_LEDGER = "branch_ledger";
 
     @Override
     public RemoteViewsFactory onGetViewFactory(Intent intent) {
@@ -34,6 +35,7 @@ public class WidgetRemoteListService extends RemoteViewsService {
         private WidgetTheme theme = WidgetTheme.fromKey(WidgetTheme.LIGHT);
         private final List<WidgetDataStore.ExpiryItem> expiryRows = new ArrayList<>();
         private final List<WidgetDataStore.PendingFeeItem> feeRows = new ArrayList<>();
+        private final List<WidgetDataStore.LedgerItem> ledgerRows = new ArrayList<>();
 
         ListRemoteViewsFactory(Context context, Intent intent) {
             this.context = context.getApplicationContext();
@@ -56,8 +58,11 @@ public class WidgetRemoteListService extends RemoteViewsService {
             this.theme = WidgetTheme.fromContext(context);
             this.expiryRows.clear();
             this.feeRows.clear();
+            this.ledgerRows.clear();
             if (KIND_COLLECTIONS.equals(kind)) {
                 this.feeRows.addAll(snapshot.pendingFeeItems);
+            } else if (KIND_LEDGER.equals(kind)) {
+                this.ledgerRows.addAll(snapshot.ledgerItems);
             } else {
                 this.expiryRows.addAll(snapshot.expiryItems);
             }
@@ -67,11 +72,14 @@ public class WidgetRemoteListService extends RemoteViewsService {
         public void onDestroy() {
             expiryRows.clear();
             feeRows.clear();
+            ledgerRows.clear();
         }
 
         @Override
         public int getCount() {
-            return KIND_COLLECTIONS.equals(kind) ? feeRows.size() : expiryRows.size();
+            if (KIND_COLLECTIONS.equals(kind)) return feeRows.size();
+            if (KIND_LEDGER.equals(kind)) return ledgerRows.size();
+            return expiryRows.size();
         }
 
         @Override
@@ -80,6 +88,10 @@ public class WidgetRemoteListService extends RemoteViewsService {
             if (KIND_COLLECTIONS.equals(kind)) {
                 if (position >= feeRows.size()) return getLoadingView();
                 return buildCollectionRow(feeRows.get(position));
+            }
+            if (KIND_LEDGER.equals(kind)) {
+                if (position >= ledgerRows.size()) return getLoadingView();
+                return buildLedgerRow(ledgerRows.get(position));
             }
             if (position >= expiryRows.size()) return getLoadingView();
             if (KIND_DAILY_DESK.equals(kind)) {
@@ -291,6 +303,36 @@ public class WidgetRemoteListService extends RemoteViewsService {
             settleIntent.putExtra(WidgetDispatchActivity.EXTRA_VEHICLE_NUMBER, item.vehicleNumber);
             settleIntent.putExtra(WidgetDispatchActivity.EXTRA_CLIENT_NAME, item.clientName);
             rv.setOnClickFillInIntent(R.id.row_settle_btn, settleIntent);
+
+            return rv;
+        }
+
+        private RemoteViews buildLedgerRow(WidgetDataStore.LedgerItem item) {
+            RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.widget_row_ledger);
+            boolean isJk = !"dhoraji_receives".equals(item.direction);
+
+            rv.setInt(
+                R.id.row_dot,
+                "setColorFilter",
+                item.isSettled ? theme.green : (isJk ? theme.blue : theme.amber)
+            );
+            rv.setTextViewText(R.id.row_title, item.note);
+            rv.setTextColor(R.id.row_title, item.isSettled ? theme.muted : theme.ink);
+
+            rv.setTextViewText(R.id.row_sub, item.subtitle());
+            rv.setTextColor(R.id.row_sub, item.isSettled ? theme.green : theme.muted);
+
+            rv.setTextViewText(R.id.row_amount, item.formattedAmount);
+            rv.setTextColor(
+                R.id.row_amount,
+                item.isSettled ? theme.muted : (isJk ? theme.green : theme.amber)
+            );
+            rv.setInt(R.id.row_hairline, "setBackgroundColor", theme.hairline);
+
+            Intent rowRoute = new Intent();
+            rowRoute.putExtra(WidgetDispatchActivity.EXTRA_ACTION_TYPE, "route");
+            rowRoute.putExtra(WidgetDispatchActivity.EXTRA_ROUTE, "ledger");
+            rv.setOnClickFillInIntent(R.id.row_root, rowRoute);
 
             return rv;
         }

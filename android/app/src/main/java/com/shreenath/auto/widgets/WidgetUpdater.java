@@ -15,7 +15,7 @@ import com.shreenath.auto.R;
  * Central renderer pushing live Shreenath Auto snapshot data, soft feathered
  * dual progress rings, system-matched Light / Dark widget palettes,
  * genuine scrollable ListViews, responsive 1:1 scaling, and deep-link intents
- * across all 8 home screen widgets.
+ * across all 10 home screen widgets.
  */
 public final class WidgetUpdater {
     private static final float BASE_SMALL_SIDE_DP = 176f;
@@ -72,6 +72,16 @@ public final class WidgetUpdater {
         int[] barIds = manager.getAppWidgetIds(new ComponentName(context, WidgetCategoryBarProvider.class));
         if (barIds != null && barIds.length > 0) {
             updateCategoryBar(context, manager, barIds, snapshot);
+        }
+
+        int[] ledgerIds = manager.getAppWidgetIds(new ComponentName(context, WidgetBranchLedgerProvider.class));
+        if (ledgerIds != null && ledgerIds.length > 0) {
+            updateBranchLedger(context, manager, ledgerIds, snapshot);
+        }
+
+        int[] trashIds = manager.getAppWidgetIds(new ComponentName(context, WidgetTrashRecoveryProvider.class));
+        if (trashIds != null && trashIds.length > 0) {
+            updateTrashRecovery(context, manager, trashIds, snapshot);
         }
     }
 
@@ -872,6 +882,194 @@ public final class WidgetUpdater {
         views.setOnClickPendingIntent(
             R.id.bar_message_btn,
             WidgetIntentHelper.createAppRouteIntent(context, "instant", 503)
+        );
+        return views;
+    }
+
+    public static void updateBranchLedger(
+        Context context,
+        AppWidgetManager manager,
+        int[] appWidgetIds,
+        WidgetDataStore.Snapshot snapshot
+    ) {
+        WidgetScaleHelper.updateWidgetsResponsively(
+            context,
+            manager,
+            appWidgetIds,
+            WidgetScaleHelper.defaultMediumWidthDp(context),
+            WidgetScaleHelper.defaultMediumHeightDp(context),
+            (availW, availH, canResize) -> buildBranchLedgerViews(
+                context, snapshot, availW, availH, canResize
+            )
+        );
+        manager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.ledger_list_view);
+    }
+
+    private static RemoteViews buildBranchLedgerViews(
+        Context context,
+        WidgetDataStore.Snapshot snapshot,
+        float availW,
+        float availH,
+        boolean canResize
+    ) {
+        WidgetTheme theme = WidgetTheme.fromContext(context);
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_branch_ledger);
+        WidgetScaleHelper.applyFullSlotBounds(views, android.R.id.background, canResize);
+
+        float scaleW = availW / BASE_MED_W_DP;
+        float scaleH = availH / BASE_MED_H_DP;
+        float uniScale = WidgetScaleHelper.clamp(scaleW * 0.55f + scaleH * 0.45f, 0.72f, 1.85f);
+        float textScale = WidgetScaleHelper.clamp(Math.min(scaleW * 1.15f, scaleW * 0.65f + scaleH * 0.35f), 0.75f, 1.65f);
+
+        views.setInt(android.R.id.background, "setBackgroundResource", theme.cardBgRes);
+
+        views.setTextViewText(R.id.ledger_net_value, snapshot.ledgerFormattedNet);
+        if (snapshot.ledgerNetBalance > 0.005) {
+            views.setTextColor(R.id.ledger_net_value, theme.green);
+            views.setTextViewText(R.id.ledger_direction_lbl, "JK takes from DH");
+        } else if (snapshot.ledgerNetBalance < -0.005) {
+            views.setTextColor(R.id.ledger_net_value, theme.amber);
+            views.setTextViewText(R.id.ledger_direction_lbl, "DH takes from JK");
+        } else {
+            views.setTextColor(R.id.ledger_net_value, theme.ink);
+            views.setTextViewText(R.id.ledger_direction_lbl, "Settled ✓");
+        }
+        views.setTextViewText(
+            R.id.ledger_counts_lbl,
+            snapshot.ledgerOpenCount + " Open · " + snapshot.ledgerSettledCount + " Done"
+        );
+
+        WidgetScaleHelper.setUniformPaddingDp(context, views, android.R.id.background, 14f * uniScale);
+        WidgetScaleHelper.setWidthDp(
+            views,
+            R.id.ledger_left_summary,
+            112f * WidgetScaleHelper.clamp(scaleW, 0.75f, 1.55f),
+            canResize
+        );
+        WidgetScaleHelper.setSizeDp(views, R.id.ledger_ico, 15f * uniScale, 15f * uniScale, canResize);
+        WidgetScaleHelper.setTextSp(views, R.id.ledger_header_lbl, WidgetScaleHelper.safeSp(context, 11f * textScale));
+        WidgetScaleHelper.setTextSp(views, R.id.ledger_net_value, WidgetScaleHelper.safeSp(context, 22f * uniScale));
+        WidgetScaleHelper.setTextSp(views, R.id.ledger_direction_lbl, WidgetScaleHelper.safeSp(context, 11f * textScale));
+        WidgetScaleHelper.setTextSp(views, R.id.ledger_counts_lbl, WidgetScaleHelper.safeSp(context, 10.5f * textScale));
+
+        float divMargin = 11f * textScale;
+        WidgetScaleHelper.setMarginStartDp(views, R.id.ledger_divider, divMargin, canResize);
+        WidgetScaleHelper.setMarginEndDp(views, R.id.ledger_divider, divMargin, canResize);
+
+        views.setInt(R.id.ledger_empty_box, "setBackgroundResource", theme.tileBgRes);
+        if (!snapshot.hasSynced && !snapshot.isDemoPreview) {
+            views.setTextViewText(R.id.ledger_empty_title, "Open app once to sync");
+            views.setTextViewText(R.id.ledger_empty_sub, "Branch Hisab entries appear here ›");
+        } else {
+            views.setTextViewText(R.id.ledger_empty_title, "All Hisab settled");
+            views.setTextViewText(R.id.ledger_empty_sub, "Tap to add a ledger entry ›");
+        }
+
+        Intent svcIntent = new Intent(context, WidgetRemoteListService.class);
+        svcIntent.putExtra(WidgetRemoteListService.EXTRA_WIDGET_KIND, WidgetRemoteListService.KIND_LEDGER);
+        svcIntent.setData(Uri.parse(
+            "shreenathauto://list/" + WidgetRemoteListService.KIND_LEDGER + "/" + theme.key
+        ));
+        views.setRemoteAdapter(R.id.ledger_list_view, svcIntent);
+        views.setEmptyView(R.id.ledger_list_view, R.id.ledger_empty_box);
+        views.setPendingIntentTemplate(
+            R.id.ledger_list_view,
+            WidgetIntentHelper.createDispatchTemplateIntent(context, 1030)
+        );
+
+        views.setOnClickPendingIntent(
+            R.id.ledger_left_summary,
+            WidgetIntentHelper.createAppRouteIntent(context, "ledger", 1001)
+        );
+        views.setOnClickPendingIntent(
+            R.id.ledger_empty_box,
+            WidgetIntentHelper.createAppRouteIntent(context, "ledger", 1002)
+        );
+        return views;
+    }
+
+    public static void updateTrashRecovery(
+        Context context,
+        AppWidgetManager manager,
+        int[] appWidgetIds,
+        WidgetDataStore.Snapshot snapshot
+    ) {
+        float fallbackSide = WidgetScaleHelper.defaultSmallSideDp(context);
+        WidgetScaleHelper.updateWidgetsResponsively(
+            context,
+            manager,
+            appWidgetIds,
+            fallbackSide,
+            fallbackSide,
+            (availW, availH, canResize) -> buildTrashRecoveryViews(
+                context, snapshot, availW, availH, canResize
+            )
+        );
+    }
+
+    private static RemoteViews buildTrashRecoveryViews(
+        Context context,
+        WidgetDataStore.Snapshot snapshot,
+        float availW,
+        float availH,
+        boolean canResize
+    ) {
+        WidgetTheme theme = WidgetTheme.fromContext(context);
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_trash_recovery);
+        float sideDp = WidgetScaleHelper.applySquareCardBounds(
+            views, android.R.id.background, availW, availH, 110f, 540f, canResize
+        );
+        float s = WidgetScaleHelper.clamp(sideDp / BASE_SMALL_SIDE_DP, 0.72f, 2.5f);
+
+        views.setInt(android.R.id.background, "setBackgroundResource", theme.cardBgRes);
+        views.setTextViewText(R.id.trash_branch_label, snapshot.branchLabel);
+        views.setTextViewText(R.id.trash_count, String.valueOf(snapshot.trashCount));
+        views.setTextViewText(
+            R.id.trash_unit,
+            snapshot.trashCount == 1 ? "item" : "in Trash"
+        );
+
+        if (snapshot.trashCount > 0 && !snapshot.trashLatestVehicle.isEmpty()) {
+            String suffix = !snapshot.trashLatestReason.isEmpty()
+                ? snapshot.trashLatestReason
+                : snapshot.trashLatestClient;
+            views.setTextViewText(R.id.trash_preview, snapshot.trashLatestVehicle + " · " + suffix);
+        } else if (!snapshot.hasSynced && !snapshot.isDemoPreview) {
+            views.setTextViewText(R.id.trash_preview, "Open app once to sync");
+        } else {
+            views.setTextViewText(R.id.trash_preview, "Deleted & ₹0 dues kept 30d");
+        }
+
+        if (snapshot.trashCount > 0 && snapshot.trashNearestDaysLeft <= 3) {
+            views.setTextViewText(
+                R.id.trash_status_text,
+                snapshot.trashNearestDaysLeft + "d left · " + snapshot.pendingFeesPartialPaidCount + " Paid"
+            );
+            views.setTextColor(R.id.trash_status_text, theme.red);
+        } else {
+            views.setTextViewText(
+                R.id.trash_status_text,
+                "30d undo · " + snapshot.pendingFeesPartialPaidCount + " Paid"
+            );
+            views.setTextColor(R.id.trash_status_text, theme.green);
+        }
+
+        WidgetScaleHelper.setPaddingDp(context, views, android.R.id.background, 15f * s, 14f * s, 15f * s, 14f * s);
+        WidgetScaleHelper.setSizeDp(views, R.id.trash_icon, 20f * s, 20f * s, canResize);
+        WidgetScaleHelper.setMarginStartDp(views, R.id.trash_branch_label, 6f * s, canResize);
+        WidgetScaleHelper.setTextSp(views, R.id.trash_branch_label, WidgetScaleHelper.safeSp(context, 11f * s));
+        WidgetScaleHelper.setTextSp(views, R.id.trash_count, WidgetScaleHelper.safeSp(context, 38f * s));
+        WidgetScaleHelper.setMarginStartDp(views, R.id.trash_unit, 6f * s, canResize);
+        WidgetScaleHelper.setMarginBottomDp(views, R.id.trash_unit, 4f * s, canResize);
+        WidgetScaleHelper.setTextSp(views, R.id.trash_unit, WidgetScaleHelper.safeSp(context, 13f * s));
+        WidgetScaleHelper.setMarginTopDp(views, R.id.trash_preview, 4f * s, canResize);
+        WidgetScaleHelper.setTextSp(views, R.id.trash_preview, WidgetScaleHelper.safeSp(context, 11.5f * s));
+        WidgetScaleHelper.setTextSp(views, R.id.trash_status_text, WidgetScaleHelper.safeSp(context, 11f * s));
+        WidgetScaleHelper.setTextSp(views, R.id.trash_action_text, WidgetScaleHelper.safeSp(context, 12f * s));
+
+        views.setOnClickPendingIntent(
+            android.R.id.background,
+            WidgetIntentHelper.createAppRouteIntent(context, "trash", 1101)
         );
         return views;
     }

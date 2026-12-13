@@ -13,12 +13,12 @@
   </tr>
 </table>
 
-# Shreenath Auto (v5.8.0)
+# Shreenath Auto (v5.8.1)
 
 **Dual-Branch Vehicle Insurance, Compliance & Automated Gujarati Reminder Platform**
 *Windows 10/11 (x64) • Windows 7 (32-bit `ia32`) • Android (`com.shreenath.auto`) • Web*
 
-[![Version](https://img.shields.io/badge/version-5.8.0-0066CC?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-5.8.1-0066CC?style=flat-square)](#)
 [![Desktop](https://img.shields.io/badge/Desktop-Electron%2033%20%7C%20Win7%2022-1D1D1F?style=flat-square)](#windows-7-32-bit--windows-1011-x64-architecture)
 [![Android](https://img.shields.io/badge/Android-Capacitor%206-287449?style=flat-square)](#project-structure)
 [![WhatsApp](https://img.shields.io/badge/Automation-Embedded%20OpenWA-25D366?style=flat-square)](#3-zero-config-embedded-openwa--automated-messaging)
@@ -38,11 +38,17 @@
 
 It manages five compliance categories (**Insurance**, **PUC**, **Fitness**, **Registration**, and **Pending Fees**), extracts client details locally from policy PDFs, synchronizes branch records across PC and Android via Firebase Firestore, tracks mutual branch ledger settlements, runs daily automated backups at **5:00 PM**, and dispatches personalized Gujarati WhatsApp and SMS renewal alerts through a **zero-config embedded OpenWA engine** — with native support for **Windows 10/11 (x64)**, **Windows 7 (32-bit)**, and **Android**.
 
-### Recent Additions & v5.8.0 Highlights
-- **Partial Payment History (`જમા / બાકી`) & WhatsApp Receipts**:
-  - Track part payments (`50%` / `100%` quick fill, `Payment date`, `Cash / UPI / Bank` modes) on any **Pending Due** record on Desktop and Mobile, with automatic remaining-balance math, itemized history in Edit view and PDF exports, per-entry `Undo`, and optional WhatsApp payment receipt (`રસીદ`) dispatch.
+### Highlights in v5.8.1
+- **Partial Payment (`જમા / બાકી`) History & WhatsApp Receipts**:
+  - Track partial collections (`50%` / `100%` quick fill, `Payment date`, `Cash / UPI / Bank` modes) on any **Pending Due** record on Desktop and Mobile, with automatic balance calculation, itemized payment logs in Edit view and PDF exports, per-entry `Undo`, WhatsApp payment receipt (`રસીદ`) dispatch, and uniform round action pills on Mobile Pending rows.
 - **Recently Deleted (`Trash`) — 30-Day Recovery**:
-  - Deleted client records, deleted working years, and settled `₹0` pending dues move into a 30-day **Recently Deleted** bucket (`trash.ts`) with a 6.5-second instant Undo banner, search/reason filtering, single or bulk restore, cloud sync (`__trash__` shards), and V2 JSON backup persistence.
+  - Deleted client records, deleted working years, and settled `₹0` pending dues stay recoverable for **30 days** (`trash.ts`) with a 6.5-second instant Undo banner, search and reason filtering, single or bulk restore, cloud sync (`__trash__` shards), and V2 JSON backup support.
+- **10 System-Themed Android Home Screen Widgets (`WidgetUpdater.java`)**:
+  - Added **Branch Ledger Hisab (`4×2`)** showing live mutual `JK ↔ DH` net balance and scrollable entries, plus **Trash & Recovery (`2×2`)** for 30-day undo and partial-payment counts — alongside partial-payment status summaries (`Paid ₹...`) inside **Pending Collections (`4×4`)**.
+- **Updated Gujarati Live Tour, Manual, Diagrams & Hardened Firestore Rules**:
+  - Updated in-app Gujarati Guide steps, added [USER_MANUAL.md](./docs/USER_MANUAL.md), refreshed `Project-Diagrams/` architecture docs, and tightened [`firestore.rules`](./firestore.rules) with non-anonymous auth checks, shard ID/size limits, and root-delete protection.
+
+### Highlights in v5.8.0
 - **Database Sync & Windows 7 / 11 / Mobile Performance**:
   - Atomic `WriteBatch` Firestore commits, warm server chunk hash caching (`knownServerChunkHashes`), `experimentalAutoDetectLongPolling: true`, preserved empty working years in `yearsSummary`, lazy code-split routes, virtualized long record lists (`useVirtualWindow`), $O(1)$ `localPdfLinks` lookups, dynamic background-only window throttling, and deferred hidden OpenWA startup.
 - **Redesigned Gujarati Print PDFs & Fixed Win7 Updater**:
@@ -50,7 +56,7 @@ It manages five compliance categories (**Insurance**, **PUC**, **Fitness**, **Re
 - **Shared Inter-Branch Mutual Ledger (`Branch Ledger` — Desktop & Mobile)**:
   - Mutual **Jamkandorna ↔ Dhoraji** accounting with live net balance (`+` / `-` / `₹0`), independent **Entry Date** and **Settled Date**, `Current` / `All History` filters, PDF statements, and real-time sync.
 - **Desktop Local Policy PDF Linking & Custom Workflow Settings**:
-  - Attach, auto-match (`Match PDFs`), and view policy PDFs locally (`pdfjs-dist` + Explorer integration) with zero cloud file bloat; configure text size, startup screen/category, sidebar default, reminder lead window (`3d–30d`), expandable draft-verified message templates, custom daily backup schedules, and 8 system-themed Android Home Screen widgets.
+  - Attach, auto-match (`Match PDFs`), and view policy PDFs locally (`pdfjs-dist` + Explorer integration) with zero cloud file bloat; configure text size, startup screen/category, sidebar default, reminder lead window (`3d–30d`), expandable draft-verified message templates, custom daily backup schedules, and 10 system-themed Android Home Screen widgets.
 
 ---
 
@@ -74,72 +80,94 @@ Track total client records, upcoming renewals, overdue documents, today's sent c
 
 ---
 
-### 2. Modals, Confirmations & Mobile Drawer Navigation
-Consistent light/dark dialogs, unsaved-change protection before closing forms, mobile drawer navigation, and clean swipe/escape dismissal across Desktop and Mobile screens.
+### 2. Partial Payments (`જમા / બાકી`) & 30-Day Trash Recovery
+Record installment or full collections with `50% / 100%` quick fill, `Cash / UPI / Bank` payment modes, and optional WhatsApp receipts (`રસીદ`). Deleted records, deleted years, and cleared ₹0 dues stay recoverable for 30 days in **Recently Deleted**.
+
+<table>
+  <tr>
+    <td width="37%" align="center">
+      <img src="./docs/screenshots/desktop_payment_modal.png" alt="Desktop Partial Payment Modal" /><br/>
+      <sub><b>Desktop Receive Payment</b> — 50%/100% quick fill, mode &amp; WhatsApp receipt</sub>
+    </td>
+    <td width="37%" align="center">
+      <img src="./docs/screenshots/desktop_trash_modal.png" alt="Desktop Recently Deleted Trash" /><br/>
+      <sub><b>Desktop Recently Deleted</b> — Search, filters &amp; 30-day restore</sub>
+    </td>
+    <td width="26%" align="center">
+      <img src="./docs/screenshots/mobile_popup_blur.png" alt="Mobile Receive Payment Sheet" width="205" /><br/>
+      <sub><b>Mobile Payment Form</b> — Compact sheet with live balance</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+### 3. Client Records, Pending Dues & Navigation
+Instant search across registration numbers, client names, phone numbers, or linked PDF filenames, with color-coded status tags, uniform Mobile action buttons (`₹`, `SMS`, `WhatsApp`), and quick navigation drawer.
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/screenshots/desktop_popup_blur.png" alt="Desktop Modal Dialog" /><br/>
-      <sub><b>Desktop Modal Form</b> — Keyboard-accessible record dialog over focused workspace</sub>
+      <img src="./docs/screenshots/desktop_records.png" alt="Desktop Client Records" /><br/>
+      <sub><b>Desktop Pending Due &amp; Trash</b> — Partial-payment subtitles, `₹` action &amp; `Trash (N)` toolbar</sub>
     </td>
     <td width="25%" align="center">
-      <img src="./docs/screenshots/mobile_popup_blur.png" alt="Mobile Record Dialog" width="210" /><br/>
-      <sub><b>Mobile Sheet</b> — Compact form & confirmation dialogs</sub>
+      <img src="./docs/screenshots/mobile_records.png" alt="Mobile Pending Due Actions" width="210" /><br/>
+      <sub><b>Mobile Pending List</b> — Uniform round `₹`, SMS &amp; WhatsApp buttons</sub>
     </td>
     <td width="25%" align="center">
       <img src="./docs/screenshots/mobile_sidebar_blur.png" alt="Mobile Right Drawer" width="210" /><br/>
-      <sub><b>Mobile Navigation</b> — Quick branch, view & guide drawer</sub>
+      <sub><b>Mobile Drawer</b> — Switch views, Branch Ledger &amp; Settings</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-### 3. Client Records & Five Compliance Categories
-Instant search by vehicle registration number, client name, mobile number, or linked PDF filename, with status tags (**Active**, **Expiring**, **Expired**), Pending `₹` partial payments, WhatsApp / SMS / Edit / Delete actions, and 30-day Trash recovery.
+### 4. Inter-Branch Mutual Ledger (`Jamkandorna ↔ Dhoraji`)
+Track money transfers between branches with unambiguous net balance (`+` Jamkandorna takes, `-` Dhoraji takes, `₹0` Settled), separate **Entry Date** & **Settled Date**, `Current / All History` views, and A4 PDF statements.
 
 <table>
   <tr>
     <td width="68%" align="center">
-      <img src="./docs/screenshots/desktop_records.png" alt="Desktop Client Records" /><br/>
-      <sub><b>Desktop Client Records</b> — Collapsible sidebar (`Ctrl+B`), keyboard shortcuts & category filters</sub>
+      <img src="./docs/screenshots/desktop_ledger.png" alt="Desktop Branch Ledger" /><br/>
+      <sub><b>Desktop Branch Ledger</b> — Live Net Hisab, 4-field entry &amp; settle controls</sub>
     </td>
     <td width="32%" align="center">
-      <img src="./docs/screenshots/mobile_records.png" alt="Mobile Client Records" width="260" /><br/>
-      <sub><b>Mobile Records</b> — Bottom category bar, quick search & long-press preview</sub>
+      <img src="./docs/screenshots/mobile_ledger.png" alt="Mobile Branch Ledger" width="260" /><br/>
+      <sub><b>Mobile Branch Ledger</b> — Mutual net Hisab &amp; row settlement actions</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-### 4. Smart Policy PDF Intake & Cross-Device Approval
+### 5. Smart Policy PDF Intake & Cross-Device Approval
 Drop new insurance policy PDFs into your linked year folder on Desktop — `pdfjs-dist` extracts vehicle number, vehicle make/model, owner name, insurer, policy number, and expiry date locally and syncs pending cards to both PC and Android.
 
 <table>
   <tr>
     <td width="68%" align="center">
       <img src="./docs/screenshots/desktop_pending.png" alt="Desktop Pending Policy Intake" /><br/>
-      <sub><b>Desktop Pending Intake</b> — Auto-parsed vehicle model, insurer & date; enter mobile & approve</sub>
+      <sub><b>Desktop Pending Intake</b> — Auto-parsed vehicle model, insurer &amp; date; enter mobile &amp; approve</sub>
     </td>
     <td width="32%" align="center">
       <img src="./docs/screenshots/mobile_pending.png" alt="Mobile Pending Policy Intake" width="260" /><br/>
-      <sub><b>Mobile Pending Approval</b> — Review & batch-approve policies on the go</sub>
+      <sub><b>Mobile Pending Approval</b> — Review &amp; batch-approve policies on the go</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-### 5. Due Notifications & Sent History Tracker
+### 6. Due Notifications & Sent History Tracker
 Grouped urgency buckets (**Expired**, **Today**, **Tomorrow**, **2 Days**, **This Week**) automatically clear handled items into the **Sent** audit log upon successful WhatsApp delivery or mobile app handoff.
 
 <table>
   <tr>
     <td width="68%" align="center">
       <img src="./docs/screenshots/desktop_notifications.png" alt="Desktop Notifications Center" /><br/>
-      <sub><b>Desktop Notifications</b> — Split Due queue & Sent audit log with channel/result filters</sub>
+      <sub><b>Desktop Notifications</b> — Split Due queue &amp; Sent audit log with channel/result filters</sub>
     </td>
     <td width="32%" align="center">
       <img src="./docs/screenshots/mobile_notifications.png" alt="Mobile Notifications" width="260" /><br/>
@@ -150,22 +178,26 @@ Grouped urgency buckets (**Expired**, **Today**, **Tomorrow**, **2 Days**, **Thi
 
 ---
 
-### 6. Instant Gujarati Messaging & Dual-Branch Settings
-Preview live templated Gujarati messages with automatic branch signatures before dispatching, switch isolated branches (**Jamkandorna** / **Dhoraji**), configure working years/PDF folders, manage backups, and recover deleted items.
+### 7. Instant Gujarati Messaging, Dual-Branch Settings & Mobile Trash
+Preview live templated Gujarati messages with automatic branch signatures before dispatching, switch isolated branches (**Jamkandorna** / **Dhoraji**), configure working years/PDF folders, manage backups, and restore items from 30-day Trash.
 
 <table>
   <tr>
-    <td width="36%" align="center">
+    <td width="32%" align="center">
       <img src="./docs/screenshots/desktop_instant.png" alt="Desktop Instant Message Preview" /><br/>
-      <sub><b>Instant Message Builder</b> — Category templates & live preview</sub>
+      <sub><b>Instant Message Builder</b> — Category templates &amp; live preview</sub>
     </td>
-    <td width="38%" align="center">
+    <td width="32%" align="center">
       <img src="./docs/screenshots/desktop_settings.png" alt="Desktop Settings" /><br/>
-      <sub><b>Desktop Settings</b> — Branch switch, folder link, templates &amp; daily backup</sub>
+      <sub><b>Desktop Settings</b> — Theme, text size, startup page &amp; sync</sub>
     </td>
-    <td width="26%" align="center">
-      <img src="./docs/screenshots/mobile_settings.png" alt="Mobile Settings" width="205" /><br/>
-      <sub><b>Mobile Settings</b> — Sync, branch, 3–30d alerts, theme, text size, Trash &amp; guide</sub>
+    <td width="18%" align="center">
+      <img src="./docs/screenshots/mobile_settings.png" alt="Mobile Settings" width="160" /><br/>
+      <sub><b>Mobile Settings</b> — Sync, branch &amp; backups</sub>
+    </td>
+    <td width="18%" align="center">
+      <img src="./docs/screenshots/mobile_trash_modal.png" alt="Mobile Recently Deleted" width="160" /><br/>
+      <sub><b>Mobile Trash</b> — 30-day undo recovery</sub>
     </td>
   </tr>
 </table>
@@ -205,7 +237,7 @@ Records are organized per working year (`YearData`) with category-specific field
 
 ### 5. In-App GitHub Auto-Updater & Android Home Screen Widgets
 - **GitHub Auto-Updater**: [`src/services/appUpdateService.ts`](./src/services/appUpdateService.ts) checks `Frenil0393/Shreenath-App` GitHub Releases, selects the right installer (`-ia32-win7.exe` on Windows 7 32-bit, `-x64.exe` on Windows 64-bit, or `.apk` on Android), displays release notes in [`src/components/UpdateModal.tsx`](./src/components/UpdateModal.tsx), downloads natively, stops background OpenWA cleanly before setup launch, and enforces a 7-day optional grace period.
-- **Android Home Screen Widgets**: 8 native widgets powered by [`WidgetUpdater.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetUpdater.java), [`WidgetRingRenderer.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRingRenderer.java), [`WidgetRemoteListService.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRemoteListService.java), and [`useWidgetSync.ts`](./src/hooks/useWidgetSync.ts) supporting system Light and Dark themes, scrollable expiry queues, quick add actions, and **`✓ Mark Settled`** persistence.
+- **Android Home Screen Widgets**: 10 native widgets powered by [`WidgetUpdater.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetUpdater.java), [`WidgetRingRenderer.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRingRenderer.java), [`WidgetRemoteListService.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetRemoteListService.java), [`WidgetBranchLedgerProvider.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetBranchLedgerProvider.java), [`WidgetTrashRecoveryProvider.java`](./android/app/src/main/java/com/shreenath/auto/widgets/WidgetTrashRecoveryProvider.java), and [`useWidgetSync.ts`](./src/hooks/useWidgetSync.ts) supporting system Light and Dark themes, scrollable expiry & Branch Ledger queues, partial-payment breakdowns, 30-day Trash counters, quick add actions, and **`✓ Mark Settled`** persistence.
 
 ---
 
@@ -270,7 +302,7 @@ V2/
 │   ├── device-api-manager.cjs          # Local OpenWA API key provisioning
 │   └── secure-config.cjs               # Persistent Electron settings storage
 ├── OpenWA/                             # Embedded OpenWA WhatsApp server & dashboard
-├── android/                            # Capacitor 6 Android project & 8 home widgets
+├── android/                            # Capacitor 6 Android project & 10 home widgets
 ├── build/                              # Generated .ico / PNG icons & NSIS installer hooks
 ├── scripts/                            # Packaging, icon generation & offline test suites
 ├── src/
@@ -285,7 +317,7 @@ V2/
 ├── electron-builder-win7.json          # Windows 7 32-bit NSIS installer config
 ├── firestore.rules                     # Firebase Firestore branch & shard security rules
 ├── Project-Diagrams/                   # Architecture, DFD L0-L2, DB Metrics, Pricing & Release Guide
-└── package.json                        # App manifest (v5.8.0) & npm scripts
+└── package.json                        # App manifest (v5.8.1) & npm scripts
 ```
 
 ---
@@ -344,9 +376,9 @@ node scripts/check-release-ui-and-icons.cjs
 
 | Target Platform | Command | Output Artifact |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.8.0-x64.exe` |
-| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.8.0-ia32-win7.exe` |
-| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.8.0.apk` |
+| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.8.1-x64.exe` |
+| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.8.1-ia32-win7.exe` |
+| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.8.1.apk` |
 
 ---
 
@@ -376,7 +408,7 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
   - Verify **Google Chrome** or **Microsoft Edge** is installed (`electron/openwa-lifecycle.cjs` searches standard browser paths automatically).
   - Exit cleanly or shut down Windows normally so Chromium flushes `LocalAuth` storage; OpenWA retries automatically on boot if Wi-Fi is still connecting.
 - **Windows 7 (32-bit) systems**:
-  - Install **`Shreenath Auto Setup 5.8.0-ia32-win7.exe`** (not `x64`), along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
+  - Install **`Shreenath Auto Setup 5.8.1-ia32-win7.exe`** (not `x64`), along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
 - **Automatic reminders paused**:
   - Verify **Dashboard -> Auto Reminder** is enabled and **OpenWA** status shows **Connected**. Clients without WhatsApp appear in **Follow-up Calls**.
 
@@ -392,5 +424,5 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
 ---
 
 <div align="center">
-  <sub>Built by <b>Shreenath Developers</b> · v5.8.0 · Jamkandorna &amp; Dhoraji</sub>
+  <sub>Built by <b>Shreenath Developers</b> · v5.8.1 · Jamkandorna &amp; Dhoraji</sub>
 </div>

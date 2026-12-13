@@ -1,6 +1,6 @@
 # Shreenath Auto — User Manual (Desktop & Android)
 
-Complete operational manual for **Shreenath Auto** (`v5.8.0` feature set) covering **Jamkandorna (`જામકંડોરણા`)** and **Dhoraji (`ધોરાજી`)** branch workflows across Windows 10/11 (64-bit), Windows 7 (32-bit), and Android.
+Complete operational manual for **Shreenath Auto** (`v5.8.1`) covering **Jamkandorna (`જામકંડોરણા`)** and **Dhoraji (`ધોરાજી`)** branch workflows across Windows 10/11 (64-bit), Windows 7 (32-bit), and Android.
 
 ---
 

@@ -1665,8 +1665,25 @@ const App: React.FC = () => {
       }
 
       if (cleaned === 'pending_policy' || cleaned === 'pending-policy') {
+        setIsTrashModalOpen(false);
         setActiveTab(lastMainTab);
         setDesktopView('pending');
+        return;
+      }
+
+      if (cleaned === 'ledger') {
+        setIsTrashModalOpen(false);
+        setActiveTab(lastMainTab);
+        setDesktopView('ledger');
+        return;
+      }
+
+      if (cleaned === 'trash') {
+        setDesktopView('record');
+        setAppMode('record');
+        setActiveTab(lastRecordTab);
+        setLastMainTab(lastRecordTab);
+        handleOpenTrashModal();
         return;
       }
 
@@ -1733,7 +1750,7 @@ const App: React.FC = () => {
         setActiveTab(targetTab);
       }
     },
-    [activeTab, lastInstantTab, lastMainTab, lastRecordTab],
+    [activeTab, handleOpenTrashModal, lastInstantTab, lastMainTab, lastRecordTab],
   );
 
   const handleWidgetActions = useCallback(
@@ -1816,6 +1833,8 @@ const App: React.FC = () => {
     yearDataList,
     expiringNotifications,
     pendingRecords,
+    branchLedgerEntries,
+    trashItems,
     activeBranch,
     activeYear: settings.activeYear ?? '',
     templates: effectiveSettings.messageTemplates,

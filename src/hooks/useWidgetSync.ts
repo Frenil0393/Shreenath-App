@@ -4,8 +4,10 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type {
   BranchId,
+  BranchLedgerEntry,
   MessageTemplate,
   PendingInsuranceRecord,
+  TrashRecordItem,
   YearData,
 } from '../types';
 import type { ExpiryNotification } from '../utils/notifications';
@@ -61,6 +63,8 @@ export interface UseWidgetSyncParams {
   yearDataList: YearData[];
   expiringNotifications: ExpiryNotification[];
   pendingRecords: PendingInsuranceRecord[];
+  branchLedgerEntries?: BranchLedgerEntry[];
+  trashItems?: TrashRecordItem[];
   activeBranch: BranchId;
   activeYear: string;
   templates: MessageTemplate;
@@ -81,6 +85,8 @@ export function useWidgetSync({
   yearDataList,
   expiringNotifications,
   pendingRecords,
+  branchLedgerEntries = [],
+  trashItems = [],
   activeBranch,
   activeYear,
   templates,
@@ -105,6 +111,8 @@ export function useWidgetSync({
       yearDataList,
       expiringNotifications,
       pendingRecords,
+      branchLedgerEntries,
+      trashItems,
       activeBranch,
       activeYear,
       templates,
@@ -118,6 +126,8 @@ export function useWidgetSync({
     yearDataList,
     expiringNotifications,
     pendingRecords,
+    branchLedgerEntries,
+    trashItems,
     activeBranch,
     activeYear,
     templates,
