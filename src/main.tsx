@@ -11,6 +11,7 @@ import './styles/interactions.css';
 import './styles/controls.css';
 import './styles/scrolling.css';
 import './styles/mobile.css';
+import './styles/record-modals.css';
 import './styles/liquid-glass.css';
 import { MotionConfig } from 'motion/react';
 import AppErrorBoundary from './components/AppErrorBoundary';

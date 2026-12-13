@@ -2,11 +2,13 @@ import {
   BranchId,
   BranchLedgerEntry,
   Settings as SettingsType,
+  TrashRecordItem,
   YearData,
   SentReminderEntry,
   PendingInsuranceRecord,
 } from '../types';
 import { canonicalizeYearData } from './yearData';
+import { canonicalizeTrashItems } from './trash';
 import { canonicalizeBranchLedgerEntries } from './branchLedger';
 import { uploadRemoteBranchLedger } from '../services/branchLedgerRemote';
 import { canonicalizePendingRecords, uploadRemotePendingInsurance } from '../services/pendingInsuranceRemote';
@@ -15,6 +17,7 @@ import { isFirebaseConfigured } from '../lib/firebase';
 
 export interface BranchBackupData {
   clientYearData: YearData[];
+  trash?: TrashRecordItem[];
   sentReminderHistory?: SentReminderEntry[];
   pendingInsurance?: PendingInsuranceRecord[];
 }
@@ -30,6 +33,7 @@ export interface ShreenathBackupV2 {
   };
   // Backward compatibility fields for v1 readers
   clientYearData: YearData[];
+  trash?: TrashRecordItem[];
   sentReminderHistory?: SentReminderEntry[];
   pendingInsurance?: PendingInsuranceRecord[];
   branchLedger?: BranchLedgerEntry[];
@@ -63,6 +67,7 @@ export function buildFullAppBackup(
   activeBranch: BranchId,
   settings: SettingsType,
   currentActiveYearData: YearData[],
+  currentActiveTrash?: TrashRecordItem[],
 ): ShreenathBackupV2 {
   // 1. Gather Jamkandorna branch data
   let jamkandornaYears: YearData[] = [];
@@ -74,6 +79,10 @@ export function buildFullAppBackup(
       safeGetJson<YearData[]>('clientYearData') ||
       [];
   }
+  const jamkandornaTrash =
+    activeBranch === 'jamkandorna' && Array.isArray(currentActiveTrash)
+      ? currentActiveTrash
+      : safeGetJson<TrashRecordItem[]>('clientTrashData_jamkandorna') || [];
   const jamkandornaReminders =
     safeGetJson<SentReminderEntry[]>('sentReminderHistory_jamkandorna') ||
     safeGetJson<SentReminderEntry[]>('sentReminderHistory') ||
@@ -88,6 +97,10 @@ export function buildFullAppBackup(
   } else {
     dhorajiYears = safeGetJson<YearData[]>('clientYearData_dhoraji') || [];
   }
+  const dhorajiTrash =
+    activeBranch === 'dhoraji' && Array.isArray(currentActiveTrash)
+      ? currentActiveTrash
+      : safeGetJson<TrashRecordItem[]>('clientTrashData_dhoraji') || [];
   const dhorajiReminders =
     safeGetJson<SentReminderEntry[]>('sentReminderHistory_dhoraji') || [];
   const dhorajiPending =
@@ -97,6 +110,7 @@ export function buildFullAppBackup(
 
   const activeReminders = activeBranch === 'dhoraji' ? dhorajiReminders : jamkandornaReminders;
   const activePending = activeBranch === 'dhoraji' ? dhorajiPending : jamkandornaPending;
+  const activeTrash = canonicalizeTrashItems(activeBranch === 'dhoraji' ? dhorajiTrash : jamkandornaTrash);
   const rawBranchLedger = safeGetJson<BranchLedgerEntry[]>('branchLedgerEntries_v1') || [];
   const branchLedger = canonicalizeBranchLedgerEntries(rawBranchLedger);
 
@@ -108,17 +122,20 @@ export function buildFullAppBackup(
     branches: {
       jamkandorna: {
         clientYearData: canonicalizeYearData(jamkandornaYears),
+        trash: canonicalizeTrashItems(jamkandornaTrash),
         sentReminderHistory: jamkandornaReminders,
         pendingInsurance: canonicalizePendingRecords(jamkandornaPending),
       },
       dhoraji: {
         clientYearData: canonicalizeYearData(dhorajiYears),
+        trash: canonicalizeTrashItems(dhorajiTrash),
         sentReminderHistory: dhorajiReminders,
         pendingInsurance: canonicalizePendingRecords(dhorajiPending),
       },
     },
     // Backward compatibility for legacy v1 readers
     clientYearData: canonicalizeYearData(currentActiveYearData),
+    trash: activeTrash,
     sentReminderHistory: activeReminders,
     pendingInsurance: canonicalizePendingRecords(activePending),
     branchLedger,
@@ -131,6 +148,7 @@ export interface RestoreOptions {
   currentSettings: SettingsType;
   onUpdateSettings: (settings: SettingsType) => void;
   onYearDataChange: (data: YearData[]) => void;
+  onTrashChange?: (trash: TrashRecordItem[]) => void;
   onSetSentReminders?: (data: SentReminderEntry[]) => void;
 }
 
@@ -155,7 +173,7 @@ export async function restoreFullAppBackup(
   }
 
   const raw = payload as any;
-  const { activeBranch, currentSettings, onUpdateSettings, onYearDataChange, onSetSentReminders } = options;
+  const { activeBranch, currentSettings, onUpdateSettings, onYearDataChange, onTrashChange, onSetSentReminders } = options;
 
   let totalRecords = 0;
   let totalPending = 0;
@@ -173,11 +191,13 @@ export async function restoreFullAppBackup(
     // Restore Jamkandorna
     if (branches.jamkandorna) {
       const jkYears = canonicalizeYearData(branches.jamkandorna.clientYearData || []);
+      const jkTrash = canonicalizeTrashItems(branches.jamkandorna.trash || []);
       const jkReminders = branches.jamkandorna.sentReminderHistory || [];
       const jkPending = canonicalizePendingRecords(branches.jamkandorna.pendingInsurance || []);
 
       safeSetJson('clientYearData_jamkandorna', jkYears);
       safeSetJson('clientYearData', jkYears); // legacy fallback key
+      safeSetJson('clientTrashData_jamkandorna', jkTrash);
       safeSetJson('sentReminderHistory_jamkandorna', jkReminders);
       safeSetJson('sentReminderHistory', jkReminders);
       safeSetJson('pendingInsurance_jamkandorna', jkPending);
@@ -189,7 +209,7 @@ export async function restoreFullAppBackup(
       // Sync to Firebase Remote
       if (isFirebaseConfigured) {
         try {
-          void uploadRemoteYearData(jkYears, 'jamkandorna');
+          void uploadRemoteYearData(jkYears, 'jamkandorna', { trash: jkTrash });
           void uploadRemotePendingInsurance('jamkandorna', jkPending);
         } catch (e) {
           console.warn('[Restore] Jamkandorna remote sync warning:', e);
@@ -200,10 +220,12 @@ export async function restoreFullAppBackup(
     // Restore Dhoraji
     if (branches.dhoraji) {
       const dhYears = canonicalizeYearData(branches.dhoraji.clientYearData || []);
+      const dhTrash = canonicalizeTrashItems(branches.dhoraji.trash || []);
       const dhReminders = branches.dhoraji.sentReminderHistory || [];
       const dhPending = canonicalizePendingRecords(branches.dhoraji.pendingInsurance || []);
 
       safeSetJson('clientYearData_dhoraji', dhYears);
+      safeSetJson('clientTrashData_dhoraji', dhTrash);
       safeSetJson('sentReminderHistory_dhoraji', dhReminders);
       safeSetJson('pendingInsurance_dhoraji', dhPending);
 
@@ -214,7 +236,7 @@ export async function restoreFullAppBackup(
       // Sync to Firebase Remote
       if (isFirebaseConfigured) {
         try {
-          void uploadRemoteYearData(dhYears, 'dhoraji');
+          void uploadRemoteYearData(dhYears, 'dhoraji', { trash: dhTrash });
           void uploadRemotePendingInsurance('dhoraji', dhPending);
         } catch (e) {
           console.warn('[Restore] Dhoraji remote sync warning:', e);
@@ -256,6 +278,9 @@ export async function restoreFullAppBackup(
     const activeBranchData = activeBranch === 'dhoraji' ? branches.dhoraji : branches.jamkandorna;
     if (activeBranchData?.clientYearData) {
       onYearDataChange(canonicalizeYearData(activeBranchData.clientYearData));
+    }
+    if (onTrashChange) {
+      onTrashChange(canonicalizeTrashItems(activeBranchData?.trash || []));
     }
     if (activeBranchData?.sentReminderHistory && onSetSentReminders) {
       onSetSentReminders(activeBranchData.sentReminderHistory);

@@ -41,6 +41,7 @@ const LiveTourOverlay = lazy(() => import('./components/LiveTourOverlay'));
 const TutorialModal = lazy(() => import('./components/TutorialModal'));
 const UpdateModal = lazy(() => import('./components/UpdateModal'));
 const MobileNotifications = lazy(() => import('./components/mobile/MobileNotifications'));
+const RecentlyDeletedModal = lazy(() => import('./components/RecentlyDeletedModal'));
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useYearDataSync, type SyncStatus } from './hooks/useYearDataSync';
 import { usePendingInsuranceSync } from './hooks/usePendingInsuranceSync';
@@ -59,6 +60,11 @@ import { isLocalPdfFeatureAvailable, linkLocalPdfToRecord, linkLocalPdfToRecordB
 import { startDesktopAutoBackup } from './services/desktopAutoBackup';
 import { buildFullAppBackup } from './utils/backupPayload';
 import { processScannedPolicies } from './utils/renewalMatcher';
+import {
+  createTrashItemFromSection,
+  restoreMultipleTrashItemsIntoYearData,
+  restoreTrashItemIntoYearData,
+} from './utils/trash';
 
 import { useSentRemindersSync } from './hooks/useSentRemindersSync';
 import { useAutoReminders } from './hooks/useAutoReminders';
@@ -66,7 +72,7 @@ import { useWidgetSync, type WidgetActionsPayload } from './hooks/useWidgetSync'
 import { useTheme } from './hooks/useTheme';
 import { useSharedAuth } from './hooks/useSharedAuth';
 import { useDesktopSmoothScroll } from './hooks/useDesktopSmoothScroll';
-import { RecordType, AppMode, Settings as SettingsType, DEFAULT_TEMPLATES, DesktopView, BranchId, PendingInsuranceRecord, ClientRecord, StartupPage, SidebarDefaultMode, getBranchSignature } from './types';
+import { RecordType, AppMode, Settings as SettingsType, DEFAULT_TEMPLATES, DesktopView, BranchId, PendingInsuranceRecord, ClientRecord, StartupPage, SidebarDefaultMode, TrashRecordItem, getBranchSignature } from './types';
 import { collectExpiringNotifications, notificationStatus } from './utils/notifications';
 import { DEFAULT_OPENWA_SERVER_URL, getElectronOpenWAConfig, getElectronSystemInfo, resolveDesktopOpenWAServerUrl } from './utils/openwaConfig';
 
@@ -558,6 +564,9 @@ const App: React.FC = () => {
   const {
     yearDataList,
     setYearDataList,
+    trashItems,
+    setTrashItems,
+    commitYearAndTrash,
     status: yearDataSyncStatus,
     error: yearDataSyncError,
     isRemoteEnabled: isYearDataRemoteEnabled,
@@ -566,6 +575,41 @@ const App: React.FC = () => {
     triggerSync,
     refreshFromRemote: refreshYearDataFromRemote,
   } = useYearDataSync(activeBranch);
+
+  const [isTrashModalOpen, setIsTrashModalOpen] = useState(false);
+  const [hasOpenedTrashModal, setHasOpenedTrashModal] = useState(false);
+  const handleOpenTrashModal = useCallback(() => {
+    setHasOpenedTrashModal(true);
+    setIsTrashModalOpen(true);
+  }, []);
+
+  const handleRestoreTrashItem = useCallback(
+    (item: TrashRecordItem) => {
+      commitYearAndTrash((prev) => ({
+        years: restoreTrashItemIntoYearData(prev.years, item),
+        trash: prev.trash.filter((t) => t.id !== item.id),
+      }));
+    },
+    [commitYearAndTrash],
+  );
+
+  const handleRestoreAllTrash = useCallback(() => {
+    commitYearAndTrash((prev) => ({
+      years: restoreMultipleTrashItemsIntoYearData(prev.years, prev.trash),
+      trash: [],
+    }));
+  }, [commitYearAndTrash]);
+
+  const handleDeleteTrashPermanent = useCallback(
+    (id: string) => {
+      setTrashItems((prev) => prev.filter((item) => item.id !== id));
+    },
+    [setTrashItems],
+  );
+
+  const handleEmptyTrash = useCallback(() => {
+    setTrashItems([]);
+  }, [setTrashItems]);
 
   const [notificationDay, setNotificationDay] = useState(() => new Date().toDateString());
   useEffect(() => {
@@ -820,8 +864,8 @@ const App: React.FC = () => {
   handleProcessScannedRef.current = handleProcessScannedRecords;
   const insuranceCompaniesRef = useRef(settings.insuranceCompanies ?? []);
   insuranceCompaniesRef.current = settings.insuranceCompanies ?? [];
-  const backupBuilderRef = useRef(() => buildFullAppBackup(activeBranch, settings, yearDataList));
-  backupBuilderRef.current = () => buildFullAppBackup(activeBranch, settings, yearDataList);
+  const backupBuilderRef = useRef(() => buildFullAppBackup(activeBranch, settings, yearDataList, trashItems));
+  backupBuilderRef.current = () => buildFullAppBackup(activeBranch, settings, yearDataList, trashItems);
   const [intakeFolderVersion, setIntakeFolderVersion] = useState(0);
 
   useEffect(() => {
@@ -1236,6 +1280,12 @@ const App: React.FC = () => {
         return;
       }
 
+      if (isTrashModalOpen) {
+        setIsTrashModalOpen(false);
+        reinforceHistoryEntry();
+        return;
+      }
+
       if (appMode === 'record' && clientRecordPageRef.current && clientRecordPageRef.current.handleBackPress()) {
         reinforceHistoryEntry();
         return;
@@ -1268,6 +1318,7 @@ const App: React.FC = () => {
       handleCloseLiveTour,
       isLiveTourOpen,
       isNotificationDetailOpen,
+      isTrashModalOpen,
       lastMainTab,
       reinforceHistoryEntry,
       showExitConfirm,
@@ -1708,10 +1759,12 @@ const App: React.FC = () => {
         return;
       }
 
-      setYearDataList((current) => {
-        let next = settledReminderKeys.size > 0 ? dismissReminderKeys(current, settledReminderKeys) : current;
+      commitYearAndTrash((prev) => {
+        let next = settledReminderKeys.size > 0 ? dismissReminderKeys(prev.years, settledReminderKeys) : prev.years;
+        let nextTrash = prev.trash;
         if (settledFeeIds.size > 0 || settledFeeVehicles.size > 0) {
           let changed = false;
+          const newlyArchived: TrashRecordItem[] = [];
           const mapped = next.map((year) => {
             let yearChanged = false;
             const records = year.records
@@ -1723,6 +1776,14 @@ const App: React.FC = () => {
                 if (!matchesId && !matchesFallback) return record;
 
                 yearChanged = changed = true;
+                const archived = createTrashItemFromSection({
+                  record,
+                  year: year.year,
+                  section: 'pending',
+                  reason: 'pending_settled',
+                });
+                if (archived) newlyArchived.push(archived);
+
                 const updated: ClientRecord = {
                   ...record,
                   pending: undefined,
@@ -1737,11 +1798,14 @@ const App: React.FC = () => {
             return yearChanged ? { ...year, records } : year;
           });
           if (changed) next = mapped;
+          if (newlyArchived.length > 0) {
+            nextTrash = [...newlyArchived, ...nextTrash];
+          }
         }
-        return next;
+        return { years: next, trash: nextTrash };
       });
     },
-    [setYearDataList],
+    [commitYearAndTrash],
   );
 
   const handleConsumeNewRecordTrigger = useCallback(() => {
@@ -2299,6 +2363,9 @@ const App: React.FC = () => {
                                 initialTab={baseTab}
                                 yearDataList={yearDataList}
                                 onYearDataChange={setYearDataList}
+                                trashItems={trashItems}
+                                onCommitYearAndTrash={commitYearAndTrash}
+                                onOpenTrash={handleOpenTrashModal}
                                 selectedYear={settings.activeYear ?? ''}
                                 templates={effectiveSettings.messageTemplates}
                                 signature={activeSignature}
@@ -2481,6 +2548,10 @@ const App: React.FC = () => {
                   onBranchChange={setActiveBranch}
                   yearDataList={yearDataList}
                   onYearDataChange={setYearDataList}
+                  trashItems={trashItems}
+                  onTrashChange={setTrashItems}
+                  onCommitYearAndTrash={commitYearAndTrash}
+                  onOpenTrash={handleOpenTrashModal}
                   onShowTutorial={() => setShowTutorial(true)}
                   onStartLiveTour={handleStartLiveTour}
                   remoteAccount={{
@@ -2540,6 +2611,20 @@ const App: React.FC = () => {
               isOpen={showAutoUpdateModal}
               updateInfo={autoUpdateInfo}
               onClose={() => setShowAutoUpdateModal(false)}
+            />
+          </Suspense>
+        )}
+
+        {(hasOpenedTrashModal || isTrashModalOpen) && (
+          <Suspense fallback={null}>
+            <RecentlyDeletedModal
+              isOpen={isTrashModalOpen}
+              items={trashItems}
+              onClose={() => setIsTrashModalOpen(false)}
+              onRestore={handleRestoreTrashItem}
+              onRestoreAll={handleRestoreAllTrash}
+              onDeletePermanent={handleDeleteTrashPermanent}
+              onEmptyTrash={handleEmptyTrash}
             />
           </Suspense>
         )}

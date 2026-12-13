@@ -11,6 +11,7 @@ import { getRecordSearchPlaceholder, type RecordsViewProps } from "../desktop/Re
 import MobileRecordPeek, { type RecordPeek } from "./MobileRecordPeek";
 import { useScrollHideToolbar } from "../../hooks/useScrollHideToolbar";
 import { useVirtualWindow } from "../../hooks/useVirtualWindow";
+import { formatRupeeDisplay, getPendingPaymentSummary } from "../../utils/pendingPayments";
 
 type RecordRow = RecordsViewProps["records"][number];
 const RecordItem = memo(function RecordItem({
@@ -18,11 +19,13 @@ const RecordItem = memo(function RecordItem({
   onEditRecord,
   onMessageRecord,
   onPreviewRecord,
+  onReceivePayment,
 }: {
   record: RecordRow;
   onEditRecord: (record: RecordRow) => void;
   onMessageRecord: (record: RecordRow, channel: "whatsapp" | "sms") => void;
   onPreviewRecord: (record: RecordRow, anchor: DOMRect) => void;
+  onReceivePayment?: (record: RecordRow) => void;
 }) {
   const hit = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -83,11 +86,23 @@ const RecordItem = memo(function RecordItem({
         aria-label={`Edit ${record.clientName}, ${record.vehicleNumber}`}
       >
         <strong>{record.vehicleNumber}</strong>
-        <span>{record.clientName || "Unnamed client"}</span>
+        <span>
+          {record.clientName || "Unnamed client"}
+          {record.type === "pending" && record.amount ? (() => {
+            const summary = getPendingPaymentSummary(record.pendingSection);
+            return ` · ₹${record.amount}${summary.hasPartialHistory ? ` (paid ₹${formatRupeeDisplay(summary.paidTotal)})` : ""}`;
+          })() : ""}
+        </span>
       </motion.button>
       <MobileChannelActions
         compact
         clientName={record.clientName}
+        vehicleNumber={record.vehicleNumber}
+        onPayment={
+          record.type === "pending" && onReceivePayment
+            ? () => onReceivePayment(record)
+            : undefined
+        }
         onSms={() => onMessageRecord(record, "sms")}
         onWhatsApp={() => onMessageRecord(record, "whatsapp")}
       />
@@ -153,6 +168,7 @@ function MobileRecordsView(p: RecordsViewProps) {
                   onEditRecord={p.onEdit}
                   onMessageRecord={p.onMessage}
                   onPreviewRecord={handlePreviewRecord}
+                  onReceivePayment={p.onReceivePayment}
                 />
               ))}
               {win.bottomSpacerPx > 0 && (

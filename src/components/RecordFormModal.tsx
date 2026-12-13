@@ -6,7 +6,7 @@ import { useDesktopLayout } from '../hooks/useDesktopLayout';
 import React, { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
-import { RecordType } from '../types';
+import { ClientRecord, RecordType } from '../types';
 import type { LocalPdfLink } from '../services/localPdfLinks';
 import IosDialog from './IosDialog';
 import { IosSelectOption } from './IosSelect';
@@ -28,6 +28,9 @@ interface RecordFormModalProps {
   onOpenLocalPdf?: () => void;
   onShowLocalPdfInFolder?: () => void;
   onUnlinkLocalPdf?: () => void;
+  pendingSection?: ClientRecord['pending'];
+  onReceivePayment?: () => void;
+  onUndoPendingPayment?: (paymentId: string) => void;
 }
 
 export interface RecordFormData {
@@ -135,16 +138,16 @@ const RecordFormSession: React.FC<RecordFormSessionProps> = ({
   onOpenLocalPdf,
   onShowLocalPdfInFolder,
   onUnlinkLocalPdf,
+  pendingSection,
+  onReceivePayment,
+  onUndoPendingPayment,
   onRequestDiscard,
   onCloseClean,
 }) => {
   const isDesktop = useDesktopLayout();
   const formId = useId();
-  const initialSnapshot = useMemo(
-    () => (initialData ? { ...createEmptyForm(), ...initialData } : createEmptyForm()),
-    // Snapshot initial form data once when the modal session mounts.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+  const [initialSnapshot, setInitialSnapshot] = useState<RecordFormData>(() =>
+    initialData ? { ...createEmptyForm(), ...initialData } : createEmptyForm(),
   );
   const normalizedCompanies = useMemo(
     () => insuranceCompanies.map((company) => company.trim()).filter(Boolean),
@@ -165,6 +168,15 @@ const RecordFormSession: React.FC<RecordFormSessionProps> = ({
     if (!normalizedCompanies.length) return 'custom';
     return initCo && !normalizedCompanies.includes(initCo) ? 'custom' : 'list';
   });
+
+  // Sync updated balance if an external payment undo updated `initialData.amount` while session remained open
+  const syncedAmount = initialData?.amount;
+  useEffect(() => {
+    if (typeof syncedAmount === 'string' && syncedAmount !== initialSnapshot.amount) {
+      setInitialSnapshot((prev) => ({ ...prev, amount: syncedAmount }));
+      setFormData((prev) => ({ ...prev, amount: syncedAmount }));
+    }
+  }, [syncedAmount, initialSnapshot.amount]);
 
   const hasChanges = useMemo(
     () => JSON.stringify(formData) !== JSON.stringify(initialSnapshot),
@@ -304,6 +316,9 @@ const RecordFormSession: React.FC<RecordFormSessionProps> = ({
       onWhatsApp={onQuickWhatsApp}
       onSms={onQuickSms}
       onDelete={onDeleteRequest}
+      pendingSection={pendingSection}
+      onReceivePayment={onReceivePayment}
+      onUndoPendingPayment={onUndoPendingPayment}
       {...desktopOnlyPdfProps}
     />
   );

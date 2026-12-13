@@ -109,6 +109,8 @@ export interface MobileSettingsViewProps {
   onBackup: () => void;
   onRestore: () => void;
   onExport: () => void;
+  trashCount?: number;
+  onOpenTrash?: () => void;
   onClearHistory: () => void;
   onAddTestingRecords?: () => void;
   testingRecordsDisabled?: boolean;
@@ -938,6 +940,20 @@ export default function MobileSettingsView(p: MobileSettingsViewProps) {
             subtitle="Add 120 sample records under Testing 2026"
             trailing={<ChevronRight size={17} className="text-[#c7c7cc]" />}
             onClick={p.onAddTestingRecords}
+          />
+        )}
+        {p.onOpenTrash && (
+          <IOSRow
+            icon={Trash2}
+            iconBg="#ff9500"
+            title="Recently deleted"
+            subtitle={
+              (p.trashCount ?? 0) > 0
+                ? `${p.trashCount} item${p.trashCount === 1 ? "" : "s"} · 30-day undo`
+                : "Empty · 30-day undo recovery"
+            }
+            trailing={<ChevronRight size={17} className="text-[#c7c7cc]" />}
+            onClick={p.onOpenTrash}
           />
         )}
         <IOSRow

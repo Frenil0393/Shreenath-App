@@ -1,4 +1,4 @@
-import { ClientRecord, RecordType, YearData } from '../types';
+import { ClientRecord, PendingPaymentEntry, RecordType, YearData } from '../types';
 
 export const RECORD_TYPES: RecordType[] = ['insurance', 'puc', 'fitness', 'registration', 'pending'];
 
@@ -155,6 +155,31 @@ const sanitizeStandardEntry = (value: any): ClientRecord['puc'] | null => {
   };
 };
 
+const sanitizePendingPayments = (value: unknown): PendingPaymentEntry[] | undefined => {
+  if (!Array.isArray(value) || value.length === 0) {
+    return undefined;
+  }
+  const clean: PendingPaymentEntry[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const date = normalizeDateString(item.date);
+    const amount = normalizeAmount(item.amount);
+    if (!date || !amount) continue;
+    const id = toTrimmedString(item.id) || generateId();
+    const note = maybeString(item.note);
+    const entry: PendingPaymentEntry = {
+      id,
+      date,
+      amount,
+      ...(note ? { note } : {}),
+      ...(Number.isFinite(item.createdAt) ? { createdAt: Number(item.createdAt) } : {}),
+    };
+    clean.push(entry);
+  }
+  return clean.length > 0 ? clean : undefined;
+};
+
 const sanitizePendingEntry = (value: any): ClientRecord['pending'] | null => {
   if (!value) {
     return null;
@@ -168,6 +193,14 @@ const sanitizePendingEntry = (value: any): ClientRecord['pending'] | null => {
     expiryDate,
     amount,
   };
+  const originalAmount = normalizeAmount(value?.originalAmount);
+  if (originalAmount) {
+    payload.originalAmount = originalAmount;
+  }
+  const payments = sanitizePendingPayments(value?.payments);
+  if (payments) {
+    payload.payments = payments;
+  }
   const notified = maybeBoolean(value?.notified);
   if (notified) {
     payload.notified = notified;

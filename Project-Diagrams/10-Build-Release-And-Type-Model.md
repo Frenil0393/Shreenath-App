@@ -14,8 +14,10 @@ YearData { year: string, records: ClientRecord[] }
        ├── puc?          { expiryDate, vehicleDetails?, notes?, notified? }
        ├── fitness?      { expiryDate, vehicleDetails?, notes?, notified? }
        ├── registration? { expiryDate, vehicleDetails?, notes?, notified? }
-       └── pending?      { expiryDate, amount, notified? }
+       └── pending?      { expiryDate, amount, originalAmount?, payments?: PendingPaymentEntry[], notified? }
 
+TrashRecordItem        -> 30-day undo archive (deleted records, deleted years, ₹0 settled pending dues; synced via __trash__)
+BranchLedgerEntry      -> Jamkandorna <-> Dhoraji mutual settlement (date, settledDate?, direction, amount, reason)
 PendingInsuranceRecord -> Promoted on Approve -> ClientRecord (Insurance)
 SentReminderEntry      -> Tracks delivery outcome per vehicleNumber + recordType + expiryDateISO
 Settings               -> theme, textScale, desktopSidebarDefault, startupPage, defaultCategory, notificationLeadDays, activeYear, insuranceCompanies, autoReminderEnabled, messageTemplates, branchSignatures, autoBackup
@@ -24,7 +26,9 @@ Settings               -> theme, textScale, desktopSidebarDefault, startupPage, 
 ```mermaid
 flowchart TD
     YearData["YearData (year, records[])"] -->|Owns| ClientRecord["ClientRecord (vehicleNumber, clientName, phoneNumber)"]
-    ClientRecord -->|Holds Up To 5| CategoryData["Insurance, PUC, Fitness, Registration, PendingFee"]
+    ClientRecord -->|Holds Up To 5| CategoryData["Insurance, PUC, Fitness, Registration, Pending (+ Payments)"]
+    ClientRecord -->|Delete or ₹0 Settle| TrashItem["TrashRecordItem (30-Day Restore Window)"]
+    BranchLedger["BranchLedgerEntry (Entry + Settled Dates)"] -->|Mutual Settlement| BranchSync["Jamkandorna <-> Dhoraji"]
     PendingRec["PendingInsuranceRecord (From PDF Parser)"] -->|Promoted On Approve| ClientRecord
     SentEntry["SentReminderEntry (channel, deliveryStatus, sentAt)"] -->|Audit Trail For| ClientRecord
     SettingsObj["Settings (theme, activeYear, templates, openwaUrl)"] -->|Formats Messages For| SentEntry

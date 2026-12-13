@@ -1061,12 +1061,21 @@
     background: transparent;
   }
 
+  .m-channel-actions.is-compact[data-count="3"] .m-channel-button {
+    width: 40px;
+  }
+
   .is-compact .m-channel-symbol {
     width: 29px;
     height: 29px;
     border-radius: 50%;
     color: var(--apple-blue);
     background: var(--message-blue-fill);
+  }
+
+  .is-compact [data-channel="payment"] .m-channel-symbol {
+    color: var(--apple-success);
+    background: var(--message-green-fill);
   }
 
   .is-compact [data-channel="whatsapp"] .m-channel-symbol {

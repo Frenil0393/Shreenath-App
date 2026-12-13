@@ -17,6 +17,7 @@ import {
   type SidebarDefaultMode,
   type StartupPage,
   type TextScaleMode,
+  type TrashRecordItem,
   type YearData,
 } from '../types';
 import IOSDialog from './IosDialog';
@@ -24,7 +25,8 @@ import WorkspaceLoader from './WorkspaceLoader';
 import { requestStoragePermission } from '../utils/permissions';
 import { SHARED_BACKUP_SUBFOLDER, SHARED_DOWNLOAD_FOLDER_LABEL } from '../utils/exportPaths';
 import { buildFullAppBackup, restoreFullAppBackup } from '../utils/backupPayload';
-import type { SyncStatus } from '../hooks/useYearDataSync';
+import { createTrashItemsForYear } from '../utils/trash';
+import type { SyncStatus, YearAndTrashState } from '../hooks/useYearDataSync';
 import type { SharedAuthStatus } from '../hooks/useSharedAuth';
 import type { CloudStorageMode } from '../services/firestoreShards';
 
@@ -40,6 +42,10 @@ interface SettingsProps {
   onBranchChange?: (branch: BranchId) => void;
   yearDataList: YearData[];
   onYearDataChange: (value: YearData[] | ((previous: YearData[]) => YearData[])) => void;
+  trashItems?: TrashRecordItem[];
+  onTrashChange?: (value: TrashRecordItem[] | ((previous: TrashRecordItem[]) => TrashRecordItem[])) => void;
+  onCommitYearAndTrash?: (updater: (prev: YearAndTrashState) => YearAndTrashState) => void;
+  onOpenTrash?: () => void;
   onShowTutorial?: () => void;
   onStartLiveTour?: () => void;
   remoteAccount: RemoteAccountDetails;
@@ -78,6 +84,10 @@ const Settings: React.FC<SettingsProps> = ({
   onBranchChange,
   yearDataList,
   onYearDataChange,
+  trashItems = [],
+  onTrashChange,
+  onCommitYearAndTrash,
+  onOpenTrash,
   onShowTutorial,
   onStartLiveTour,
   remoteAccount,
@@ -207,7 +217,7 @@ const Settings: React.FC<SettingsProps> = ({
   const canAddYear = yearInput.length === 4;
 
   const buildFullBackupPayload = () => {
-    return buildFullAppBackup(activeBranch, settings, yearDataList);
+    return buildFullAppBackup(activeBranch, settings, yearDataList, trashItems);
   };
 
   const downloadJson = (filename: string, data: unknown) => {
@@ -392,6 +402,7 @@ const Settings: React.FC<SettingsProps> = ({
         currentSettings: settings,
         onUpdateSettings,
         onYearDataChange,
+        onTrashChange,
         onSetSentReminders,
       });
       showAlert('Data Restored', result.summary || 'Data restored successfully.');
@@ -625,18 +636,34 @@ const Settings: React.FC<SettingsProps> = ({
     }
 
     const recordCount = targetYear.records.length;
-    const confirmMessage = recordCount > 0 ? `Delete ${year} and all ${recordCount} record(s)?` : `Delete ${year}?`;
+    const confirmMessage =
+      recordCount > 0
+        ? `Delete ${year} and move its ${recordCount} record(s) to Recently Deleted (30-day undo)?`
+        : `Delete ${year}?`;
 
     showConfirm(
       'Delete Year',
       confirmMessage,
       () => {
+        const trashedFromYear = createTrashItemsForYear(targetYear);
         let nextFallback = '';
-        onYearDataChange((prev) => {
-          const nextList = prev.filter((item) => item.year !== year);
-          nextFallback = nextList[0]?.year ?? '';
-          return nextList;
-        });
+
+        if (onCommitYearAndTrash) {
+          onCommitYearAndTrash((prev) => {
+            const nextYears = prev.years.filter((item) => item.year !== year);
+            nextFallback = nextYears[0]?.year ?? '';
+            return {
+              years: nextYears,
+              trash: trashedFromYear.length > 0 ? [...trashedFromYear, ...prev.trash] : prev.trash,
+            };
+          });
+        } else {
+          onYearDataChange((prev) => {
+            const nextList = prev.filter((item) => item.year !== year);
+            nextFallback = nextList[0]?.year ?? '';
+            return nextList;
+          });
+        }
 
         if ((settings.activeYear ?? '') === year) {
           onUpdateSettings({
@@ -796,6 +823,8 @@ const Settings: React.FC<SettingsProps> = ({
           onBackup={backupData}
           onRestore={restoreData}
           onExport={handleExportPDF}
+          trashCount={trashItems.length}
+          onOpenTrash={onOpenTrash}
           onClearHistory={clearDispatchHistory}
           onAddTestingRecords={import.meta.env.DEV ? addTestingRecords : undefined}
           testingRecordsDisabled={
@@ -863,6 +892,8 @@ const Settings: React.FC<SettingsProps> = ({
           onBackup={backupData}
           onRestore={restoreData}
           onExport={handleExportPDF}
+          trashCount={trashItems.length}
+          onOpenTrash={onOpenTrash}
           onClearHistory={clearDispatchHistory}
           onAddTestingRecords={import.meta.env.DEV ? addTestingRecords : undefined}
           testingRecordsDisabled={

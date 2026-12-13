@@ -1,6 +1,6 @@
-# 07 — UI Navigation, 120Hz Motion, Smooth Scroll & Guided Tour
+# 07 — UI Navigation, Dialog Transitions, Smooth Scroll & Guided Tour
 
-Architecture of adaptive Desktop & Android navigation (`App.tsx`), **zero-jitter Frame-0 opening**, unified trackpad + mouse wheel physics (`useDesktopSmoothScroll.ts`), compositor-locked **`6px` frosted blur + drag-to-dismiss + SmoothAccordion physics** (`src/utils/motion.ts`, `src/hooks/useSyncedOverlay.ts`), and interactive Gujarati Live Tour (`LiveTourOverlay.tsx`).
+Architecture of adaptive Desktop & Android navigation (`App.tsx`), smooth frame-ready modal opening, trackpad + mouse wheel scrolling (`useDesktopSmoothScroll.ts`), synchronized overlay state (`useSyncedOverlay.ts`), expandable accordions (`SmoothAccordion.tsx`), and interactive Gujarati Live Tour (`LiveTourOverlay.tsx`).
 
 ---
 
@@ -9,14 +9,14 @@ Architecture of adaptive Desktop & Android navigation (`App.tsx`), **zero-jitter
 ```text
 App.tsx Root ──► useDesktopLayout()
    ├── Desktop (>= 1024px / Electron)
-   │     ├── Top Tabs (Alt + 1..5): Dashboard | Records | Messages | Pending | OpenWA
-   │     ├── Resizable Left Category Sidebar (Ctrl + B)
-   │     └── Split Due / Sent Notifications + F1 Help Guide
+   │     ├── Top Tabs (Alt + 1..6): Dashboard | Records | Messages | Pending | Branch Ledger | OpenWA
+   │     ├── Resizable Left Category Sidebar (Ctrl + B) + Local PDF Preview
+   │     └── Split Due / Sent Notifications + F1 Gujarati Help Guide
    │
    └── Mobile (< 1024px / Capacitor)
          ├── Compact Top Header + Right Drawer Menu
          ├── Bottom Category Bar + Floating Search + (+) Add
-         └── Long-Press Quick Record Peek + Swipe-Down Popups
+         └── Long-Press Quick Record Peek + Swipe-Down Sheets
 ```
 
 ```mermaid
@@ -26,7 +26,7 @@ flowchart TD
     ModeCheck -->|No| MobileGroup
 
     subgraph DesktopGroup["Desktop Navigation Shell"]
-        HeaderNav["Top Bar (Dashboard, Records, Messages, Pending, OpenWA)"]
+        HeaderNav["Top Bar (Dashboard, Records, Messages, Pending, Ledger, OpenWA)"]
         LeftBar["Collapsible Left Category Sidebar (Ctrl+B)"]
         DeskNotif["Notifications Split View (Due vs Sent)"]
     end
@@ -40,22 +40,22 @@ flowchart TD
 
 ---
 
-## 2. Zero-Jitter Frame-Ready Opening & 120Hz `6px` Frosted Blur Pipeline
+## 2. Smooth Dialog Opening & Unsaved-Changes Protection
 
 ```mermaid
 flowchart TD
-    Trigger["User Opens Popup, New Record Form, or Sheet"] --> MountFrame0["Mount Dialog / Form at opacity = 0 with Fixed GPU blur(6px) Scrim"]
-    MountFrame0 --> ColdCheck{"Cold Initial Open (progress < 0.02)?"}
-    ColdCheck -->|Yes| DeferRAF["scheduleAfterColdFrame(): Wait 2 rAF Ticks for Layout, Focus & Layer Promotion"]
-    ColdCheck -->|No - Mid-Exit Reopen or Closing| ImmediateStart["Start Spring / Ease Immediately"]
-    DeferRAF --> RunSpring["Animate Shared MotionValue Progress (0 <-> 1) at Native 60Hz/120Hz"]
-    ImmediateStart --> RunSpring
+    Trigger["User Opens Popup, Payment Form, Trash Modal, or Sheet"] --> MountFrame0["Mount Dialog Surface Ready for Layout"]
+    MountFrame0 --> ColdCheck{"Initial Cold Open (progress < 0.02)?"}
+    ColdCheck -->|Yes| DeferRAF["scheduleAfterColdFrame(): Wait 2 rAF Ticks for Layout & Focus"]
+    ColdCheck -->|No - Quick Reopen or Closing| ImmediateStart["Start Transition Immediately"]
+    DeferRAF --> RunAnim["Animate Backdrop Opacity and Sheet Position Smoothly"]
+    ImmediateStart --> RunAnim
 
-    PointerPan["Live Pointer Drag Offset"] --> ScrimMath["Scrim Opacity = progress * clamp(1 - delta / dismissRange)"]
-    RunSpring --> ScrimMath
+    PointerPan["Pointer Swipe / Drag Offset"] --> ScrimMath["Scale Backdrop Opacity Proportional to Drag Distance"]
+    RunAnim --> ScrimMath
     ScrimMath --> DragRelease{"Drag Released?"}
-    DragRelease -->|shouldDismissDrag Passes| DismissClose["Velocity Handoff -> Smooth Exit"]
-    DragRelease -->|Cancelled or Unsaved Guard Active| SnapBack["appleDragSnapSpring -> Snap Smoothly Back to Open"]
+    DragRelease -->|Past Dismiss Threshold & Safe| DismissClose["Finish Exit Cleanly"]
+    DragRelease -->|Cancelled or Unsaved Changes Prompt Active| SnapBack["Confirm Discard or Return Cleanly to Open State"]
 ```
 
 ---
@@ -76,11 +76,11 @@ sequenceDiagram
     loop Each Step
         Tour->>Tour: Switch Page Safely If Required
         Tour->>DOM: Measure Bounding Box via ResizeObserver + Window Resize
-        Tour->>Tour: Drive Critically Damped rAF Spotlight Over 6px Blur
+        Tour->>Tour: Smoothly Animate Spotlight & Position Tooltip Without Hiding Target
         User->>Tour: Next / Previous / Keyboard Arrows
     end
     Tour-->>User: Restore Prior Page Cleanly
 ```
 
 > [!NOTE]
-> Keeping `backdrop-filter: blur(6px)` fixed on the GPU-promoted scrim while driving `opacity` (`0 <-> 1`) cleanly on the compositor prevents Skia per-frame filter recompilation and maintains **< 4ms frames** on 120Hz phones and high-refresh monitors.
+> `ModalBackdrop` and `MobileDialog` lock background scrolling when open, honor `prefers-reduced-motion`, and prompt before discarding unsaved form changes.

@@ -1,6 +1,6 @@
 # 01 — System Architecture & Cross-Platform Runtime
 
-Overview of how **Shreenath Auto v5.7.0** runs across **Windows 10/11 (x64)**, **Windows 7 (32-bit `ia32`)**, and **Android (`Capacitor 6`)**, sharing one React/TypeScript frontend and Firebase Firestore backend.
+Overview of how **Shreenath Auto v5.8.0** runs across **Windows 10/11 (x64)**, **Windows 7 (32-bit `ia32`)**, and **Android (`Capacitor 6`)**, sharing one React/TypeScript frontend and Firebase Firestore backend.
 
 ---
 
@@ -93,9 +93,9 @@ Preload Bridge (electron/preload.cjs)
 ```mermaid
 flowchart TD
     subgraph RendererSPA["React Frontend (src/)"]
-        UI["Dashboard, Records, Messages, Pending, Notifications, Settings"]
-        Hooks["useYearDataSync, useSentRemindersSync, useAutoReminders"]
-        Services["reminderQueue, pdfFolderWatcher, desktopAutoBackup, appUpdateService"]
+        UI["Dashboard, Records, Messages, Pending, Branch Ledger, Settings"]
+        Hooks["useYearDataSync (+ Trash), useBranchLedgerSync, useAutoReminders"]
+        Services["reminderQueue, pdfFolderWatcher, localPdfLinks, desktopAutoBackup, appUpdateService"]
     end
 
     subgraph IPCBridge["Preload ContextBridge (electron/preload.cjs)"]

@@ -34,6 +34,14 @@ export interface SentReminderEntry {
 
 export type AppMode = 'instant' | 'record';
 
+export interface PendingPaymentEntry {
+  id: string;
+  date: string; // YYYY-MM-DD payment received date
+  amount: string; // Positive INR amount string
+  note?: string; // Optional mode/remark (Cash, UPI, etc.)
+  createdAt?: number;
+}
+
 export interface ClientRecord {
   id: string;
   vehicleNumber: string;
@@ -67,11 +75,25 @@ export interface ClientRecord {
   };
   pending?: {
     expiryDate: string;
-    amount: string;
+    amount: string; // Remaining balance (canonical across dashboard, widgets, notifications & PDF)
+    originalAmount?: string;
+    payments?: PendingPaymentEntry[];
     notified?: boolean;
   };
   createdAt: number;
   updatedAt: number;
+}
+
+export type TrashReason = 'deleted' | 'year_deleted' | 'pending_settled';
+
+export interface TrashRecordItem {
+  id: string;
+  year: string;
+  deletedAt: number;
+  expiresAt: number;
+  reason?: TrashReason;
+  deletedCategory?: RecordType | 'all';
+  record: ClientRecord;
 }
 
 export interface YearData {

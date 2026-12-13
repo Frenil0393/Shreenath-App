@@ -1212,7 +1212,14 @@ const buildCategorySectionConfig = (
       const rows = records.map((r, i) => {
         const amt = Number(r.pending?.amount ?? 0);
         if (Number.isFinite(amt) && amt > 0) sum += amt;
-        const amtStr = amt > 0 ? formatPdfCurrency(amt, useRupeeSymbol, 0, 2) : (r.pending?.amount || '-');
+        const baseAmtStr = amt > 0 ? formatPdfCurrency(amt, useRupeeSymbol, 0, 2) : (r.pending?.amount || '-');
+        const paidTotal = Array.isArray(r.pending?.payments)
+          ? r.pending!.payments.reduce((acc, item) => acc + (Number(item?.amount) || 0), 0)
+          : 0;
+        const amtStr =
+          paidTotal > 0
+            ? `${baseAmtStr} (Paid ${formatPdfCurrency(paidTotal, useRupeeSymbol, 0, 2)})`
+            : baseAmtStr;
         return [
           String(i + 1),
           formatVehicleNumber(r.vehicleNumber),

@@ -1,9 +1,10 @@
-import { X } from "lucide-react";
+import { IndianRupee, RotateCcw, X } from "lucide-react";
 import type { ComponentProps } from "react";
 import type RecordEditor from "../desktop/RecordEditor";
 import DatePicker from "../DatePicker";
 import IosSelect from "../IosSelect";
 import type { RecordFormData } from "../RecordFormModal";
+import { formatRupeeDisplay, getPendingPaymentSummary, parsePendingAmount } from "../../utils/pendingPayments";
 
 type Props = ComponentProps<typeof RecordEditor>;
 
@@ -146,6 +147,60 @@ export default function MobileRecordEditor(p: Props) {
           {field("vehicleDetails", "Vehicle Detail", "e.g., Honda Activa 5G")}
           {p.type === "pending" &&
             field("amount", "Amount", "5000", "number", true)}
+          {p.type === "pending" && p.editing && (p.onReceivePayment || p.pendingSection?.payments?.length) && (() => {
+            const summary = getPendingPaymentSummary(p.pendingSection);
+            return (
+              <>
+                <div className="m-form-row">
+                  <div className="min-w-0 flex-1 py-2">
+                    <div className="text-[14px] font-medium" style={{ color: "var(--apple-ink)" }}>
+                      {summary.hasPartialHistory
+                        ? `Paid ₹${formatRupeeDisplay(summary.paidTotal)} / ₹${formatRupeeDisplay(summary.originalTotal)}`
+                        : "Partial payment"}
+                    </div>
+                    <div className="text-[11.5px]" style={{ color: "var(--apple-muted)" }}>
+                      {summary.hasPartialHistory
+                        ? `Remaining ₹${formatRupeeDisplay(summary.remaining)}`
+                        : "Record cash, UPI or bank payment"}
+                    </div>
+                  </div>
+                  {p.onReceivePayment && (
+                    <button
+                      type="button"
+                      onClick={p.onReceivePayment}
+                      className="m-payment-chip is-green shrink-0"
+                    >
+                      <IndianRupee size={12} className="mr-1" />
+                      Receive
+                    </button>
+                  )}
+                </div>
+                {summary.payments.length > 0 && (
+                  <div className="m-payment-history-inline">
+                    {summary.payments.map((entry) => (
+                      <div key={entry.id} className="m-payment-history-line">
+                        <span className="truncate">
+                          {entry.date.split("-").reverse().join("/")} · +₹{formatRupeeDisplay(parsePendingAmount(entry.amount))}
+                          {entry.note ? ` (${entry.note})` : ""}
+                        </span>
+                        {p.onUndoPendingPayment && (
+                          <button
+                            type="button"
+                            onClick={() => p.onUndoPendingPayment?.(entry.id)}
+                            className="m-trash-restore-btn !h-6 !px-2.5 !text-[11px]"
+                            style={{ background: "var(--delete-soft)", color: "var(--apple-error)" }}
+                          >
+                            <RotateCcw size={10} />
+                            Undo
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
           <div className={`m-form-row ${Boolean(p.errors.expiryDate) ? "m-row-error" : ""}`}>
             <label
               htmlFor={p.titleId + "-date"}

@@ -11,6 +11,7 @@ import type { RecordsViewProps } from "../desktop/RecordsView";
 import { useModalScrollLock } from "../../hooks/useModalScrollLock";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { parseCalendarDate } from "../../utils/calendar";
+import { formatRupeeDisplay, getPendingPaymentSummary } from "../../utils/pendingPayments";
 import { appleCloseTransition, appleUnitSpring, clamp01, scheduleAfterColdFrame } from "../../utils/motion";
 
 type RecordRow = RecordsViewProps["records"][number];
@@ -197,12 +198,20 @@ export default function MobileRecordPeek({
             </div>
           )}
 
-          {record.amount && (
-            <div className="peek-row">
-              <span className="peek-label">Amount :</span>
-              <span className="peek-value">₹{record.amount}</span>
-            </div>
-          )}
+          {record.amount && (() => {
+            const summary = getPendingPaymentSummary(record.pendingSection);
+            return (
+              <div className="peek-row">
+                <span className="peek-label">Amount :</span>
+                <span className="peek-value">
+                  ₹{record.amount}
+                  {summary.hasPartialHistory
+                    ? ` (Paid ₹${formatRupeeDisplay(summary.paidTotal)} of ₹${formatRupeeDisplay(summary.originalTotal)})`
+                    : ""}
+                </span>
+              </div>
+            );
+          })()}
 
           {record.notes && (
             <div className="peek-row">

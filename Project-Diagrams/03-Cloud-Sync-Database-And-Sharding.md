@@ -9,35 +9,43 @@ How Shreenath Auto isolates **Jamkandorna** and **Dhoraji** branches cleanly in 
 ```text
 Branch ("jamkandorna" | "dhoraji")
  ├── Client YearData (/sharedYearData/{branch})
- │     ├── Manifest Document (year order, active chunks, hashes)
- │     └── chunks/{chunkId} (up to 400 ClientRecords per shard)
- │           ├── vehicleNumber, clientName, phoneNumber
- │           ├── insurance?    (expiryDate, insuranceCompany, vehicleDetails, notes, notified)
- │           ├── puc?          (expiryDate, vehicleDetails, notes, notified)
- │           ├── fitness?      (expiryDate, vehicleDetails, notes, notified)
- │           ├── registration? (expiryDate, vehicleDetails, notes, notified)
- │           └── pending?      (expiryDate, amount, notified)
+ │     ├── Manifest Document (yearsSummary, totalRecords, trashCount, chunkIds)
+ │     └── chunks/{chunkId} (up to 400 ClientRecords or TrashRecordItems per shard)
+ │           ├── Year chunks ({year}__{n})
+ │           │     ├── vehicleNumber, clientName, phoneNumber
+ │           │     ├── insurance?    (expiryDate, insuranceCompany, vehicleDetails, notes, notified)
+ │           │     ├── puc?          (expiryDate, vehicleDetails, notes, notified)
+ │           │     ├── fitness?      (expiryDate, vehicleDetails, notes, notified)
+ │           │     ├── registration? (expiryDate, vehicleDetails, notes, notified)
+ │           │     └── pending?      (expiryDate, amount, originalAmount?, payments[]?, notified)
+ │           └── Trash chunks (__trash____{n}): 30-day TrashRecordItem undo recovery
  │
  ├── Pending Policy Intake (/sharedPendingInsurance/{branch})
  │     ├── Manifest Document
  │     └── chunks/{chunkId} (PendingInsuranceRecord drafts)
  │
- └── Sent Reminder History (/sharedSentReminders/{branch})
-       └── 100 recent entries + 60-day rolling log + active dispatch claims
+ ├── Sent Reminder History (/sharedSentReminders/{branch})
+ │     └── 100 recent entries + 60-day rolling log + active dispatch claims
+ │
+ └── Mutual Branch Ledger (/sharedBranchLedger/primary)
+       ├── Manifest Document (kind: "branchLedger", totalEntries, chunkIds)
+       └── chunks/{chunkId} (BranchLedgerEntry items: entry date + optional settledDate)
 ```
 
 ```mermaid
 flowchart TD
     Branch["Active Branch (jamkandorna or dhoraji)"]
-    YearDoc["YearData Collection (Year Order + ClientRecords)"]
+    YearDoc["YearData Collection (ClientRecords + __trash__ 30-Day Undo)"]
     Record["ClientRecord (vehicleNumber, clientName, phoneNumber)"]
-    Categories["Category Sub-Objects (insurance, puc, fitness, registration, pending)"]
+    Categories["Category Sub-Objects (insurance, puc, fitness, registration, pending + payments)"]
     Pending["PendingInsuranceRecord (Scanned PDF Drafts Awaiting Mobile No.)"]
     Sent["SentReminderEntry (channel, deliveryStatus, deliveryUncertain, sentAt)"]
+    Ledger["BranchLedgerEntry (Jamkandorna <-> Dhoraji entry + settledDate)"]
 
     Branch -->|Isolates| YearDoc
     Branch -->|Isolates| Pending
     Branch -->|Isolates| Sent
+    Branch -->|Participates In| Ledger
     YearDoc -->|Contains Arrays Of| Record
     Record -->|Holds Up To 5 Optional| Categories
     Pending -->|Promoted On Approve| Record
@@ -50,13 +58,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Req["Firestore Read or Write Request"] --> AuthCheck{"Is request.auth != null?"}
+    Req["Firestore Read, Write or Shard Delete"] --> AuthCheck{"Authenticated & Non-Anonymous?"}
     AuthCheck -->|No| Deny["403 Permission Denied"]
     AuthCheck -->|Yes| NsCheck{"Namespace in primary, jamkandorna, dhoraji?"}
     NsCheck -->|No| Deny
-    NsCheck -->|Yes| ChunkCheck{"If Chunk Doc: chunkId length 1 to 80?"}
-    ChunkCheck -->|No| Deny
-    ChunkCheck -->|Yes| Allow["Allow Sharded Read / Write"]
+    NsCheck -->|Yes| RootDelCheck{"Root Delete Attempted?"}
+    RootDelCheck -->|Yes| Deny
+    RootDelCheck -->|No| SchemaCheck{"Valid Payload Bounds? (chunkId 1-80, list <= 400 / 100)"}
+    SchemaCheck -->|No| Deny
+    SchemaCheck -->|Yes| Allow["Allow Read / Write / Chunk Delete"]
 ```
 
 ---

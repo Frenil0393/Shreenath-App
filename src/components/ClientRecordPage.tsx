@@ -3,10 +3,31 @@ import RecordsView from './desktop/RecordsView';
 import DesktopPdfPreviewModal from './desktop/DesktopPdfPreviewModal';
 import { useDesktopLayout } from '../hooks/useDesktopLayout';
 import { forwardRef, memo, useImperativeHandle, useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
-import { RecordType, YearData, MessageTemplate, ClientRecord, SentReminderEntry, type BranchId, DEFAULT_BRANCH_ID } from '../types';
+import { RotateCcw, Trash2, X } from 'lucide-react';
+import {
+  RecordType,
+  YearData,
+  MessageTemplate,
+  ClientRecord,
+  SentReminderEntry,
+  TrashRecordItem,
+  type BranchId,
+  DEFAULT_BRANCH_ID,
+} from '../types';
 import type { Settings as SettingsType } from '../types';
+import type { YearAndTrashState } from '../hooks/useYearDataSync';
 import { sendDesktopWhatsApp } from '../services/desktopWhatsApp';
 import { showNotification } from '../utils/notifications';
+import {
+  applyPartialPayment,
+  buildPaymentReceiptWhatsAppMessage,
+  formatPendingAmountValue,
+  formatRupeeDisplay,
+  getPendingPaymentSummary,
+  parsePendingAmount,
+  undoPendingPaymentEntry,
+} from '../utils/pendingPayments';
+import { createTrashItemFromSection, restoreTrashItemIntoYearData } from '../utils/trash';
 import { getIntakeFolderPath, promptIntakeFolder } from '../services/pdfFolderWatcher';
 import {
   getLocalPdfLink,
@@ -21,6 +42,7 @@ import {
 } from '../services/localPdfLinks';
 import IosDialog from './IosDialog';
 import RecordFormModal, { RecordFormData } from './RecordFormModal';
+import PendingPaymentModal, { type PendingPaymentTarget } from './PendingPaymentModal';
 
 
 export interface ClientRecordPageHandle {
@@ -35,6 +57,9 @@ interface ClientRecordPageProps {
   initialTab: RecordType;
   yearDataList: YearData[];
   onYearDataChange: (data: YearData[]) => void;
+  trashItems?: TrashRecordItem[];
+  onCommitYearAndTrash?: (updater: (prev: YearAndTrashState) => YearAndTrashState) => void;
+  onOpenTrash?: () => void;
   selectedYear: string;
   templates: MessageTemplate;
   signature: string;
@@ -56,6 +81,7 @@ interface RecordView {
   phoneNumber: string;
   expiryDate: string;
   amount?: string;
+  pendingSection?: ClientRecord['pending'];
   insuranceCompany?: string;
   policyNumber?: string;
   vehicleDetails?: string;
@@ -111,10 +137,28 @@ const buildStandardSection = (formData: RecordFormData) => ({
   notes: normalizeOptional(formData.notes),
 });
 
-const buildPendingSection = (formData: RecordFormData): ClientRecord['pending'] => ({
-  expiryDate: formData.expiryDate,
-  amount: normalizeText(formData.amount),
-});
+const buildPendingSection = (formData: RecordFormData, existing?: ClientRecord): ClientRecord['pending'] => {
+  const nextAmountStr = normalizeText(formData.amount);
+  const existingPending = existing?.pending;
+  if (!existingPending?.payments?.length) {
+    return {
+      expiryDate: formData.expiryDate,
+      amount: nextAmountStr,
+    };
+  }
+  const summary = getPendingPaymentSummary(existingPending);
+  const nextNumeric = parsePendingAmount(nextAmountStr);
+  const adjustedOriginal =
+    nextNumeric > 0 && summary.paidTotal > 0
+      ? formatPendingAmountValue(nextNumeric + summary.paidTotal)
+      : existingPending.originalAmount;
+  return {
+    expiryDate: formData.expiryDate,
+    amount: nextAmountStr,
+    ...(adjustedOriginal ? { originalAmount: adjustedOriginal } : {}),
+    payments: existingPending.payments,
+  };
+};
 
 const createOrUpdateRecord = (formData: RecordFormData, type: RecordType, existing?: ClientRecord): ClientRecord => {
   const timestamp = Date.now();
@@ -148,7 +192,7 @@ const createOrUpdateRecord = (formData: RecordFormData, type: RecordType, existi
       base.registration = buildStandardSection(formData);
       break;
     case 'pending':
-      base.pending = buildPendingSection(formData);
+      base.pending = buildPendingSection(formData, existing);
       break;
     default:
       break;
@@ -168,6 +212,9 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
     initialTab,
     yearDataList,
     onYearDataChange,
+    trashItems = [],
+    onCommitYearAndTrash,
+    onOpenTrash,
     selectedYear,
     insuranceCompanies,
     openNewRecordTrigger,
@@ -187,6 +234,9 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
   const [showMissingInfoDialog, setShowMissingInfoDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [recordToDelete, setRecordToDelete] = useState<string | null>(null);
+  const [paymentTarget, setPaymentTarget] = useState<PendingPaymentTarget | null>(null);
+  const [undoBanner, setUndoBanner] = useState<{ label: string; trashItem: TrashRecordItem } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const [pdfLinksRevision, setPdfLinksRevision] = useState(0);
   const [draftLocalPdf, setDraftLocalPdf] = useState<LocalPdfLink | null>(null);
   const [matchingFolderPdfs, setMatchingFolderPdfs] = useState(false);
@@ -577,29 +627,49 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
       });
     }
 
-    const updatedYearData = yearDataList
-      .map((yd) => {
+    const trashSnapshot = removedRecord
+      ? createTrashItemFromSection({
+          record: removedRecord,
+          year: selectedYear,
+          section: activeTab,
+          reason: 'deleted',
+        })
+      : null;
+
+    const applyRecordDeletion = (years: YearData[]): YearData[] =>
+      years.map((yd) => {
         if (yd.year !== selectedYear) {
           return yd;
         }
-
         const nextRecords = yd.records
           .map((record) => {
             if (record.id !== recordToDelete) {
               return record;
             }
-
             const updatedRecord: ClientRecord = { ...record, updatedAt: Date.now() };
             updatedRecord[activeTab] = undefined;
             return hasSections(updatedRecord) ? updatedRecord : null;
           })
           .filter((record): record is ClientRecord => Boolean(record));
-
         return { ...yd, records: nextRecords };
-      })
-      .filter((yd) => yd.records.length > 0 || yd.year !== selectedYear);
+      });
 
-    onYearDataChange(updatedYearData);
+    if (onCommitYearAndTrash) {
+      onCommitYearAndTrash((prev) => ({
+        years: applyRecordDeletion(prev.years),
+        trash: trashSnapshot ? [trashSnapshot, ...prev.trash.filter((t) => t.id !== trashSnapshot.id)] : prev.trash,
+      }));
+    } else {
+      onYearDataChange(applyRecordDeletion(yearDataList));
+    }
+
+    if (trashSnapshot) {
+      showUndoToast(
+        `${removedRecord?.vehicleNumber || 'Record'} moved to Recently Deleted`,
+        trashSnapshot,
+      );
+    }
+
     setShowDeleteDialog(false);
     setRecordToDelete(null);
 
@@ -609,6 +679,43 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
       resetForm();
     }
   };
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showUndoToast = useCallback((label: string, trashItem: TrashRecordItem) => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    setUndoBanner({ label, trashItem });
+    undoTimerRef.current = window.setTimeout(() => {
+      undoTimerRef.current = null;
+      setUndoBanner(null);
+    }, 6500);
+  }, []);
+
+  const handleQuickUndoTrash = useCallback(() => {
+    if (!undoBanner) return;
+    const item = undoBanner.trashItem;
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setUndoBanner(null);
+    if (onCommitYearAndTrash) {
+      onCommitYearAndTrash((prev) => ({
+        years: restoreTrashItemIntoYearData(prev.years, item),
+        trash: prev.trash.filter((t) => t.id !== item.id),
+      }));
+    } else {
+      onYearDataChange(restoreTrashItemIntoYearData(yearDataList, item));
+    }
+  }, [undoBanner, onCommitYearAndTrash, onYearDataChange, yearDataList]);
 
   // Get current year's records
   const currentYearData = useMemo(() => {
@@ -636,6 +743,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
             phoneNumber: record.phoneNumber,
             expiryDate: pending.expiryDate,
             amount: pending.amount,
+            pendingSection: pending,
             type: activeTab,
           };
         }
@@ -854,6 +962,181 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
     }
   }, [hasElectronPdf, selectedYear, activeBranch, currentYearData, insuranceCompanies]);
 
+  const handleOpenPayment = useCallback(
+    (record: RecordView) => {
+      if (!selectedYear || activeTab !== 'pending') return;
+      const fullRecord = currentYearData?.records.find((r) => r.id === record.id);
+      const pendingSec = fullRecord?.pending ?? record.pendingSection;
+      if (!pendingSec) return;
+      setPaymentTarget({
+        recordId: record.id,
+        year: selectedYear,
+        vehicleNumber: record.vehicleNumber,
+        clientName: record.clientName,
+        phoneNumber: record.phoneNumber,
+        pending: pendingSec,
+      });
+    },
+    [selectedYear, activeTab, currentYearData],
+  );
+
+  const handleConfirmPayment = useCallback(
+    async ({
+      target,
+      amount,
+      date,
+      note,
+      sendWhatsAppReceipt,
+    }: {
+      target: PendingPaymentTarget;
+      amount: string;
+      date: string;
+      note?: string;
+      sendWhatsAppReceipt: boolean;
+    }) => {
+      const result = applyPartialPayment(target.pending, { amount, date, note });
+      const targetYear = target.year;
+      const existingYear = yearDataList.find((yd) => yd.year === targetYear);
+      const existingFullRecord = existingYear?.records.find((r) => r.id === target.recordId);
+
+      const settledTrash =
+        result.settled && existingFullRecord
+          ? createTrashItemFromSection({
+              record: existingFullRecord,
+              year: targetYear,
+              section: 'pending',
+              reason: 'pending_settled',
+              overridePendingSection: result.settledSnapshot,
+            })
+          : null;
+
+      const applyPaymentToYears = (years: YearData[]): YearData[] =>
+        years.map((yd) => {
+          if (yd.year !== targetYear) return yd;
+          const nextRecords = yd.records
+            .map((rec) => {
+              if (rec.id !== target.recordId) return rec;
+              const nextRec: ClientRecord = {
+                ...rec,
+                pending: result.settled ? undefined : result.nextPending,
+                updatedAt: Date.now(),
+              };
+              return hasSections(nextRec) ? nextRec : null;
+            })
+            .filter((rec): rec is ClientRecord => Boolean(rec));
+          return { ...yd, records: nextRecords };
+        });
+
+      if (onCommitYearAndTrash) {
+        onCommitYearAndTrash((prev) => ({
+          years: applyPaymentToYears(prev.years),
+          trash: settledTrash ? [settledTrash, ...prev.trash.filter((t) => t.id !== settledTrash.id)] : prev.trash,
+        }));
+      } else {
+        onYearDataChange(applyPaymentToYears(yearDataList));
+      }
+
+      setPaymentTarget(null);
+
+      // Keep Edit modal in sync or close cleanly on settlement
+      if (editingRecord?.id === target.recordId) {
+        setShowNewRecordDialog(false);
+        setEditingRecord(null);
+        resetForm();
+      }
+
+      if (settledTrash) {
+        showUndoToast(`${target.vehicleNumber} settled ₹0 (archived 30d)`, settledTrash);
+      } else {
+        showNotification(
+          'Payment Recorded',
+          `₹${formatRupeeDisplay(result.paidAmount)} received · Remaining ₹${formatRupeeDisplay(result.remainingAfter)}`,
+        );
+      }
+
+      if (sendWhatsAppReceipt) {
+        const digits = (target.phoneNumber || '').replace(/\D/g, '');
+        if (digits.length >= 10) {
+          const phoneWithCode = digits.length === 10 ? `91${digits}` : digits;
+          const message = buildPaymentReceiptWhatsAppMessage({
+            clientName: target.clientName,
+            vehicleNumber: target.vehicleNumber,
+            paidAmount: result.paidAmount,
+            remainingAfter: result.remainingAfter,
+            paymentDate: date,
+            note,
+            signature,
+          });
+          const outcome = await sendDesktopWhatsApp({
+            phoneWithCode,
+            message,
+            settings,
+            immediate: true,
+          });
+          if (outcome.transport === 'openwa') {
+            showNotification(
+              outcome.deliveryStatus === 'success' ? 'Receipt sent' : 'Receipt status',
+              outcome.deliveryStatus === 'success'
+                ? `${target.clientName} (${target.vehicleNumber})`
+                : outcome.deliveryError || 'Send failed.',
+            );
+          }
+          if (onSetSentReminders) {
+            const timestamp = Date.now();
+            onSetSentReminders((prev) => [
+              {
+                id: `payment-${target.recordId}-${timestamp}`,
+                vehicleNumber: target.vehicleNumber,
+                clientName: target.clientName,
+                documentType: TAB_LABELS.pending,
+                recordType: 'pending',
+                status: 'today',
+                sentAt: timestamp,
+                channel: 'whatsapp',
+                expiryDateISO: target.pending.expiryDate,
+                amount: formatPendingAmountValue(result.remainingAfter),
+                notes: note ? `Paid ₹${result.entry.amount} (${note})` : `Paid ₹${result.entry.amount}`,
+                phoneNumber: target.phoneNumber,
+                deliveryStatus: outcome.deliveryStatus,
+                deliveryError: outcome.deliveryError,
+                deliveryUncertain: outcome.deliveryUncertain,
+              },
+              ...prev,
+            ]);
+          }
+        }
+      }
+    },
+    [yearDataList, onCommitYearAndTrash, onYearDataChange, editingRecord, resetForm, showUndoToast, signature, settings, onSetSentReminders],
+  );
+
+  const handleUndoPendingPayment = useCallback(
+    (paymentId: string) => {
+      if (!editingRecord || !selectedYear || activeTab !== 'pending') return;
+      const fullRecord = currentYearData?.records.find((r) => r.id === editingRecord.id);
+      if (!fullRecord?.pending) return;
+
+      const updatedPending = undoPendingPaymentEntry(fullRecord.pending, paymentId);
+      const nextYears = yearDataList.map((yd) => {
+        if (yd.year !== selectedYear) return yd;
+        return {
+          ...yd,
+          records: yd.records.map((rec) =>
+            rec.id === editingRecord.id
+              ? { ...rec, pending: updatedPending, updatedAt: Date.now() }
+              : rec,
+          ),
+        };
+      });
+      onYearDataChange(nextYears);
+      setEditingRecord((prev) =>
+        prev ? { ...prev, amount: updatedPending.amount, pendingSection: updatedPending } : prev,
+      );
+      setFormData((prev) => ({ ...prev, amount: updatedPending.amount }));
+    },
+    [editingRecord, selectedYear, activeTab, currentYearData, yearDataList, onYearDataChange],
+  );
+
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const filteredRecords = useMemo(() => {
@@ -876,6 +1159,9 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
   const editingModalLocalPdf = editingRecord
     ? linkedPdfMap[editingRecord.id] ?? null
     : draftLocalPdf;
+  const editingFullRecord = editingRecord
+    ? currentYearData?.records.find((r) => r.id === editingRecord.id)
+    : undefined;
 
   return (
     <div
@@ -899,6 +1185,9 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
           onLinkRecordPdf={handleLinkRecordPdf}
           onMatchFolderPdfs={handleMatchFolderPdfs}
           matchingFolderPdfs={matchingFolderPdfs}
+          onReceivePayment={activeTab === 'pending' ? handleOpenPayment : undefined}
+          trashCount={trashItems.length}
+          onOpenTrash={onOpenTrash}
  /> : <MobileRecordsView
           type={activeTab}
           records={filteredRecords}
@@ -909,6 +1198,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
           onEdit={handleEditRecord}
           onDelete={handleDeleteRecord}
           onMessage={handleQuickMessage}
+          onReceivePayment={activeTab === 'pending' ? handleOpenPayment : undefined}
  />}
       {/* New/Edit Record Dialog */}
       <RecordFormModal
@@ -931,6 +1221,19 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
         onQuickWhatsApp={editingRecord ? () => handleQuickMessage(editingRecord, 'whatsapp') : undefined}
         onQuickSms={editingRecord ? () => handleQuickMessage(editingRecord, 'sms') : undefined}
         onDeleteRequest={editingRecord ? handleDeleteFromModal : undefined}
+        pendingSection={activeTab === 'pending' && editingRecord ? editingFullRecord?.pending ?? editingRecord.pendingSection : undefined}
+        onReceivePayment={
+          activeTab === 'pending' && editingRecord
+            ? () => {
+                const target = editingRecord;
+                setShowNewRecordDialog(false);
+                setEditingRecord(null);
+                resetForm();
+                handleOpenPayment(target);
+              }
+            : undefined
+        }
+        onUndoPendingPayment={activeTab === 'pending' && editingRecord ? handleUndoPendingPayment : undefined}
         localPdf={hasElectronPdf ? editingModalLocalPdf : undefined}
         onPickLocalPdf={hasElectronPdf ? () => void handlePickForModal() : undefined}
         onOpenLocalPdf={
@@ -1106,6 +1409,43 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
         confirmText="OK"
       />
 
+      {/* Partial / Full Payment Modal (Pending Due) */}
+      <PendingPaymentModal
+        target={paymentTarget}
+        onClose={() => setPaymentTarget(null)}
+        onConfirm={handleConfirmPayment}
+      />
+
+      {/* Quick 30-day Trash Undo Pill */}
+      {undoBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#1c1c1e]/95 dark:bg-[#2c2c2e]/95 text-white shadow-[0_10px_28px_rgba(0,0,0,0.28)] border border-white/10 max-w-[92vw] ${
+            isDesktop ? 'bottom-5' : 'bottom-[calc(var(--mobile-bottom,72px)+64px)]'
+          }`}
+        >
+          <Trash2 size={14} className="text-[#ff9500] shrink-0" />
+          <span className="text-[12.5px] font-medium truncate">{undoBanner.label}</span>
+          <button
+            type="button"
+            onClick={handleQuickUndoTrash}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#007aff] hover:bg-[#006ae0] text-white text-[12px] font-semibold shrink-0"
+          >
+            <RotateCcw size={12} />
+            <span>Undo</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setUndoBanner(null)}
+            aria-label="Dismiss undo notice"
+            className="w-6 h-6 rounded-full inline-flex items-center justify-center text-white/70 hover:text-white shrink-0"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
       {/* Delete Confirmation Dialog */}
       <IosDialog
         isOpen={showDeleteDialog}
@@ -1115,10 +1455,11 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
         }}
         onConfirm={confirmDeleteRecord}
         title="Delete Record"
-        message="Are you sure you want to delete this record?"
+        message="Move this record to Recently Deleted? You can restore it anytime within 30 days."
         type="confirm"
-        confirmText="Delete"
+        confirmText="Move to Trash"
         cancelText="Cancel"
+        destructive
       />
     </div>
   );

@@ -1,13 +1,14 @@
 import { memo, useMemo, useRef, type RefObject } from 'react';
-import { Plus, FileText, Pencil, Trash2, Paperclip, FolderSearch } from 'lucide-react';
+import { Plus, FileText, Pencil, Trash2, Paperclip, FolderSearch, IndianRupee } from 'lucide-react';
 import { WhatsAppIcon, SmsIcon } from '../icons/MessagingIcons';
 import { EmptyState } from './Glass';
 import SearchField from './SearchField';
 import CategoryTransition from './CategoryTransition';
 import ScrollToTopButton from '../ScrollToTopButton';
-import type { RecordType } from '../../types';
+import type { ClientRecord, RecordType } from '../../types';
 import type { LocalPdfLink } from '../../services/localPdfLinks';
 import { parseCalendarDateMs } from '../../utils/calendar';
+import { formatRupeeDisplay, getPendingPaymentSummary } from '../../utils/pendingPayments';
 import { useLocalDay } from '../../hooks/useLocalDay';
 import { useVirtualWindow } from '../../hooks/useVirtualWindow';
 import '../../styles/record-table.css';
@@ -19,6 +20,7 @@ type RecordRow = {
   phoneNumber: string;
   expiryDate: string;
   amount?: string;
+  pendingSection?: ClientRecord['pending'];
   insuranceCompany?: string;
   policyNumber?: string;
   vehicleDetails?: string;
@@ -66,6 +68,9 @@ export interface RecordsViewProps {
   onLinkRecordPdf?: (record: RecordRow) => void;
   onMatchFolderPdfs?: () => void;
   matchingFolderPdfs?: boolean;
+  onReceivePayment?: (record: RecordRow) => void;
+  trashCount?: number;
+  onOpenTrash?: () => void;
 }
 function expiryStatus(value: string, nowMs: number, pending: boolean) {
   const dateMs = parseCalendarDateMs(value);
@@ -92,6 +97,9 @@ function RecordsView({
   onLinkRecordPdf,
   onMatchFolderPdfs,
   matchingFolderPdfs = false,
+  onReceivePayment,
+  trashCount = 0,
+  onOpenTrash,
 }: RecordsViewProps) {
   const today = useLocalDay();
   const todayMs = useMemo(() => parseCalendarDateMs(today) ?? Date.now(), [today]);
@@ -126,6 +134,17 @@ function RecordsView({
           >
             <FolderSearch size={15} />
             {matchingFolderPdfs ? 'Matching PDFs…' : 'Match PDFs'}
+          </button>
+        )}
+        {onOpenTrash && trashCount > 0 && (
+          <button
+            type="button"
+            className="glass-button secondary"
+            onClick={onOpenTrash}
+            title="View recently deleted records (30-day undo)"
+          >
+            <Trash2 size={15} />
+            Trash ({trashCount})
           </button>
         )}
         <button type="button" className="glass-button primary" onClick={onAdd}>
@@ -204,9 +223,15 @@ function RecordsView({
                                 </span>
                               </div>
                             )}
-                            {type === 'pending' && record.amount && (
-                              <small className="record-amount">₹{record.amount}</small>
-                            )}
+                            {type === 'pending' && record.amount && (() => {
+                              const summary = getPendingPaymentSummary(record.pendingSection);
+                              return (
+                                <small className="record-amount">
+                                  ₹{record.amount}
+                                  {summary.hasPartialHistory ? ` · ₹${formatRupeeDisplay(summary.paidTotal)} paid` : ''}
+                                </small>
+                              );
+                            })()}
                           </button>
                         </td>
                         <td>
@@ -223,6 +248,17 @@ function RecordsView({
                         </td>
                         <td>
                           <div className="record-table-actions" onClick={(event) => event.stopPropagation()}>
+                            {type === 'pending' && onReceivePayment && (
+                              <button
+                                type="button"
+                                className="glass-icon-action payment-receive"
+                                title="Receive payment (જમા)"
+                                aria-label={'Receive payment for ' + record.vehicleNumber}
+                                onClick={() => onReceivePayment(record)}
+                              >
+                                <IndianRupee size={15} />
+                              </button>
+                            )}
                             {hasElectronPdf && type !== 'pending' && (
                               <button
                                 type="button"

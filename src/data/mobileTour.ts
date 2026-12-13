@@ -23,9 +23,9 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     id: 'tour-record-search',
     chapter: 'રેકોર્ડ',
     page: 'record',
-    title: 'ઝડપથી શોધો',
+    title: 'ઝડપી શોધ, ₹ જમા અને સીધી કાર્યવાહી',
     description:
-      'નીચે નામ, વાહન અથવા મોબાઇલ નંબર લખીને શોધો. રેકોર્ડ પર ટૅપ કરીને સુધારો, લાઇનમાં જ WhatsApp કે SMS મોકલો અથવા થોડી વાર દબાવી રાખીને બધી વિગતોનું ઝડપી પૂર્વાવલોકન જુઓ.',
+      'નીચે નામ, વાહન કે મોબાઇલ નંબરથી શોધો. રેકોર્ડ પર ટૅપ કરીને સુધારો કે થોડી વાર દબાવી પૂર્વાવલોકન જુઓ. બાકી રકમ (Pending Due) માં ગોળ ₹ બટનથી 50% / 100% હપ્તો (Cash / UPI / Bank) જમા કરી WhatsApp રસીદ મોકલો, અને SMS કે WhatsApp બટન વાપરો.',
     placement: 'top',
   },
   {
@@ -158,9 +158,9 @@ export const mobileLiveTourSteps: LiveTourStep[] = [
     id: 'tour-settings-data',
     chapter: 'સેટિંગ્સ',
     page: 'settings',
-    title: 'બેકઅપ, રિસ્ટોર અને PDF રિપોર્ટ',
+    title: 'Recently Deleted, બેકઅપ અને PDF રિપોર્ટ',
     description:
-      'બંને બ્રાન્ચનો JSON બેકઅપ લો, ફાઇલમાંથી રિસ્ટોર કરો અથવા કેટેગરી કાર્ડ પસંદ કરીને PDF રિપોર્ટ બનાવો. ડેસ્કટોપમાં તમારા સેટ કરેલા સમય અને ફોલ્ડર પ્રમાણે રોજ ઓટો-બેકઅપ લેવાય છે.',
+      'કાઢેલા રેકોર્ડ કે ₹0 ચુકતે થયેલી બાકી રકમ 30 દિવસ સુધી Recently deleted માંથી પાછા મેળવો (Restore). અહીંથી બંને બ્રાન્ચનો JSON બેકઅપ લો, ફાઇલમાંથી રિસ્ટોર કરો અથવા કેટેગરી કાર્ડ પસંદ કરીને PDF રિપોર્ટ બનાવો.',
     placement: 'bottom',
   },
   {

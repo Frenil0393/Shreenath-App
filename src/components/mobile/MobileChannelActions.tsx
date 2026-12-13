@@ -1,36 +1,64 @@
 import { motion } from "motion/react";
+import { IndianRupee } from "lucide-react";
 import { WhatsAppIcon, SmsIcon } from "../icons/MessagingIcons";
 
+const RupeeIcon = () => <IndianRupee strokeWidth={2.2} />;
+
 interface Props {
+  onPayment?: () => void;
   onWhatsApp?: () => void;
   onSms?: () => void;
   onDelete?: () => void;
   compact?: boolean;
   clientName?: string;
+  vehicleNumber?: string;
 }
 
-/** Identical geometry for both channels; only their colour and icon differ. */
+/** Identical geometry for compact/full actions; only colour and icon differ per channel. */
 export default function MobileChannelActions({
+  onPayment,
   onWhatsApp,
   onSms,
   onDelete,
   compact = false,
   clientName,
+  vehicleNumber,
 }: Props) {
   const channels = {
-    whatsapp: { label: "Whatsapp", Icon: WhatsAppIcon, action: onWhatsApp },
-    sms: { label: "Message", Icon: SmsIcon, action: onSms },
+    payment: {
+      label: "Receive payment",
+      title: "Receive payment (જમા)",
+      Icon: RupeeIcon,
+      action: onPayment,
+    },
+    whatsapp: {
+      label: "Whatsapp",
+      title: undefined,
+      Icon: WhatsAppIcon,
+      action: onWhatsApp,
+    },
+    sms: {
+      label: "Message",
+      title: undefined,
+      Icon: SmsIcon,
+      action: onSms,
+    },
   };
   const order = compact
-    ? (["sms", "whatsapp"] as const)
+    ? onPayment
+      ? (["payment", "sms", "whatsapp"] as const)
+      : (["sms", "whatsapp"] as const)
     : (["whatsapp", "sms"] as const);
+  const actionCount = order.length + (onDelete ? 1 : 0);
   return (
     <div
       className={compact ? "m-channel-actions is-compact" : "m-channel-actions"}
-      data-count={onDelete ? 3 : 2}
+      data-count={actionCount}
     >
       {order.map((channel) => {
-        const { label, Icon, action } = channels[channel];
+        const { label, title, Icon, action } = channels[channel];
+        const ariaTarget =
+          channel === "payment" ? vehicleNumber || clientName : clientName;
         return (
           <motion.button
             key={channel}
@@ -39,7 +67,8 @@ export default function MobileChannelActions({
             data-channel={channel}
             disabled={!action}
             onClick={action}
-            aria-label={clientName ? `${label} ${clientName}` : label}
+            title={title}
+            aria-label={ariaTarget ? `${label} ${ariaTarget}` : label}
             whileTap={{ scale: 0.96 }}
             transition={{ type: "spring", stiffness: 500, damping: 28 }}
           >

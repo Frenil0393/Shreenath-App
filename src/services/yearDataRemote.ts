@@ -1,8 +1,9 @@
 import { doc, getDoc, type DocumentData, type DocumentReference, type Unsubscribe } from 'firebase/firestore';
 import { firebaseAuth, firebaseFirestore, isFirebaseConfigured } from '../lib/firebase';
 import { ensureSharedUser } from './firebaseAuth';
-import { ClientRecord, YearData } from '../types';
+import { ClientRecord, TrashRecordItem, YearData } from '../types';
 import { canonicalizeYearData } from '../utils/yearData';
+import { canonicalizeTrashItems, compactTrashItemsForCloud } from '../utils/trash';
 import {
   buildChunkMap,
   readAdaptiveDocument,
@@ -31,12 +32,93 @@ export const getDocumentRef = (namespace?: string): DocumentReference<DocumentDa
 
 export interface RemoteYearDataPayload {
   data: YearData[];
+  trash?: TrashRecordItem[];
   updatedAt: Date | null;
   version: number;
   usingShards?: boolean;
   fromCache?: boolean;
   hasPendingWrites?: boolean;
 }
+
+export const compactClientRecordForCloud = (r: ClientRecord): ClientRecord | null => {
+  if (!r || !r.vehicleNumber || r.vehicleNumber.trim().length === 0) {
+    return null;
+  }
+  const out: Record<string, any> = {
+    id: r.id,
+    vehicleNumber: r.vehicleNumber.trim().toUpperCase(),
+  };
+  const trimmedName = r.clientName ? r.clientName.trim() : '';
+  if (trimmedName) out.clientName = trimmedName;
+  const trimmedPhone = r.phoneNumber ? r.phoneNumber.trim() : '';
+  if (trimmedPhone) out.phoneNumber = trimmedPhone;
+
+  const cleanSection = (sec: any) => {
+    if (!sec || !sec.expiryDate) return undefined;
+    const res: Record<string, any> = { expiryDate: sec.expiryDate.trim() };
+    const details = sec.vehicleDetails ? sec.vehicleDetails.trim() : '';
+    if (details) res.vehicleDetails = details;
+    const notes = sec.notes ? sec.notes.trim() : '';
+    if (notes && notes !== details) res.notes = notes;
+    if (sec.insuranceCompany && sec.insuranceCompany.trim()) res.insuranceCompany = sec.insuranceCompany.trim();
+    if (sec.policyNumber && sec.policyNumber.trim()) res.policyNumber = sec.policyNumber.trim();
+    if (sec.notified === true) res.notified = true;
+    return res;
+  };
+
+  const ins = cleanSection(r.insurance);
+  if (ins) out.insurance = ins;
+
+  const puc = cleanSection(r.puc);
+  if (puc) out.puc = puc;
+
+  const fit = cleanSection(r.fitness);
+  if (fit) out.fitness = fit;
+
+  const reg = cleanSection(r.registration);
+  if (reg) out.registration = reg;
+
+  if (r.pending && r.pending.expiryDate && r.pending.amount !== undefined && r.pending.amount !== '') {
+    const p: Record<string, any> = {
+      expiryDate: r.pending.expiryDate.trim(),
+      amount: String(r.pending.amount).trim(),
+    };
+    if (r.pending.originalAmount && String(r.pending.originalAmount).trim()) {
+      p.originalAmount = String(r.pending.originalAmount).trim();
+    }
+    if (Array.isArray(r.pending.payments) && r.pending.payments.length > 0) {
+      const compactPayments = r.pending.payments
+        .filter((item) => item && item.date && item.amount)
+        .map((item) => {
+          const entry: Record<string, any> = {
+            id: item.id,
+            date: item.date.trim(),
+            amount: String(item.amount).trim(),
+          };
+          const note = item.note ? item.note.trim() : '';
+          if (note) entry.note = note;
+          if (typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)) {
+            entry.createdAt = Math.round(item.createdAt);
+          }
+          return entry;
+        });
+      if (compactPayments.length > 0) {
+        p.payments = compactPayments;
+      }
+    }
+    if (r.pending.notified === true) p.notified = true;
+    out.pending = p;
+  }
+
+  if (typeof r.createdAt === 'number' && Number.isFinite(r.createdAt)) {
+    out.createdAt = Math.round(r.createdAt);
+  }
+  if (typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt)) {
+    out.updatedAt = Math.round(r.updatedAt);
+  }
+
+  return out as ClientRecord;
+};
 
 /**
  * Compacts records for minimal Firestore storage footprint:
@@ -45,69 +127,12 @@ export interface RemoteYearDataPayload {
  * - Preserves empty year buckets ({ year, records: [] }) so created years stay synced across devices.
  */
 export const compactYearDataForCloud = (years: YearData[]): YearData[] => {
-  return years
-    .map((y) => {
-      const records = (y.records || [])
-        .filter((r) => r && r.vehicleNumber && r.vehicleNumber.trim().length > 0)
-        .map((r) => {
-          const out: Record<string, any> = {
-            id: r.id,
-            vehicleNumber: r.vehicleNumber.trim().toUpperCase(),
-          };
-          const trimmedName = r.clientName ? r.clientName.trim() : '';
-          if (trimmedName) out.clientName = trimmedName;
-          const trimmedPhone = r.phoneNumber ? r.phoneNumber.trim() : '';
-          if (trimmedPhone) out.phoneNumber = trimmedPhone;
-
-          const cleanSection = (sec: any) => {
-            if (!sec || !sec.expiryDate) return undefined;
-            const res: Record<string, any> = { expiryDate: sec.expiryDate.trim() };
-            const details = sec.vehicleDetails ? sec.vehicleDetails.trim() : '';
-            if (details) res.vehicleDetails = details;
-            const notes = sec.notes ? sec.notes.trim() : '';
-            if (notes && notes !== details) res.notes = notes;
-            if (sec.insuranceCompany && sec.insuranceCompany.trim()) res.insuranceCompany = sec.insuranceCompany.trim();
-            if (sec.policyNumber && sec.policyNumber.trim()) res.policyNumber = sec.policyNumber.trim();
-            if (sec.notified === true) res.notified = true;
-            return res;
-          };
-
-          const ins = cleanSection(r.insurance);
-          if (ins) out.insurance = ins;
-
-          const puc = cleanSection(r.puc);
-          if (puc) out.puc = puc;
-
-          const fit = cleanSection(r.fitness);
-          if (fit) out.fitness = fit;
-
-          const reg = cleanSection(r.registration);
-          if (reg) out.registration = reg;
-
-          if (r.pending && r.pending.expiryDate && r.pending.amount) {
-            const p: Record<string, any> = {
-              expiryDate: r.pending.expiryDate.trim(),
-              amount: String(r.pending.amount).trim(),
-            };
-            if (r.pending.notified === true) p.notified = true;
-            out.pending = p;
-          }
-
-          if (typeof r.createdAt === 'number' && Number.isFinite(r.createdAt)) {
-            out.createdAt = Math.round(r.createdAt);
-          }
-          if (typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt)) {
-            out.updatedAt = Math.round(r.updatedAt);
-          }
-
-          return out as ClientRecord;
-        });
-
-      return {
-        year: y.year,
-        records,
-      };
-    });
+  return years.map((y) => ({
+    year: y.year,
+    records: (y.records || [])
+      .map(compactClientRecordForCloud)
+      .filter((rec): rec is ClientRecord => Boolean(rec)),
+  }));
 };
 
 export const estimateYearDataCloudBytes = (years: YearData[], alreadyCanonical = false): number => {
@@ -126,6 +151,7 @@ type RootManifestDoc = {
   years?: YearData[];
   yearsSummary?: YearSummaryMeta[];
   chunkIds?: unknown[];
+  trashItems?: unknown[];
   updatedAt?: { toDate?: () => Date } | null;
   version?: number;
   schemaVersion?: number;
@@ -133,6 +159,7 @@ type RootManifestDoc = {
 
 function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataPayload {
   const yearBuckets = new Map<string, ClientRecord[]>();
+  const collectedTrash: TrashRecordItem[] = [];
   const raw = result.rootData as RootManifestDoc | null;
   const manifestSummaryYears = Array.isArray(raw?.yearsSummary)
     ? raw!.yearsSummary
@@ -150,6 +177,10 @@ function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataP
     const entries = [...result.chunks.entries()].sort((a, b) => a[0].localeCompare(b[0]));
     for (const [chunkId, chunkData] of entries) {
       if (allowedChunkIds && !allowedChunkIds.has(chunkId)) continue;
+      if (chunkId.startsWith('__trash__') && Array.isArray(chunkData?.trashItems)) {
+        collectedTrash.push(...(chunkData.trashItems as TrashRecordItem[]));
+        continue;
+      }
       const yearLabel = typeof chunkData?.year === 'string' ? chunkData.year.trim() : '';
       if (!yearLabel) continue;
       if (allowedSummaryYears && !allowedSummaryYears.has(yearLabel)) continue;
@@ -172,6 +203,7 @@ function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataP
     const years: YearData[] = [...yearBuckets.entries()].map(([year, records]) => ({ year, records }));
     return {
       data: canonicalizeYearData(years),
+      trash: canonicalizeTrashItems(collectedTrash),
       updatedAt: raw?.updatedAt?.toDate?.() ?? null,
       version: typeof raw?.schemaVersion === 'number' ? raw.schemaVersion : typeof raw?.version === 'number' ? raw.version : SCHEMA_VERSION,
       usingShards: result.usingShards,
@@ -185,6 +217,7 @@ function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataP
     const emptyYears: YearData[] = manifestSummaryYears.map((year) => ({ year, records: [] }));
     return {
       data: canonicalizeYearData(emptyYears),
+      trash: canonicalizeTrashItems(raw?.trashItems ?? []),
       updatedAt: raw?.updatedAt?.toDate?.() ?? null,
       version: raw.schemaVersion,
       usingShards: result.usingShards,
@@ -195,6 +228,7 @@ function assembleYearDataFromResult(result: AdaptiveReadResult): RemoteYearDataP
 
   return {
     data: canonicalizeYearData(raw?.years ?? []),
+    trash: canonicalizeTrashItems(raw?.trashItems ?? []),
     updatedAt: raw?.updatedAt?.toDate?.() ?? null,
     version: typeof raw?.version === 'number' ? raw.version : 0,
     usingShards: result.usingShards,
@@ -275,7 +309,7 @@ export const fetchRemoteYearData = async (
 export const uploadRemoteYearData = async (
   yearData: YearData[],
   namespace?: string,
-  options?: { allowEmptyOverwrite?: boolean; alreadyCanonical?: boolean },
+  options?: { allowEmptyOverwrite?: boolean; alreadyCanonical?: boolean; trash?: TrashRecordItem[] },
 ): Promise<void> => {
   const docRef = getDocumentRef(namespace);
   if (!docRef || !firebaseFirestore) {
@@ -283,10 +317,13 @@ export const uploadRemoteYearData = async (
   }
   const ns = namespace || resolveNamespace();
   const canonical = options?.alreadyCanonical ? yearData : canonicalizeYearData(yearData);
+  const compactedTrash = Array.isArray(options?.trash)
+    ? compactTrashItemsForCloud(options.trash, (rec) => compactClientRecordForCloud(rec) || undefined)
+    : [];
 
   // Safety guard against accidental data wipe only when caller marks uninitialized state:
   const totalRecords = canonical.reduce((sum, y) => sum + (y.records?.length ?? 0), 0);
-  if (totalRecords === 0 && options?.allowEmptyOverwrite === false) {
+  if (totalRecords === 0 && compactedTrash.length === 0 && options?.allowEmptyOverwrite === false) {
     const existing = await readAdaptiveDocument(DATA_COLLECTION, ns);
     if (existing) {
       const existingPayload = assembleYearDataFromResult(existing);
@@ -299,18 +336,29 @@ export const uploadRemoteYearData = async (
   }
 
   const compacted = compactYearDataForCloud(canonical);
-  const chunks = buildChunkMap<ClientRecord>(
-    compacted.map((y) => ({
-      key: y.year,
-      items: y.records,
-      toPayload: (slice) => ({ year: y.year, records: slice }),
-    })),
-  );
+  const buckets: {
+    key: string;
+    items: any[];
+    toPayload: (slice: any[]) => Record<string, unknown>;
+  }[] = compacted.map((y) => ({
+    key: y.year,
+    items: y.records,
+    toPayload: (slice: ClientRecord[]) => ({ year: y.year, records: slice }),
+  }));
+  if (compactedTrash.length > 0) {
+    buckets.push({
+      key: '__trash__',
+      items: compactedTrash,
+      toPayload: (slice: TrashRecordItem[]) => ({ trashItems: slice }),
+    });
+  }
+  const chunks = buildChunkMap(buckets);
 
-  const legacyPayload = {
+  const legacyPayload: Record<string, unknown> = {
     years: compacted,
     version: 1,
     totalRecords,
+    ...(compactedTrash.length > 0 ? { trashItems: compactedTrash } : {}),
   };
   const payloadJson = JSON.stringify(legacyPayload);
   const approxBytes =
@@ -324,6 +372,7 @@ export const uploadRemoteYearData = async (
       version: SCHEMA_VERSION,
       totalRecords,
       approxBytes,
+      trashCount: compactedTrash.length,
       yearsSummary: compacted.map((y) => ({ year: y.year, count: y.records.length })),
     },
     legacyPayload,

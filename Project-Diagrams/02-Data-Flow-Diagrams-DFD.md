@@ -1,6 +1,6 @@
 # 02 — Data Flow Diagrams (DFD Level 0, Level 1 & Level 2)
 
-Visual Data Flow Diagrams showing how client data, scanned PDFs, branch ledger hisab, reminder queues, backups, and software updates flow through **Shreenath Auto v5.7.0**.
+Visual Data Flow Diagrams showing how client data, partial payments, 30-day Trash recovery, scanned PDFs, branch ledger hisab, reminder queues, backups, and software updates flow through **Shreenath Auto v5.8.0**.
 
 ---
 
@@ -63,23 +63,23 @@ flowchart TD
     GitHub["GitHub Releases"]
 
     subgraph Stores["Client & Cloud Data Stores"]
-        D1["D1: Client YearData Store"]
-        D2["D2: Sent Reminders and Dispatch Ledger"]
+        D1["D1: Client YearData & 30-Day Trash"]
+        D2["D2: Sent Reminders & Dispatch Ledger"]
         D3["D3: Pending Policy Drafts"]
-        D4["D4: Settings and Branch Signatures"]
+        D4["D4: Settings, Templates & Branch Ledger"]
     end
 
     subgraph Processes["Core System Processes"]
-        P1["P1: Client Record CRUD and Search"]
-        P2["P2: Expiry Evaluator and Urgency Grouping"]
+        P1["P1: Records, Payments & Trash Recovery"]
+        P2["P2: Expiry Evaluator & Urgency Grouping"]
         P3["P3: Queued Auto/Manual Dispatcher"]
-        P4["P4: PDF Folder Watcher and Parser"]
+        P4["P4: PDF Folder Watcher & Local Links"]
         P5["P5: Sharded Cloud Sync Manager"]
-        P6["P6: 5 PM Auto-Backup and PDF Exporter"]
+        P6["P6: 5 PM Auto-Backup & PDF Exporter"]
         P7["P7: Release Auto-Updater"]
     end
 
-    Staff <-->|Add, Edit, Search, Delete| P1
+    Staff <-->|Add, Edit, Pay, Delete, Restore| P1
     P1 <--> D1
     P1 --> D4
 

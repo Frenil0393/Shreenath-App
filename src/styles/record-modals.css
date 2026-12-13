@@ -1,0 +1,598 @@
+/* Shared styles for Partial Payment & Recently Deleted modals, built directly on system CSS tokens (--desk-*, --apple-*, --glass-*). */
+
+@media (min-width: 1024px) {
+  .desktop-payment-panel,
+  .desktop-trash-panel {
+    width: calc(100% - 48px);
+    max-width: 820px;
+  }
+
+  .glass-payment-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 13px 16px;
+    border-radius: 16px;
+    border: 1px solid var(--desk-border);
+    background: var(--glass-control);
+  }
+
+  .glass-payment-hero-meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .glass-payment-hero-meta strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--desk-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .glass-payment-hero-meta small {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--desk-muted);
+  }
+
+  .glass-payment-hero-amount {
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  .glass-payment-hero-amount span {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--desk-muted);
+  }
+
+  .glass-payment-hero-amount strong {
+    display: block;
+    font-size: 18px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--glass-rose);
+  }
+
+  .glass-payment-log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+    max-height: 124px;
+    overflow-y: auto;
+  }
+
+  .glass-payment-log-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 12px;
+    border-radius: var(--apple-radius-pill);
+    border: 1px solid var(--glass-line);
+    background: var(--desk-panel);
+    font-size: 12px;
+    color: var(--desk-text);
+  }
+
+  .glass-payment-log-row strong {
+    color: var(--glass-green);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .glass-payment-grid-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .glass-payment-grid-modes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .glass-payment-grid-actions .glass-button,
+  .glass-payment-grid-modes .glass-button {
+    width: 100%;
+    min-height: 38px;
+    justify-content: center;
+    padding: 7px 10px;
+  }
+
+  .glass-payment-balance-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 38px;
+    padding: 7px 14px;
+    border-radius: var(--apple-radius-pill);
+    border: 1px solid var(--desk-border);
+    background: var(--glass-control);
+    color: var(--desk-muted);
+    font-size: 13px;
+    margin-top: 12px;
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease;
+  }
+
+  .glass-payment-balance-bar strong {
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .glass-payment-balance-bar[data-tone='active'] {
+    background: var(--apple-selected);
+    border-color: var(--desk-blue);
+    color: var(--desk-blue);
+  }
+
+  .glass-payment-balance-bar[data-tone='settled'] {
+    background: var(--message-green-fill);
+    border-color: var(--glass-green);
+    color: var(--glass-green);
+  }
+
+  .glass-payment-balance-bar[data-tone='error'] {
+    background: var(--delete-soft);
+    border-color: var(--glass-rose);
+    color: var(--glass-rose);
+  }
+
+  .glass-payment-receipt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 38px;
+    padding: 7px 14px;
+    margin-top: 10px;
+    border-radius: var(--apple-radius-pill);
+    border: 1px solid var(--desk-border);
+    background: var(--glass-control);
+    color: var(--desk-text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* Recently Deleted Desktop rows using exact system palette */
+  .glass-trash-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .glass-trash-toolbar .glass-search {
+    min-height: 38px;
+  }
+
+  .glass-trash-filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .glass-trash-filters .glass-button {
+    min-height: 32px;
+    padding: 5px 12px;
+    font-size: 12px;
+  }
+
+  .glass-trash-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 360px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 2px;
+  }
+
+  .glass-trash-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 11px 14px;
+    border-radius: 16px;
+    border: 1px solid var(--desk-border);
+    background: var(--glass-control);
+  }
+
+  .glass-trash-row-main {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .glass-trash-row-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  .glass-trash-row-top strong {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--desk-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .glass-trash-row-sub {
+    font-size: 12.5px;
+    color: var(--desk-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .glass-trash-row-meta {
+    font-size: 11.5px;
+    color: var(--desk-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .glass-trash-row-meta .is-urgent {
+    color: var(--glass-rose);
+    font-weight: 600;
+  }
+
+  .glass-trash-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .glass-trash-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--apple-soft);
+    color: var(--desk-muted);
+    border: 1px solid var(--glass-line);
+  }
+
+  .glass-trash-tag.blue {
+    background: var(--apple-selected);
+    color: var(--desk-blue);
+    border-color: transparent;
+  }
+
+  .glass-trash-tag.green {
+    background: var(--message-green-fill);
+    color: var(--glass-green);
+    border-color: transparent;
+  }
+}
+
+/* Mobile-native styling aligned 1:1 with MobileRecordEditor (.m-editor / .m-form-group / .m-form-row) */
+@media (max-width: 1023px) {
+  .m-payment-summary-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    border-bottom: 1px solid rgba(60, 60, 67, 0.08);
+    background: var(--apple-pearl);
+  }
+
+  .dark .m-payment-summary-strip {
+    background: var(--apple-pearl);
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .m-payment-summary-client {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .m-payment-summary-client strong {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--apple-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .m-payment-summary-client small {
+    font-size: 11.5px;
+    color: var(--apple-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .m-payment-summary-due {
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  .m-payment-summary-due small {
+    display: block;
+    font-size: 10.5px;
+    color: var(--apple-muted);
+    font-weight: 500;
+  }
+
+  .m-payment-summary-due strong {
+    display: block;
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--apple-error);
+  }
+
+  .m-payment-chip-group {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex: none;
+  }
+
+  .m-payment-chip {
+    height: 30px;
+    min-width: 54px;
+    padding: 0 11px;
+    border-radius: 9999px;
+    border: 1px solid var(--apple-hairline);
+    background: var(--apple-pearl);
+    color: var(--apple-ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  .m-payment-chip:active {
+    transform: scale(0.95);
+  }
+
+  .m-payment-chip.is-active {
+    background: #007aff;
+    border-color: #007aff;
+    color: #ffffff;
+  }
+
+  .m-payment-chip.is-green {
+    background: var(--message-green-fill);
+    border-color: var(--apple-success);
+    color: var(--apple-success);
+  }
+
+  .m-payment-balance-value {
+    font-size: 14.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-payment-balance-row[data-tone='active'] .m-payment-balance-label,
+  .m-payment-balance-row[data-tone='active'] .m-payment-balance-value {
+    color: var(--apple-blue);
+  }
+
+  .m-payment-balance-row[data-tone='settled'] .m-payment-balance-label,
+  .m-payment-balance-row[data-tone='settled'] .m-payment-balance-value {
+    color: var(--apple-success);
+  }
+
+  .m-payment-balance-row[data-tone='error'] .m-payment-balance-label,
+  .m-payment-balance-row[data-tone='error'] .m-payment-balance-value {
+    color: var(--apple-error);
+  }
+
+  .m-payment-history-inline {
+    padding: 8px 16px 10px;
+    border-top: 1px solid rgba(60, 60, 67, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .dark .m-payment-history-inline {
+    border-top-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .m-payment-history-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--apple-muted);
+  }
+
+  .m-payment-history-line strong {
+    color: var(--apple-success);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Mobile Recently Deleted native grouped list */
+  .m-trash-search-wrap {
+    padding: 10px 14px 8px;
+    border-bottom: 1px solid rgba(60, 60, 67, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: none;
+    background: var(--apple-white);
+  }
+
+  .dark .m-trash-search-wrap {
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .m-trash-item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid rgba(60, 60, 67, 0.09);
+  }
+
+  .m-trash-item-row:first-child {
+    border-top: none;
+  }
+
+  .dark .m-trash-item-row {
+    border-top-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .m-trash-item-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .m-trash-item-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .m-trash-item-top strong {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--apple-ink);
+  }
+
+  .m-trash-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--apple-soft);
+    color: var(--apple-muted);
+  }
+
+  .m-trash-badge.blue {
+    background: var(--apple-selected);
+    color: var(--apple-blue);
+  }
+
+  .m-trash-badge.green {
+    background: var(--message-green-fill);
+    color: var(--apple-success);
+  }
+
+  .m-trash-item-sub {
+    font-size: 12.5px;
+    color: var(--apple-ink);
+    opacity: 0.85;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .m-trash-item-meta {
+    font-size: 11px;
+    color: var(--apple-muted);
+  }
+
+  .m-trash-item-meta .is-urgent {
+    color: var(--apple-error);
+    font-weight: 600;
+  }
+
+  .m-trash-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .m-trash-restore-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 9999px;
+    border: none;
+    background: var(--apple-selected);
+    color: var(--apple-blue);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .m-trash-del-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9999px;
+    border: none;
+    background: var(--delete-soft);
+    color: var(--apple-error);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+.m-payment-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  border-radius: 9999px;
+  background: var(--apple-hairline);
+  transition: background-color 160ms ease;
+  flex: none;
+}
+
+.m-payment-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 160ms ease;
+}
+
+input:checked + .m-payment-switch-track {
+  background: #25d366;
+}
+
+input:checked + .m-payment-switch-track::after {
+  transform: translateX(18px);
+}

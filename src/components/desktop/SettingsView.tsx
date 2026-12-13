@@ -4,7 +4,7 @@ import IosSpinner from '../icons/IosSpinner';
 import IosSelect from '../IosSelect';
 import MessageTemplatesCustomizer, { type ConfirmActionOptions } from '../settings/MessageTemplatesCustomizer';
 import { useState, useEffect, useRef, type ReactNode, type KeyboardEvent, type RefObject } from 'react';
-import { Sun, Moon, Monitor, ChevronRight, ChevronDown, Download, Upload, FileText, BookOpen, Compass, Building2, FolderOpen, X, RefreshCw, Clock, RotateCcw } from 'lucide-react';
+import { Sun, Moon, Monitor, ChevronRight, ChevronDown, Download, Upload, FileText, BookOpen, Compass, Building2, FolderOpen, X, RefreshCw, Clock, RotateCcw, Trash2 } from 'lucide-react';
 import {
   DEFAULT_TEMPLATES,
   type AutoBackupConfig,
@@ -99,6 +99,8 @@ interface Props {
   onBackup: () => void;
   onRestore: () => void;
   onExport: () => void;
+  trashCount?: number;
+  onOpenTrash?: () => void;
   onClearHistory: () => void;
   onAddTestingRecords?: () => void;
   testingRecordsDisabled?: boolean;
@@ -870,6 +872,20 @@ export default function SettingsView(p: Props) {
               </span>
               <ChevronRight size={16} />
             </button>
+            {p.onOpenTrash && (
+              <button onClick={p.onOpenTrash}>
+                <Trash2 size={18} />
+                <span>
+                  Recently deleted
+                  <small>
+                    {(p.trashCount ?? 0) > 0
+                      ? `${p.trashCount} item${p.trashCount === 1 ? '' : 's'} · 30-day undo recovery`
+                      : 'Empty · Deleted records stay recoverable for 30 days'}
+                  </small>
+                </span>
+                <ChevronRight size={16} />
+              </button>
+            )}
             {p.onAddTestingRecords && (
               <button onClick={p.onAddTestingRecords} disabled={p.testingRecordsDisabled}>
                 <FileText size={18} />

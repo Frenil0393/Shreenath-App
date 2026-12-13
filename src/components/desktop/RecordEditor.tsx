@@ -1,15 +1,16 @@
 import Check from '../icons/Checkmark';
 import FieldFeedback from './FieldFeedback';
 import { useEffect, useRef } from 'react';
-import { X, UserRound, CalendarDays, Trash2, FileText, Paperclip, FolderOpen } from 'lucide-react';
+import { X, UserRound, CalendarDays, Trash2, FileText, Paperclip, FolderOpen, IndianRupee, RotateCcw } from 'lucide-react';
 import { CarSymbol } from '../icons/WorkspaceSymbols';
 import DatePicker from '../DatePicker';
 import IosSelect from '../IosSelect';
 import type { IosSelectOption } from '../IosSelect';
 import type { RecordFormData } from '../RecordFormModal';
-import type { RecordType } from '../../types';
+import type { ClientRecord, RecordType } from '../../types';
 import type { LocalPdfLink } from '../../services/localPdfLinks';
 import { WhatsAppIcon, SmsIcon } from '../icons/MessagingIcons';
+import { formatRupeeDisplay, getPendingPaymentSummary, parsePendingAmount } from '../../utils/pendingPayments';
 
 interface Props {
   title: string;
@@ -33,6 +34,9 @@ interface Props {
   onOpenLocalPdf?: () => void;
   onShowLocalPdfInFolder?: () => void;
   onUnlinkLocalPdf?: () => void;
+  pendingSection?: ClientRecord['pending'];
+  onReceivePayment?: () => void;
+  onUndoPendingPayment?: (paymentId: string) => void;
 }
 export default function RecordEditor(p: Props) {
   const first = useRef<HTMLInputElement>(null);
@@ -216,6 +220,60 @@ export default function RecordEditor(p: Props) {
               </div>
             )}
           </div>
+          {p.type === 'pending' && p.editing && (p.onReceivePayment || p.pendingSection?.payments?.length) && (() => {
+            const summary = getPendingPaymentSummary(p.pendingSection);
+            return (
+              <div className="glass-local-pdf-card mt-3">
+                <div className="glass-local-pdf-meta flex-1 min-w-0">
+                  <strong>
+                    {summary.hasPartialHistory
+                      ? `Paid ₹${formatRupeeDisplay(summary.paidTotal)} of ₹${formatRupeeDisplay(summary.originalTotal)}`
+                      : 'Partial / Full Payment (જમા / બાકી)'}
+                  </strong>
+                  <small>
+                    {summary.hasPartialHistory
+                      ? `Remaining balance: ₹${formatRupeeDisplay(summary.remaining)} · ${summary.payments.length} payment${summary.payments.length === 1 ? '' : 's'} logged`
+                      : 'Deduct partial payment received today and log payment history.'}
+                  </small>
+                  {summary.payments.length > 0 && (
+                    <div className="glass-payment-log-list">
+                      {summary.payments.map((entry) => (
+                        <div key={entry.id} className="glass-payment-log-row">
+                          <span className="truncate">
+                            {entry.date.split('-').reverse().join('/')} · +₹{formatRupeeDisplay(parsePendingAmount(entry.amount))}
+                            {entry.note ? ` (${entry.note})` : ''}
+                          </span>
+                          {p.onUndoPendingPayment && (
+                            <button
+                              type="button"
+                              className="glass-button danger-soft !min-h-[26px] !py-0.5 !px-2.5 text-xs shrink-0"
+                              onClick={() => p.onUndoPendingPayment?.(entry.id)}
+                              title="Undo this payment entry"
+                            >
+                              <RotateCcw size={11} />
+                              <span>Undo</span>
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {p.onReceivePayment && (
+                  <div className="glass-local-pdf-actions">
+                    <button
+                      type="button"
+                      className="glass-button green-soft !py-1.5 !px-3 text-xs"
+                      onClick={p.onReceivePayment}
+                    >
+                      <IndianRupee size={14} />
+                      Receive Payment
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {p.type !== 'pending' && p.onPickLocalPdf && (
             <div className="glass-local-pdf-card">
               <div className="glass-local-pdf-meta">
