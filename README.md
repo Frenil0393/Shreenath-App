@@ -26,7 +26,7 @@
 
 [Overview](#overview) • [Visual Showcase](#visual-showcase) • [Core Features](#core-features) • [User Manual](./docs/USER_MANUAL.md) • [Official Documents (PDFs)](./Documents/README.pdf) • [Architecture & DFDs](./Project-Diagrams/README.md) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
 
-> **Documentation, Legal & Diagrams:** Read the [User Manual](./docs/USER_MANUAL.md) for daily operations, open the [Official Documentation Library](./Documents/README.pdf) — [English Edition](./Documents/English/README.pdf) ([EULA](./Documents/English/Legal/01-EULA.pdf), [Privacy Policy](./Documents/English/Legal/02-PRIVACY_POLICY.pdf), [Terms](./Documents/English/Legal/03-TERMS_OF_SERVICE.pdf), [PRD](./Documents/English/Product/01-PRD.pdf), [SRS](./Documents/English/Product/02-SRS.pdf)) & [Gujarati Edition (ગુજરાતી)](./Documents/Gujarati/README.pdf) ([EULA](./Documents/Gujarati/Legal/01-EULA.pdf), [Privacy Policy](./Documents/Gujarati/Legal/02-PRIVACY_POLICY.pdf), [PRD](./Documents/Gujarati/Product/01-PRD.pdf), [Changelog](./Documents/Gujarati/Engineering/04-CHANGELOG.pdf)), check [Project-Diagrams/](./Project-Diagrams/README.md) for architecture diagrams and release guides, or open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx).
+> **Documentation, Legal & Diagrams:** Read the [User Manual](./docs/USER_MANUAL.md) for daily operations, open the [Official Documentation Library](./Documents/README.pdf) — **Print Binders:** [Master Bilingual Print Binder (EN+GU)](./Documents/Shreenath-Auto-Complete-Print-Binder.pdf) • [Complete English Print PDF](./Documents/English/Shreenath-Auto-Complete-English-Print.pdf) • [Complete Gujarati Print PDF (ગુજરાતી)](./Documents/Gujarati/Shreenath-Auto-Complete-Gujarati-Print.pdf) — or browse [English Edition](./Documents/English/README.pdf) ([EULA](./Documents/English/Legal/01-EULA.pdf), [Privacy Policy](./Documents/English/Legal/02-PRIVACY_POLICY.pdf), [Terms](./Documents/English/Legal/03-TERMS_OF_SERVICE.pdf), [PRD](./Documents/English/Product/01-PRD.pdf), [SRS](./Documents/English/Product/02-SRS.pdf)) & [Gujarati Edition (ગુજરાતી)](./Documents/Gujarati/README.pdf) ([EULA](./Documents/Gujarati/Legal/01-EULA.pdf), [Privacy Policy](./Documents/Gujarati/Legal/02-PRIVACY_POLICY.pdf), [PRD](./Documents/Gujarati/Product/01-PRD.pdf), [Changelog](./Documents/Gujarati/Engineering/04-CHANGELOG.pdf)), check [Project-Diagrams/](./Project-Diagrams/README.md) for architecture diagrams and release guides, or open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx).
 
 </div>
 
@@ -289,7 +289,7 @@ V2/
 ├── docs/
 │   ├── USER_MANUAL.md                  # Full step-by-step operational manual (PC & Android)
 │   └── screenshots/                    # Desktop & Mobile screenshots
-├── Documents/                          # Standalone English & Gujarati Legal, Product & Engineering PDFs
+├── Documents/                          # Standalone English & Gujarati PDFs + Complete Print Binders
 ├── electron/
 │   ├── main.cjs                        # Windows 10/11 x64 Electron main process
 │   ├── main-win7.cjs                   # Windows 7 32-bit Electron main process
