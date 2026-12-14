@@ -24,9 +24,9 @@
 [![WhatsApp](https://img.shields.io/badge/Automation-Embedded%20OpenWA-25D366?style=flat-square)](#3-zero-config-embedded-openwa--automated-messaging)
 [![Support](https://img.shields.io/badge/Support-%2B91%2098245%2066262-E68000?style=flat-square)](#support--contact)
 
-[Overview](#overview) • [Visual Showcase](#visual-showcase) • [Core Features](#core-features) • [User Manual](./docs/USER_MANUAL.md) • [Architecture & DFDs](./Project-Diagrams/README.md) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
+[Overview](#overview) • [Visual Showcase](#visual-showcase) • [Core Features](#core-features) • [User Manual](./docs/USER_MANUAL.md) • [Official Documents (PDFs)](./Documents/README.pdf) • [Architecture & DFDs](./Project-Diagrams/README.md) • [Setup & Scripts](#development-setup) • [Builds](#building-for-production) • [Support (98245 66262)](#support--contact)
 
-> **Documentation & Diagrams:** Read the [User Manual](./docs/USER_MANUAL.md) for daily operational steps, browse [Project-Diagrams/](./Project-Diagrams/README.md) for architecture diagrams, DFDs, database sharding specs, codebase metrics, and the [GitHub Release Guide](./Project-Diagrams/11-GitHub-Release-And-Update-Guide.md), or open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx).
+> **Documentation, Legal & Diagrams:** Read the [User Manual](./docs/USER_MANUAL.md) for daily operations, open the [Official Documentation Library](./Documents/README.pdf) ([EULA](./Documents/Legal/01-EULA.pdf), [Privacy Policy](./Documents/Legal/02-PRIVACY_POLICY.pdf), [Terms](./Documents/Legal/03-TERMS_OF_SERVICE.pdf), [PRD](./Documents/Product/01-PRD.pdf), [SRS](./Documents/Product/02-SRS.pdf) and compliance PDFs), check [Project-Diagrams/](./Project-Diagrams/README.md) for architecture diagrams and release guides, or open [Shreenath-Auto-v4.5.0-Launch.pptx](./Shreenath-Auto-v4.5.0-Launch.pptx).
 
 </div>
 
@@ -289,6 +289,7 @@ V2/
 ├── docs/
 │   ├── USER_MANUAL.md                  # Full step-by-step operational manual (PC & Android)
 │   └── screenshots/                    # Desktop & Mobile screenshots
+├── Documents/                          # Formal branded legal, product & engineering PDFs (EULA, Privacy, PRD, SRS, SLA, QA)
 ├── electron/
 │   ├── main.cjs                        # Windows 10/11 x64 Electron main process
 │   ├── main-win7.cjs                   # Windows 7 32-bit Electron main process
