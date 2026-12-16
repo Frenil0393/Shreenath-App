@@ -7,6 +7,8 @@ const SCAN_FLUSH_BATCH_SIZE = 15;
 const skippedInitialCatchupKeys = new Set<string>();
 
 export const INTAKE_FOLDER_CHANGED_EVENT = 'shreenath-intake-folder-changed';
+export const PENDING_CATCHUP_REQUESTED_EVENT = 'shreenath-intake-catchup-requested';
+const activeCatchupPromises = new Map<string, Promise<number>>();
 
 // ============================================================================
 // IndexedDB Directory Handle Persistence (for Web Browser / localhost mode)
@@ -485,6 +487,8 @@ export const setIntakeFolderPath = (
   } else {
     if (options?.skipInitialCatchup) {
       skippedInitialCatchupKeys.add(`${branchId}:${year}:${folderPath.trim()}`);
+    } else {
+      skippedInitialCatchupKeys.delete(`${branchId}:${year}:${folderPath.trim()}`);
     }
     window.localStorage.setItem(key, folderPath.trim());
   }
@@ -494,6 +498,64 @@ export const setIntakeFolderPath = (
     }),
   );
 };
+
+export const requestIntakeCatchup = (branchId: BranchId, year: string) => {
+  if (typeof window === 'undefined') return;
+  const folder = getIntakeFolderPath(branchId, year).trim();
+  if (folder) {
+    skippedInitialCatchupKeys.delete(`${branchId}:${year}:${folder}`);
+  }
+  window.dispatchEvent(
+    new CustomEvent(PENDING_CATCHUP_REQUESTED_EVENT, {
+      detail: { branchId, year },
+    }),
+  );
+};
+
+async function runIncrementalCatchup(
+  folderPath: string,
+  year: string,
+  branchId: BranchId,
+  onNewRecords: (records: PendingInsuranceRecord[]) => void,
+  getUserCompanies?: () => string[],
+  isDisposed?: () => boolean,
+): Promise<number> {
+  const lockKey = `${branchId}::${year}`;
+  const existing = activeCatchupPromises.get(lockKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const { unscanned } = await listUnscannedFolderPdfs(folderPath, branchId, year);
+      if (isDisposed?.() || unscanned.length === 0) return 0;
+      if (unscanned.length > AUTO_WATCH_CATCHUP_LIMIT) {
+        console.info(
+          `[PDFIntake] Skipping automatic catch-up for large backlog (${unscanned.length} PDFs). Use Scan Now in Pending Intake when ready.`,
+        );
+        return 0;
+      }
+      const res = await scanIntakeFolderDetailed(
+        folderPath,
+        year,
+        branchId,
+        undefined,
+        getUserCompanies?.() ?? [],
+      );
+      if (!isDisposed?.() && res.records.length > 0) {
+        onNewRecords(res.records);
+      }
+      return res.records.length;
+    } catch (err) {
+      console.warn('[PDFIntake] Auto-watch catch-up check failed:', err);
+      return 0;
+    } finally {
+      activeCatchupPromises.delete(lockKey);
+    }
+  })();
+
+  activeCatchupPromises.set(lockKey, task);
+  return task;
+}
 
 export const startFolderAutoWatch = (
   folderPath: string,
@@ -510,53 +572,79 @@ export const startFolderAutoWatch = (
   const inFlightKeys = new Set<string>();
   const trimmedFolder = folderPath.trim();
   const skipKey = `${branchId}:${year}:${trimmedFolder}`;
-  const skipCatchupOnce = skippedInitialCatchupKeys.delete(skipKey);
+  let skipCatchup = skippedInitialCatchupKeys.delete(skipKey);
+  let lastCatchupCheckAt = 0;
 
   // Start native watcher that emits ONLY newly added/modified PDFs
   void window.electronAPI!.pdfIntake!.startWatcher(trimmedFolder);
 
-  // Lightweight startup/catchup check: NEVER auto-scan large existing backlogs (> AUTO_WATCH_CATCHUP_LIMIT)
-  if (!skipCatchupOnce) {
-    void listUnscannedFolderPdfs(trimmedFolder, branchId, year)
-      .then(async ({ unscanned }) => {
-        if (disposed || unscanned.length === 0) return;
-        if (unscanned.length > AUTO_WATCH_CATCHUP_LIMIT) {
-          console.info(
-            `[PDFIntake] Skipping automatic catch-up for large backlog (${unscanned.length} PDFs). Use Scan Now in Pending Intake when ready.`,
-          );
-          return;
-        }
-        const res = await scanIntakeFolderDetailed(
-          trimmedFolder,
-          year,
-          branchId,
-          undefined,
-          getUserCompanies?.() ?? [],
-        );
-        if (!disposed && res.records.length > 0) {
-          onNewRecords(res.records);
-        }
-      })
-      .catch((err) => {
-        console.warn('[PDFIntake] Auto-watch startup check failed:', err);
-      });
+  const triggerCatchup = (forceIgnoreInitialSkip = false) => {
+    if (disposed) return;
+    if (skipCatchup && !forceIgnoreInitialSkip) {
+      skipCatchup = false;
+      return;
+    }
+    const now = Date.now();
+    if (!forceIgnoreInitialSkip && now - lastCatchupCheckAt < 2500) return;
+    lastCatchupCheckAt = now;
+    void runIncrementalCatchup(
+      trimmedFolder,
+      year,
+      branchId,
+      onNewRecords,
+      getUserCompanies,
+      () => disposed,
+    );
+  };
+
+  if (!skipCatchup) {
+    triggerCatchup(false);
+  }
+
+  const onWindowFocus = () => triggerCatchup(false);
+  const onVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      triggerCatchup(false);
+    }
+  };
+  const onCatchupRequested = (event: Event) => {
+    const detail = (event as CustomEvent<{ branchId?: BranchId; year?: string }>).detail;
+    if (detail?.branchId && detail.branchId !== branchId) return;
+    if (detail?.year && detail.year !== year) return;
+    skipCatchup = false;
+    triggerCatchup(true);
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener(PENDING_CATCHUP_REQUESTED_EVENT, onCatchupRequested);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
   }
 
   // Listen directly to single new/modified PDFs pushed by main process watcher
   const unsubscribe = window.electronAPI!.pdfIntake!.onNewFile(async (file) => {
     if (disposed || !file?.name) return;
-    const key = file.name.toLowerCase();
-    if (inFlightKeys.has(key)) return;
+    const flightKey = (file.fullPath || file.name).toLowerCase();
+    if (inFlightKeys.has(flightKey)) return;
 
     const scannedMap = getScannedFileMap(branchId, year);
     if (isFileAlreadyScanned(scannedMap, file.name, file.size, file.mtimeMs)) {
       return;
     }
 
-    inFlightKeys.add(key);
+    inFlightKeys.add(flightKey);
     try {
+      let buffer: ArrayBuffer | undefined = file.buffer;
+      if ((!buffer || buffer.byteLength === 0) && file.fullPath && window.electronAPI?.pdfIntake?.readFile) {
+        const loaded = await window.electronAPI.pdfIntake.readFile(file.fullPath).catch(() => null);
+        buffer = loaded?.buffer;
+      }
+      if (!buffer || buffer.byteLength === 0) return;
+
       const record = await parseInsurancePDF(
-        file.buffer,
+        buffer,
         year,
         branchId,
         file.name,
@@ -584,13 +672,20 @@ export const startFolderAutoWatch = (
     } catch (err) {
       console.error('[PDF Intake Watcher] Error parsing new file:', file.name, err);
     } finally {
-      inFlightKeys.delete(key);
+      inFlightKeys.delete(flightKey);
     }
   });
 
   return () => {
     disposed = true;
     unsubscribe();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener(PENDING_CATCHUP_REQUESTED_EVENT, onCatchupRequested);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
     void window.electronAPI?.pdfIntake?.stopWatcher();
   };
 };

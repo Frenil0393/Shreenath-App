@@ -13,12 +13,12 @@
   </tr>
 </table>
 
-# Shreenath Auto (v5.8.1)
+# Shreenath Auto (v5.8.2)
 
 **Dual-Branch Vehicle Insurance, Compliance & Automated Gujarati Reminder Platform**
 *Windows 10/11 (x64) • Windows 7 (32-bit `ia32`) • Android (`com.shreenath.auto`) • Web*
 
-[![Version](https://img.shields.io/badge/version-5.8.1-0066CC?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-5.8.2-0066CC?style=flat-square)](#)
 [![Desktop](https://img.shields.io/badge/Desktop-Electron%2033%20%7C%20Win7%2022-1D1D1F?style=flat-square)](#windows-7-32-bit--windows-1011-x64-architecture)
 [![Android](https://img.shields.io/badge/Android-Capacitor%206-287449?style=flat-square)](#project-structure)
 [![WhatsApp](https://img.shields.io/badge/Automation-Embedded%20OpenWA-25D366?style=flat-square)](#3-zero-config-embedded-openwa--automated-messaging)
@@ -37,6 +37,13 @@
 **Shreenath Auto** (`com.shreenath.auto` / `com.shreenath.auto.desktop`) is a multi-platform office productivity and automated customer reminder application built for **Shreenath Auto Advisor** across its **Jamkandorna** and **Dhoraji** branches.
 
 It manages five compliance categories (**Insurance**, **PUC**, **Fitness**, **Registration**, and **Pending Fees**), extracts client details locally from policy PDFs, synchronizes branch records across PC and Android via Firebase Firestore, tracks mutual branch ledger settlements, runs daily automated backups at **5:00 PM**, and dispatches personalized Gujarati WhatsApp and SMS renewal alerts through a **zero-config embedded OpenWA engine** — with native support for **Windows 10/11 (x64)**, **Windows 7 (32-bit)**, and **Android**.
+
+### Highlights in v5.8.2
+- **Reliable Local Policy PDF Linking & `Match PDFs`**:
+  - Canonical vehicle number normalization (`GJ1AB1234` ↔ `GJ01AB1234`), policy-number matching from insurance records/notes, recursive subfolder discovery (`MAX_SCAN_DEPTH = 4` across all branch intake folders), and automatic lookup fallback so PDFs present in linked folders no longer prompt *Locate PDF* unnecessarily.
+- **Automatic Pending Policy Discovery & Sequential Sync**:
+  - Entering a policy number on a pending policy or opening **Pending policies** automatically links matching local PDFs (`ensurePendingRecordPdfLinked`) and runs incremental folder catch-up (`requestIntakeCatchup`) so newly dropped PDFs appear automatically without clicking **Scan Now**.
+  - Added sequential upload chaining (`uploadChainRef`) in `usePendingInsuranceSync` to prevent stale snapshots during back-to-back approvals/removals.
 
 ### Highlights in v5.8.1
 - **Partial Payment (`જમા / બાકી`) History & WhatsApp Receipts**:
@@ -318,7 +325,7 @@ V2/
 ├── electron-builder-win7.json          # Windows 7 32-bit NSIS installer config
 ├── firestore.rules                     # Firebase Firestore branch & shard security rules
 ├── Project-Diagrams/                   # Architecture, DFD L0-L2, DB Metrics, Pricing & Release Guide
-└── package.json                        # App manifest (v5.8.1) & npm scripts
+└── package.json                        # App manifest (v5.8.2) & npm scripts
 ```
 
 ---
@@ -377,9 +384,9 @@ node scripts/check-release-ui-and-icons.cjs
 
 | Target Platform | Command | Output Artifact |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.8.1-x64.exe` |
-| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.8.1-ia32-win7.exe` |
-| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.8.1.apk` |
+| **Windows 10/11 (64-bit `x64`)** | `npm run build:desktop` | `release/Shreenath Auto Setup 5.8.2-x64.exe` |
+| **Windows 7 (32-bit `ia32`)** | `npm run build:desktop-win7` | `release/Shreenath Auto Setup 5.8.2-ia32-win7.exe` |
+| **Android Mobile (`.apk`)** | `npm run build:web && npx cap sync android` + `.\gradlew.bat assembleRelease` | `Installers/Shreenath-Auto-v5.8.2.apk` |
 
 ---
 
@@ -409,7 +416,7 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
   - Verify **Google Chrome** or **Microsoft Edge** is installed (`electron/openwa-lifecycle.cjs` searches standard browser paths automatically).
   - Exit cleanly or shut down Windows normally so Chromium flushes `LocalAuth` storage; OpenWA retries automatically on boot if Wi-Fi is still connecting.
 - **Windows 7 (32-bit) systems**:
-  - Install **`Shreenath Auto Setup 5.8.1-ia32-win7.exe`** (not `x64`), along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
+  - Install **`Shreenath Auto Setup 5.8.2-ia32-win7.exe`** (not `x64`), along with Chrome/Edge and Microsoft VC++ Redistributable (x86).
 - **Automatic reminders paused**:
   - Verify **Dashboard -> Auto Reminder** is enabled and **OpenWA** status shows **Connected**. Clients without WhatsApp appear in **Follow-up Calls**.
 
@@ -425,5 +432,5 @@ Press **`F1`** anytime inside the Desktop app for the in-app Gujarati cheat shee
 ---
 
 <div align="center">
-  <sub>Built by <b>Shreenath Developers</b> · v5.8.1 · Jamkandorna &amp; Dhoraji</sub>
+  <sub>Built by <b>Shreenath Developers</b> · v5.8.2 · Jamkandorna &amp; Dhoraji</sub>
 </div>

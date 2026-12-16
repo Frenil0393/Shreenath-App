@@ -3,7 +3,7 @@
  *
  * Capabilities:
  * - Checks GitHub Releases API (Frenil0393/Shreenath-App) for new releases
- * - Compares Semver version against current __APP_VERSION__ (5.8.1)
+ * - Compares Semver version against current __APP_VERSION__ (5.8.2)
  * - 7-day grace period logic: allows 'Later' for 7 days, then enforces 'Mandatory Update / Exit'
  * - Real-time progress download engine via ReadableStream
  * - Seamless in-place upgrade invocation for Desktop (Electron) and Mobile (Android)
@@ -13,7 +13,7 @@ declare const __APP_VERSION__: string | undefined;
 
 import { getElectronSystemInfo, type ElectronSystemInfo } from '../utils/openwaConfig';
 
-export const CURRENT_APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.8.1';
+export const CURRENT_APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.8.2';
 export const GITHUB_REPO_OWNER = 'Frenil0393';
 export const GITHUB_REPO_NAME = 'Shreenath-App';
 

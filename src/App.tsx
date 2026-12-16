@@ -56,7 +56,12 @@ import {
 import { getCloudStorageMode, onCloudStorageModeChange, type CloudStorageMode } from './services/firestoreShards';
 import { hasSharedAuthCredentials } from './services/firebaseAuth';
 import { getIntakeFolderPath, INTAKE_FOLDER_CHANGED_EVENT, startFolderAutoWatch } from './services/pdfFolderWatcher';
-import { isLocalPdfFeatureAvailable, linkLocalPdfToRecord, linkLocalPdfToRecordBatch } from './services/localPdfLinks';
+import {
+  ensurePendingRecordPdfLinked,
+  isLocalPdfFeatureAvailable,
+  linkLocalPdfToRecordBatch,
+  normalizeVehicleKey,
+} from './services/localPdfLinks';
 import { startDesktopAutoBackup } from './services/desktopAutoBackup';
 import { buildFullAppBackup } from './utils/backupPayload';
 import { processScannedPolicies } from './utils/renewalMatcher';
@@ -686,26 +691,44 @@ const App: React.FC = () => {
 
       // 1. If any were auto-approved, batch-add them into yearDataList
       if (processed.autoApprovedRecords.length > 0) {
+        const currentYearRecords = yearDataList.find((y) => y.year === targetYear)?.records ?? [];
+        const existingIdByVeh = new Map<string, string>();
+        for (const rec of currentYearRecords) {
+          const norm = normalizeVehicleKey(rec.vehicleNumber);
+          if (norm && !existingIdByVeh.has(norm)) {
+            existingIdByVeh.set(norm, rec.id);
+          }
+        }
+
         setYearDataList((currentList) => {
           let yearExists = false;
           const updatedList = currentList.map((y) => {
             if (y.year === targetYear) {
               yearExists = true;
-              const existingVehicles = new Map(
-                y.records.map((r) => [r.vehicleNumber.trim().toUpperCase(), r]),
-              );
+              const existingIndexByVeh = new Map<string, number>();
+              const nextRecords = [...y.records];
+              nextRecords.forEach((r, idx) => {
+                const nv = normalizeVehicleKey(r.vehicleNumber);
+                if (nv && !existingIndexByVeh.has(nv)) {
+                  existingIndexByVeh.set(nv, idx);
+                }
+              });
               const newRecordsToAdd: ClientRecord[] = [];
 
               for (const item of processed.autoApprovedRecords) {
-                const veh = item.clientRecord.vehicleNumber.trim().toUpperCase();
-                const existing = existingVehicles.get(veh);
-                if (existing) {
-                  existing.insurance = {
-                    ...existing.insurance,
-                    ...item.clientRecord.insurance,
-                    expiryDate: item.clientRecord.insurance?.expiryDate || existing.insurance?.expiryDate || '',
+                const veh = normalizeVehicleKey(item.clientRecord.vehicleNumber);
+                const existingIdx = existingIndexByVeh.get(veh);
+                if (existingIdx !== undefined) {
+                  const existing = nextRecords[existingIdx];
+                  nextRecords[existingIdx] = {
+                    ...existing,
+                    insurance: {
+                      ...existing.insurance,
+                      ...item.clientRecord.insurance,
+                      expiryDate: item.clientRecord.insurance?.expiryDate || existing.insurance?.expiryDate || '',
+                    },
+                    updatedAt: Date.now(),
                   };
-                  existing.updatedAt = Date.now();
                 } else {
                   newRecordsToAdd.push(item.clientRecord);
                 }
@@ -713,7 +736,7 @@ const App: React.FC = () => {
 
               return {
                 ...y,
-                records: [...newRecordsToAdd, ...y.records],
+                records: [...newRecordsToAdd, ...nextRecords],
               };
             }
             return y;
@@ -727,19 +750,11 @@ const App: React.FC = () => {
         });
 
         if (isLocalPdfFeatureAvailable()) {
-          const currentYearRecords = yearDataList.find((y) => y.year === targetYear)?.records ?? [];
-          const existingIdByVeh = new Map<string, string>();
-          for (const rec of currentYearRecords) {
-            const norm = rec.vehicleNumber.trim().toUpperCase();
-            if (norm && !existingIdByVeh.has(norm)) {
-              existingIdByVeh.set(norm, rec.id);
-            }
-          }
           linkLocalPdfToRecordBatch(
             processed.autoApprovedRecords
               .filter((item) => Boolean(item.originalPending.sourceFileName))
               .map((item) => {
-                const normVeh = item.clientRecord.vehicleNumber.trim().toUpperCase();
+                const normVeh = normalizeVehicleKey(item.clientRecord.vehicleNumber);
                 return {
                   branchId: activeBranch,
                   year: targetYear,
@@ -751,6 +766,20 @@ const App: React.FC = () => {
                 };
               }),
           );
+          for (const item of processed.autoApprovedRecords) {
+            const normVeh = normalizeVehicleKey(item.clientRecord.vehicleNumber);
+            void ensurePendingRecordPdfLinked({
+              branchId: activeBranch,
+              year: targetYear,
+              activeYear: settings.activeYear,
+              recordId: existingIdByVeh.get(normVeh) ?? item.clientRecord.id,
+              vehicleNumber: item.clientRecord.vehicleNumber,
+              policyNumber: item.clientRecord.insurance?.policyNumber,
+              notes: item.clientRecord.insurance?.notes,
+              preferredFileName: item.originalPending.sourceFileName,
+              userCompanies: settings.insuranceCompanies ?? [],
+            });
+          }
         }
       }
 
@@ -766,7 +795,7 @@ const App: React.FC = () => {
         total: scannedList.length,
       };
     },
-    [activeBranch, settings.activeYear, settings.autoApproveRenewals, yearDataList, addPendingRecords, setYearDataList],
+    [activeBranch, settings.activeYear, settings.autoApproveRenewals, settings.insuranceCompanies, yearDataList, addPendingRecords, setYearDataList],
   );
 
   // Batch approve multiple pending records in one atomic update
@@ -774,13 +803,24 @@ const App: React.FC = () => {
     async (items: { record: PendingInsuranceRecord; phoneNumber: string }[]) => {
       if (!items.length) return;
       const targetYear = settings.activeYear || new Date().getFullYear().toString();
+      const currentYearRecords = yearDataList.find((y) => y.year === targetYear)?.records ?? [];
+      const existingByVeh = new Map<string, ClientRecord>();
+      for (const rec of currentYearRecords) {
+        const nv = normalizeVehicleKey(rec.vehicleNumber);
+        if (nv && !existingByVeh.has(nv)) {
+          existingByVeh.set(nv, rec);
+        }
+      }
+
       const clientRecordsToAdd: ClientRecord[] = [];
+      const clientRecordsToUpdateByVeh = new Map<string, ClientRecord>();
       const pendingIdsToRemove: string[] = [];
       const pendingLinksToSave: Array<{
         recordId: string;
         vehicleNumber: string;
         policyNumber?: string;
-        fileName: string;
+        notes?: string;
+        fileName?: string;
       }> = [];
 
       for (const item of items) {
@@ -797,67 +837,98 @@ const App: React.FC = () => {
                 .trim()
             : undefined);
         const autoNotes = record.notes || (record.policyNumber ? `Policy: ${record.policyNumber}` : undefined);
+        const normVeh = normalizeVehicleKey(record.vehicleNumber);
+        const existingTarget = normVeh ? existingByVeh.get(normVeh) : undefined;
 
-        const createdId = `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        clientRecordsToAdd.push({
-          id: createdId,
+        const resolvedId = existingTarget
+          ? existingTarget.id
+          : `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+        const builtRecord: ClientRecord = {
+          id: resolvedId,
           vehicleNumber: record.vehicleNumber.trim().toUpperCase(),
-          clientName: (record.clientName || 'CLIENT').trim().toUpperCase(),
+          clientName: (record.clientName || existingTarget?.clientName || 'CLIENT').trim().toUpperCase(),
           phoneNumber: phone,
           insurance: {
+            ...(existingTarget?.insurance || {}),
             expiryDate: record.expiryDate,
             insuranceCompany: record.insuranceCompany,
             policyNumber: record.policyNumber,
-            vehicleDetails: derivedVehicleModel,
-            notes: autoNotes,
+            vehicleDetails: derivedVehicleModel || existingTarget?.insurance?.vehicleDetails,
+            notes: autoNotes || existingTarget?.insurance?.notes,
             notified: false,
           },
-          createdAt: Date.now(),
+          createdAt: existingTarget?.createdAt ?? Date.now(),
           updatedAt: Date.now(),
-        });
-        if (record.sourceFileName) {
-          pendingLinksToSave.push({
-            recordId: createdId,
-            vehicleNumber: record.vehicleNumber.trim().toUpperCase(),
-            policyNumber: record.policyNumber,
-            fileName: record.sourceFileName,
-          });
+        };
+
+        if (existingTarget) {
+          clientRecordsToUpdateByVeh.set(normVeh, builtRecord);
+        } else {
+          clientRecordsToAdd.push(builtRecord);
         }
+
+        pendingLinksToSave.push({
+          recordId: resolvedId,
+          vehicleNumber: builtRecord.vehicleNumber,
+          policyNumber: record.policyNumber,
+          notes: autoNotes,
+          fileName: record.sourceFileName,
+        });
         pendingIdsToRemove.push(record.id);
       }
 
-      if (clientRecordsToAdd.length > 0) {
+      if (clientRecordsToAdd.length > 0 || clientRecordsToUpdateByVeh.size > 0) {
         setYearDataList((currentList) => {
           let yearExists = false;
           const updatedList = currentList.map((y) => {
             if (y.year === targetYear) {
               yearExists = true;
-              return { ...y, records: [...clientRecordsToAdd, ...y.records] };
+              const updatedExisting = y.records.map((rec) => {
+                const replacement = clientRecordsToUpdateByVeh.get(normalizeVehicleKey(rec.vehicleNumber));
+                return replacement ? { ...rec, ...replacement } : rec;
+              });
+              return { ...y, records: [...clientRecordsToAdd, ...updatedExisting] };
             }
             return y;
           });
           if (!yearExists) {
-            return [...updatedList, { year: targetYear, records: clientRecordsToAdd }];
+            return [...updatedList, { year: targetYear, records: [...clientRecordsToAdd, ...clientRecordsToUpdateByVeh.values()] }];
           }
           return updatedList;
         });
         if (isLocalPdfFeatureAvailable()) {
           linkLocalPdfToRecordBatch(
-            pendingLinksToSave.map((entry) => ({
+            pendingLinksToSave
+              .filter((entry) => Boolean(entry.fileName))
+              .map((entry) => ({
+                branchId: activeBranch,
+                year: targetYear,
+                recordId: entry.recordId,
+                recordType: 'insurance' as const,
+                vehicleNumber: entry.vehicleNumber,
+                policyNumber: entry.policyNumber,
+                fileName: entry.fileName!,
+              })),
+          );
+          for (const entry of pendingLinksToSave) {
+            void ensurePendingRecordPdfLinked({
               branchId: activeBranch,
               year: targetYear,
+              activeYear: settings.activeYear,
               recordId: entry.recordId,
-              recordType: 'insurance' as const,
               vehicleNumber: entry.vehicleNumber,
               policyNumber: entry.policyNumber,
-              fileName: entry.fileName,
-            })),
-          );
+              notes: entry.notes,
+              preferredFileName: entry.fileName,
+              userCompanies: settings.insuranceCompanies ?? [],
+            });
+          }
         }
         await removePendingRecords(pendingIdsToRemove);
       }
     },
-    [activeBranch, settings.activeYear, setYearDataList, removePendingRecords],
+    [activeBranch, settings.activeYear, settings.insuranceCompanies, yearDataList, setYearDataList, removePendingRecords],
   );
 
   const handleProcessScannedRef = useRef(handleProcessScannedRecords);
@@ -919,11 +990,22 @@ const App: React.FC = () => {
   // Handle approving a pending insurance record into active client records
   const handleApprovePendingRecord = useCallback(
     async (pendingRecord: PendingInsuranceRecord, phoneNumber: string) => {
-      const derivedVehicleModel = pendingRecord.vehicleDetails || (pendingRecord.notes ? pendingRecord.notes.replace(/\s*\(Policy:.*?\)/i, '').replace(/\s*•\s*Policy:.*$/i, '').trim() : undefined);
-      const autoNotes = pendingRecord.notes || (pendingRecord.policyNumber ? `Policy: ${pendingRecord.policyNumber}` : undefined);
+      const targetYear = pendingRecord.year || settings.activeYear || new Date().getFullYear().toString();
+      const derivedVehicleModel =
+        pendingRecord.vehicleDetails ||
+        (pendingRecord.notes
+          ? pendingRecord.notes.replace(/\s*\(Policy:.*?\)/i, '').replace(/\s*•\s*Policy:.*$/i, '').trim()
+          : undefined);
+      const autoNotes =
+        pendingRecord.notes || (pendingRecord.policyNumber ? `Policy: ${pendingRecord.policyNumber}` : undefined);
+
+      const normalizedTargetVeh = normalizeVehicleKey(pendingRecord.vehicleNumber);
+      const existingTarget = yearDataList
+        .find((y) => y.year === targetYear)
+        ?.records.find((r) => normalizeVehicleKey(r.vehicleNumber) === normalizedTargetVeh);
 
       const newClientRecord: ClientRecord = {
-        id: `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        id: existingTarget?.id || `client_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         vehicleNumber: pendingRecord.vehicleNumber.trim().toUpperCase(),
         clientName: (pendingRecord.clientName || 'CLIENT').trim().toUpperCase(),
         phoneNumber: phoneNumber.trim(),
@@ -935,18 +1017,17 @@ const App: React.FC = () => {
           notes: autoNotes,
           notified: false,
         },
-        createdAt: Date.now(),
+        createdAt: existingTarget?.createdAt ?? Date.now(),
         updatedAt: Date.now(),
       };
 
       setYearDataList((currentList) => {
-        const targetYear = pendingRecord.year || settings.activeYear || new Date().getFullYear().toString();
         let yearExists = false;
         const updatedList = currentList.map((y) => {
           if (y.year === targetYear) {
             yearExists = true;
             const existingIdx = y.records.findIndex(
-              (r) => r.vehicleNumber.trim().toUpperCase() === newClientRecord.vehicleNumber,
+              (r) => normalizeVehicleKey(r.vehicleNumber) === normalizedTargetVeh,
             );
             if (existingIdx >= 0) {
               const recs = [...y.records];
@@ -959,7 +1040,10 @@ const App: React.FC = () => {
                   ...newClientRecord.insurance,
                   vehicleDetails: derivedVehicleModel || recs[existingIdx].insurance?.vehicleDetails,
                   notes: autoNotes || recs[existingIdx].insurance?.notes,
-                  expiryDate: newClientRecord.insurance?.expiryDate || recs[existingIdx].insurance?.expiryDate || pendingRecord.expiryDate,
+                  expiryDate:
+                    newClientRecord.insurance?.expiryDate ||
+                    recs[existingIdx].insurance?.expiryDate ||
+                    pendingRecord.expiryDate,
                 },
                 updatedAt: Date.now(),
               };
@@ -976,25 +1060,23 @@ const App: React.FC = () => {
         return updatedList;
       });
 
-      if (isLocalPdfFeatureAvailable() && pendingRecord.sourceFileName) {
-        const targetYear = pendingRecord.year || settings.activeYear || new Date().getFullYear().toString();
-        const existingTarget = yearDataList
-          .find((y) => y.year === targetYear)
-          ?.records.find((r) => r.vehicleNumber.trim().toUpperCase() === newClientRecord.vehicleNumber);
-        linkLocalPdfToRecord({
+      if (isLocalPdfFeatureAvailable()) {
+        await ensurePendingRecordPdfLinked({
           branchId: activeBranch,
           year: targetYear,
-          recordId: existingTarget ? existingTarget.id : newClientRecord.id,
-          recordType: 'insurance',
+          activeYear: settings.activeYear,
+          recordId: newClientRecord.id,
           vehicleNumber: newClientRecord.vehicleNumber,
           policyNumber: newClientRecord.insurance?.policyNumber,
-          fileName: pendingRecord.sourceFileName,
+          notes: newClientRecord.insurance?.notes,
+          preferredFileName: pendingRecord.sourceFileName,
+          userCompanies: settings.insuranceCompanies ?? [],
         });
       }
 
       await removePendingRecord(pendingRecord.id);
     },
-    [activeBranch, settings.activeYear, yearDataList, setYearDataList, removePendingRecord],
+    [activeBranch, settings.activeYear, settings.insuranceCompanies, yearDataList, setYearDataList, removePendingRecord],
   );
 
   const expiringNotifications = useMemo(() => {

@@ -1201,16 +1201,21 @@ export function extractClientPhone(lines: string[], _text?: string): string | un
   return undefined;
 }
 
+export interface ParsedInsurancePdfResult {
+  record: PendingInsuranceRecord | null;
+  fullText: string;
+}
+
 /**
- * Parses full insurance data from PDF ArrayBuffer
+ * Parses full insurance data from PDF ArrayBuffer and also returns extracted plain text.
  */
-export async function parseInsurancePDF(
+export async function parseInsurancePDFWithText(
   buffer: ArrayBuffer,
   defaultYear: string,
   branchId: BranchId,
   fileName?: string,
   userCompanies?: string[],
-): Promise<PendingInsuranceRecord | null> {
+): Promise<ParsedInsurancePdfResult> {
   let fullText = '';
   let lines: string[] = [];
   try {
@@ -1261,18 +1266,35 @@ export async function parseInsurancePDF(
   const uniqueSuffix = Math.random().toString(36).substring(2, 7);
 
   return {
-    id: `pending_${vehicleNumber}_${Date.now()}_${uniqueSuffix}`,
-    branchId,
-    year: defaultYear,
-    vehicleNumber,
-    clientName: clientName.trim().toUpperCase(),
-    phoneNumber: detectedPhone,
-    expiryDate,
-    insuranceCompany,
-    policyNumber,
-    vehicleDetails: vehicleDetails || undefined,
-    notes,
-    scannedAt: Date.now(),
-    sourceFileName: fileName,
+    fullText,
+    record: {
+      id: `pending_${vehicleNumber}_${Date.now()}_${uniqueSuffix}`,
+      branchId,
+      year: defaultYear,
+      vehicleNumber,
+      clientName: clientName.trim().toUpperCase(),
+      phoneNumber: detectedPhone,
+      expiryDate,
+      insuranceCompany,
+      policyNumber,
+      vehicleDetails: vehicleDetails || undefined,
+      notes,
+      scannedAt: Date.now(),
+      sourceFileName: fileName,
+    },
   };
+}
+
+/**
+ * Parses full insurance data from PDF ArrayBuffer
+ */
+export async function parseInsurancePDF(
+  buffer: ArrayBuffer,
+  defaultYear: string,
+  branchId: BranchId,
+  fileName?: string,
+  userCompanies?: string[],
+): Promise<PendingInsuranceRecord | null> {
+  const { record } = await parseInsurancePDFWithText(buffer, defaultYear, branchId, fileName, userCompanies);
+  return record;
 }

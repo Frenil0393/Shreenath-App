@@ -2,50 +2,83 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 
+const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '$recycle.bin', 'system volume information']);
+const MAX_SCAN_DEPTH = 4;
+const WATCHER_POLL_INTERVAL_MS = 10000;
+const MAX_LOCKED_FILE_RETRIES = 4;
+
 /**
  * Shared Electron PDF intake service for both Windows 10/11 (main.cjs) and
  * Windows 7 (main-win7.cjs). Avoids re-reading entire folders by serving
- * lightweight metadata first and reading/emitting only new or modified PDFs.
+ * lightweight metadata first (including subfolders) and reading/emitting only
+ * new or modified PDFs.
  */
 function createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell }) {
   let activeWatcher = null;
   let activeFolder = null;
   let pollInterval = null;
-  let lastDirMtimeMs = 0;
-  const knownFiles = new Map(); // lowerFileName -> `${size}:${mtimeMs}`
-  const pendingTimers = new Map(); // lowerFileName -> timeout handle
+  let isDiffRunning = false;
+  const knownFiles = new Map(); // lowerFullPath -> `${size}:${mtimeMs}`
+  const pendingTimers = new Map(); // lowerFullPath -> timeout handle
+  const retryCounts = new Map(); // lowerFullPath -> retry count for transient write locks
 
   const toArrayBuffer = (buf) =>
     buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 
   async function listPdfMetadata(folderPath) {
     if (!folderPath || !fs.existsSync(folderPath)) return [];
-    const entries = await fsp.readdir(folderPath, { withFileTypes: true });
     const results = [];
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.pdf')) continue;
-      const fullPath = path.join(folderPath, entry.name);
+    const queue = [{ dir: folderPath, depth: 0 }];
+    const visited = new Set();
+
+    while (queue.length > 0) {
+      const { dir, depth } = queue.shift();
+      const resolvedKey = path.resolve(dir).toLowerCase();
+      if (visited.has(resolvedKey)) continue;
+      visited.add(resolvedKey);
+
+      let entries;
       try {
-        const stat = await fsp.stat(fullPath);
-        results.push({
-          name: entry.name,
-          fullPath,
-          size: stat.size,
-          mtimeMs: Math.round(stat.mtimeMs),
-        });
+        entries = await fsp.readdir(dir, { withFileTypes: true });
       } catch {
-        // Ignore transient locked or deleted files during folder listing
+        continue;
+      }
+
+      for (const entry of entries) {
+        const entryName = entry.name || '';
+        const lowerName = entryName.toLowerCase();
+        const fullPath = path.join(dir, entryName);
+
+        if (entry.isDirectory()) {
+          if (depth < MAX_SCAN_DEPTH && !entryName.startsWith('.') && !SKIP_DIR_NAMES.has(lowerName)) {
+            queue.push({ dir: fullPath, depth: depth + 1 });
+          }
+          continue;
+        }
+        if (!entry.isFile() || !lowerName.endsWith('.pdf')) continue;
+        try {
+          const stat = await fsp.stat(fullPath);
+          results.push({
+            name: entryName,
+            fullPath,
+            size: stat.size,
+            mtimeMs: Math.round(stat.mtimeMs),
+          });
+        } catch {
+          // Ignore transient locked or deleted files during folder listing
+        }
       }
     }
     return results;
   }
 
-  async function waitForStablePdf(fullPath, maxAttempts = 12, intervalMs = 250) {
+  async function waitForStablePdf(fullPath, maxAttempts = 20, intervalMs = 300) {
     let lastSig = '';
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (!fs.existsSync(fullPath)) return null;
       try {
         const stat = await fsp.stat(fullPath);
+        if (!stat.isFile()) return null;
         const sig = `${stat.size}:${Math.round(stat.mtimeMs)}`;
         if (stat.size > 0 && sig === lastSig) {
           return stat;
@@ -58,7 +91,7 @@ function createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell }) {
     }
     try {
       const stat = await fsp.stat(fullPath);
-      return stat.size > 0 ? stat : null;
+      return stat.isFile() && stat.size > 0 ? stat : null;
     } catch {
       return null;
     }
@@ -86,21 +119,42 @@ function createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell }) {
       activeWatcher = null;
     }
     activeFolder = null;
-    lastDirMtimeMs = 0;
+    isDiffRunning = false;
     knownFiles.clear();
+    retryCounts.clear();
   }
 
-  async function emitIfNewOrChanged(win, folderPath, fileName) {
+  function resolveTargetPdfPath(folderPath, fileNameOrPath) {
+    if (!fileNameOrPath || typeof fileNameOrPath !== 'string') return '';
+    return path.isAbsolute(fileNameOrPath) ? fileNameOrPath : path.join(folderPath, fileNameOrPath);
+  }
+
+  async function emitIfNewOrChanged(win, folderPath, fileNameOrPath) {
+    const fullPath = resolveTargetPdfPath(folderPath, fileNameOrPath);
+    const fileName = path.basename(fullPath);
     if (!fileName || !fileName.toLowerCase().endsWith('.pdf')) return;
     if (activeFolder !== folderPath) return;
 
-    const fullPath = path.join(folderPath, fileName);
+    const key = path.resolve(fullPath).toLowerCase();
     const stat = await waitForStablePdf(fullPath);
-    if (!stat || activeFolder !== folderPath) return;
+    if (!stat || activeFolder !== folderPath) {
+      if (activeFolder === folderPath && fs.existsSync(fullPath)) {
+        const nextRetry = (retryCounts.get(key) || 0) + 1;
+        if (nextRetry <= MAX_LOCKED_FILE_RETRIES) {
+          retryCounts.set(key, nextRetry);
+          scheduleFileCheck(win, folderPath, fullPath, 1500);
+        } else {
+          retryCounts.delete(key);
+        }
+      } else {
+        retryCounts.delete(key);
+      }
+      return;
+    }
 
-    const key = fileName.toLowerCase();
     const signature = `${stat.size}:${Math.round(stat.mtimeMs)}`;
     if (knownFiles.get(key) === signature) {
+      retryCounts.delete(key);
       return;
     }
 
@@ -108,6 +162,7 @@ function createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell }) {
       const buffer = await fsp.readFile(fullPath);
       if (buffer.length === 0 || activeFolder !== folderPath) return;
       knownFiles.set(key, signature);
+      retryCounts.delete(key);
 
       if (win && !win.isDestroyed()) {
         win.webContents.send('pdf-intake:new-file', {
@@ -119,44 +174,59 @@ function createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell }) {
         });
       }
     } catch (readErr) {
+      const code = readErr && readErr.code;
+      if ((code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') && activeFolder === folderPath) {
+        const nextRetry = (retryCounts.get(key) || 0) + 1;
+        if (nextRetry <= MAX_LOCKED_FILE_RETRIES) {
+          retryCounts.set(key, nextRetry);
+          scheduleFileCheck(win, folderPath, fullPath, 1500);
+          return;
+        }
+      }
+      retryCounts.delete(key);
       console.error('[Electron Watcher] Error reading new PDF:', fileName, readErr);
     }
   }
 
-  function scheduleFileCheck(win, folderPath, fileName) {
-    if (!fileName || !fileName.toLowerCase().endsWith('.pdf')) return;
-    const key = fileName.toLowerCase();
+  function scheduleFileCheck(win, folderPath, fileNameOrPath, delayMs = 350) {
+    const fullPath = resolveTargetPdfPath(folderPath, fileNameOrPath);
+    if (!fullPath || !fullPath.toLowerCase().endsWith('.pdf')) return;
+    const key = path.resolve(fullPath).toLowerCase();
     const prev = pendingTimers.get(key);
     if (prev) clearTimeout(prev);
 
     const timer = setTimeout(() => {
       pendingTimers.delete(key);
-      void emitIfNewOrChanged(win, folderPath, fileName);
-    }, 350);
+      void emitIfNewOrChanged(win, folderPath, fullPath);
+    }, delayMs);
     pendingTimers.set(key, timer);
   }
 
   async function diffDirectoryForChanges(win, folderPath) {
-    if (activeFolder !== folderPath || !fs.existsSync(folderPath)) return;
+    if (activeFolder !== folderPath || !fs.existsSync(folderPath) || isDiffRunning) return;
+    isDiffRunning = true;
     try {
       const items = await listPdfMetadata(folderPath);
       const currentKeys = new Set();
       for (const item of items) {
-        const key = item.name.toLowerCase();
+        const key = path.resolve(item.fullPath).toLowerCase();
         currentKeys.add(key);
         const signature = `${item.size}:${item.mtimeMs}`;
         if (knownFiles.get(key) !== signature && !pendingTimers.has(key)) {
-          scheduleFileCheck(win, folderPath, item.name);
+          scheduleFileCheck(win, folderPath, item.fullPath);
         }
       }
       // Clean deleted entries so re-adding a removed filename is detected immediately
       for (const key of Array.from(knownFiles.keys())) {
         if (!currentKeys.has(key)) {
           knownFiles.delete(key);
+          retryCounts.delete(key);
         }
       }
     } catch (err) {
       console.warn('[Electron Watcher] Directory diff failed:', err?.message || err);
+    } finally {
+      isDiffRunning = false;
     }
   }
 
@@ -244,40 +314,37 @@ function createPdfIntakeService({ ipcMain, dialog, BrowserWindow, shell }) {
         // Seed existing PDF signatures so only subsequent additions/updates emit events
         const existing = await listPdfMetadata(folderPath);
         for (const item of existing) {
-          knownFiles.set(item.name.toLowerCase(), `${item.size}:${item.mtimeMs}`);
-        }
-        try {
-          lastDirMtimeMs = Math.round((await fsp.stat(folderPath)).mtimeMs);
-        } catch {
-          lastDirMtimeMs = 0;
+          knownFiles.set(path.resolve(item.fullPath).toLowerCase(), `${item.size}:${item.mtimeMs}`);
         }
 
-        activeWatcher = fs.watch(folderPath, (_eventType, filename) => {
+        const handleWatchEvent = (_eventType, filename) => {
           if (filename) {
             scheduleFileCheck(win, folderPath, filename);
           } else {
             // Some Windows drivers/network shares pass null filename; diff metadata only
             void diffDirectoryForChanges(win, folderPath);
           }
-        });
+        };
+
+        if (process.platform === 'win32') {
+          try {
+            activeWatcher = fs.watch(folderPath, { recursive: true }, handleWatchEvent);
+          } catch {
+            activeWatcher = fs.watch(folderPath, handleWatchEvent);
+          }
+        } else {
+          activeWatcher = fs.watch(folderPath, handleWatchEvent);
+        }
 
         activeWatcher.on('error', (err) => {
           console.warn('[Electron Watcher] Watcher error:', err?.message || err);
         });
 
-        // Lightweight directory mtime guard (45s) catches silent OS drops without churning Win7 HDDs; fs.watch handles immediate arrivals.
-        pollInterval = setInterval(async () => {
+        // Lightweight metadata diff guard (10s) catches slow PDF writes/renames/overwrites even if NTFS dir mtime stays unchanged.
+        pollInterval = setInterval(() => {
           if (activeFolder !== folderPath || !fs.existsSync(folderPath)) return;
-          try {
-            const dirMtime = Math.round((await fsp.stat(folderPath)).mtimeMs);
-            if (dirMtime !== lastDirMtimeMs) {
-              lastDirMtimeMs = dirMtime;
-              await diffDirectoryForChanges(win, folderPath);
-            }
-          } catch {
-            // ignore transient stat failures
-          }
-        }, 45000);
+          void diffDirectoryForChanges(win, folderPath);
+        }, WATCHER_POLL_INTERVAL_MS);
         if (typeof pollInterval.unref === 'function') {
           pollInterval.unref();
         }

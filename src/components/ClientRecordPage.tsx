@@ -28,7 +28,12 @@ import {
   undoPendingPaymentEntry,
 } from '../utils/pendingPayments';
 import { createTrashItemFromSection, restoreTrashItemIntoYearData } from '../utils/trash';
-import { getIntakeFolderPath, promptIntakeFolder } from '../services/pdfFolderWatcher';
+import {
+  getIntakeFolderPath,
+  INTAKE_FOLDER_CHANGED_EVENT,
+  promptIntakeFolder,
+  setIntakeFolderPath,
+} from '../services/pdfFolderWatcher';
 import {
   getLocalPdfLink,
   isLocalPdfFeatureAvailable,
@@ -37,6 +42,7 @@ import {
   matchFolderPdfsToRecords,
   pickLocalPdfViaElectron,
   resolveExistingLocalPdfPath,
+  syncFolderFilenamesToIndex,
   unlinkLocalPdfFromRecord,
   type LocalPdfLink,
 } from '../services/localPdfLinks';
@@ -270,6 +276,17 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
     window.addEventListener(LOCAL_PDF_LINKS_CHANGED_EVENT, onLinksChanged);
     return () => window.removeEventListener(LOCAL_PDF_LINKS_CHANGED_EVENT, onLinksChanged);
   }, [hasElectronPdf]);
+
+  // Lightweight filename index sync when viewing Insurance on Desktop so vehicle-named PDFs appear immediately
+  useEffect(() => {
+    if (!hasElectronPdf || activeTab !== 'insurance' || !selectedYear) return;
+    void syncFolderFilenamesToIndex(activeBranch, selectedYear);
+    const onFolderChange = () => {
+      void syncFolderFilenamesToIndex(activeBranch, selectedYear);
+    };
+    window.addEventListener(INTAKE_FOLDER_CHANGED_EVENT, onFolderChange);
+    return () => window.removeEventListener(INTAKE_FOLDER_CHANGED_EVENT, onFolderChange);
+  }, [hasElectronPdf, activeTab, activeBranch, selectedYear]);
 
   // Form state
   const [formData, setFormData] = useState<RecordFormData>({
@@ -624,6 +641,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
         recordId: recordToDelete,
         vehicleNumber: removedRecord?.vehicleNumber,
         recordType: activeTab,
+        recordOnly: true,
       });
     }
 
@@ -791,6 +809,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
         recordId: rec.id,
         vehicleNumber: rec.vehicleNumber,
         policyNumber: rec.policyNumber,
+        notes: rec.notes,
         recordType: activeTab,
       });
       if (link) {
@@ -831,6 +850,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
           recordId: record.id,
           vehicleNumber: record.vehicleNumber,
           policyNumber: record.policyNumber,
+          notes: record.notes,
           recordType: activeTab,
         });
 
@@ -844,6 +864,9 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
         year: selectedYear,
         recordId: record.id,
         recordType: activeTab,
+        vehicleNumber: record.vehicleNumber,
+        policyNumber: record.policyNumber,
+        notes: record.notes,
         link,
       });
 
@@ -933,6 +956,7 @@ const ClientRecordPage = forwardRef<ClientRecordPageHandle, ClientRecordPageProp
     if (!folder) {
       const picked = await promptIntakeFolder(activeBranch, selectedYear, '');
       if (!picked) return;
+      setIntakeFolderPath(activeBranch, selectedYear, picked, { skipInitialCatchup: true });
       folder = picked;
     }
 

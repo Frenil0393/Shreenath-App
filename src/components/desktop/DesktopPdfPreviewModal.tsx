@@ -106,8 +106,27 @@ export default function DesktopPdfPreviewModal({
 
     const renderAllPages = async () => {
       try {
-        const bufferCopy = new Uint8Array(pdfBuffer.slice(0));
-        const loadingTask = pdfjsLib.getDocument({ data: bufferCopy });
+        const rawPdfData = pdfBuffer as ArrayBuffer | Uint8Array;
+        const bufferCopy =
+          rawPdfData instanceof Uint8Array
+            ? new Uint8Array(rawPdfData.slice())
+            : new Uint8Array(rawPdfData.slice(0));
+        const getDoc =
+          (pdfjsLib as any).getDocument ||
+          (pdfjsLib as any).default?.getDocument ||
+          (pdfjsLib as any).default;
+        if (typeof getDoc !== 'function') {
+          throw new Error('PDF preview engine could not be initialized.');
+        }
+        const loadingTask = getDoc({
+          data: bufferCopy,
+          disableFontFace: true,
+          disableAutoFetch: true,
+          disableStream: true,
+          isEvalSupported: false,
+          useSystemFonts: false,
+          verbosity: 0,
+        });
         loadedDoc = await loadingTask.promise;
         if (cancelled) return;
 

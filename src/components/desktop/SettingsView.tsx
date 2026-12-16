@@ -232,7 +232,7 @@ export default function SettingsView(p: Props) {
       ? await listUnscannedFolderPdfs(trimmedSelected, branch, year)
       : { unscanned: [] };
 
-    setIntakeFolderPath(branch, year, trimmedSelected, { skipInitialCatchup: true });
+    setIntakeFolderPath(branch, year, trimmedSelected, { skipInitialCatchup: unscanned.length > 0 });
     setFolderMap((prev) => ({ ...prev, [year]: trimmedSelected }));
 
     if (unscanned.length > 0 && p.onRequestConfirm) {

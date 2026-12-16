@@ -19,6 +19,7 @@ import {
   promptIntakeFolder,
   isElectronPDFIntakeAvailable,
   scanIntakeFolderDetailed,
+  requestIntakeCatchup,
   FolderScanProgress,
 } from '../../services/pdfFolderWatcher';
 
@@ -85,6 +86,13 @@ export default function DesktopPendingView({
   useEffect(() => {
     setVisibleCount(80);
   }, [activeBranch, activeYear, search]);
+
+  // Automatically pick up newly saved PDFs whenever opening Pending Policies (without needing manual click)
+  useEffect(() => {
+    if (!isElectronPDFIntakeAvailable() || !activeYear) return;
+    if (!getIntakeFolderPath(activeBranch, activeYear)) return;
+    requestIntakeCatchup(activeBranch, activeYear);
+  }, [activeBranch, activeYear]);
 
   // Filter records by active branch and search query
   const filteredRecords = useMemo(() => {

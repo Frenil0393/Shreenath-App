@@ -6,6 +6,7 @@ import {
   uploadRemotePendingInsurance,
   fetchRemotePendingInsurance,
 } from '../services/pendingInsuranceRemote';
+import { normalizeVehicleNumber } from '../utils/renewalMatcher';
 import { firebaseAuth, isFirebaseConfigured } from '../lib/firebase';
 import { ensureSharedUser, hasSharedAuthCredentials } from '../services/firebaseAuth';
 
@@ -59,6 +60,8 @@ export const usePendingInsuranceSync = (
 
   const currentRecordsRef = useRef<PendingInsuranceRecord[]>(pendingRecords);
   currentRecordsRef.current = pendingRecords;
+  const uploadChainRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingLocalWriteCountRef = useRef(0);
 
   // Track active branch switch and data restore events
   useEffect(() => {
@@ -76,7 +79,7 @@ export const usePendingInsuranceSync = (
     };
   }, [branchId]);
 
-  // Push local updates to remote & persist
+  // Push local updates sequentially to remote & persist
   const pushUpdate = useCallback(
     async (records: PendingInsuranceRecord[]) => {
       setPendingRecords(records);
@@ -84,14 +87,21 @@ export const usePendingInsuranceSync = (
       persistToLocalStorage(branchId, records);
 
       if (isRemoteEnabled) {
-        try {
-          setStatus('syncing');
-          await uploadRemotePendingInsurance(branchId, records);
-          setStatus('online');
-        } catch (err) {
-          console.error('[PendingSync] Failed to upload remote records:', err);
-          setStatus('error');
-        }
+        pendingLocalWriteCountRef.current += 1;
+        const nextWrite = uploadChainRef.current.then(async () => {
+          try {
+            setStatus('syncing');
+            await uploadRemotePendingInsurance(branchId, currentRecordsRef.current);
+            setStatus('online');
+          } catch (err) {
+            console.error('[PendingSync] Failed to upload remote records:', err);
+            setStatus('error');
+          } finally {
+            pendingLocalWriteCountRef.current = Math.max(0, pendingLocalWriteCountRef.current - 1);
+          }
+        });
+        uploadChainRef.current = nextWrite.catch(() => {});
+        await nextWrite;
       }
     },
     [branchId, isRemoteEnabled],
@@ -140,7 +150,7 @@ export const usePendingInsuranceSync = (
           (payload) => {
             if (!isSubscribed) return;
             const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-            if (payload.hasPendingWrites && isOnline) {
+            if ((payload.hasPendingWrites && isOnline) || pendingLocalWriteCountRef.current > 0) {
               return;
             }
             if (payload.fromCache && isOnline) {
@@ -230,17 +240,17 @@ export const usePendingInsuranceSync = (
     };
   }, [branchId, isRemoteEnabled, authUid]);
 
-  // Add new scanned records (deduplicating by vehicleNumber + year)
+  // Add new scanned records (deduplicating by canonical vehicleNumber + year)
   const addPendingRecords = useCallback(
     async (newRecords: PendingInsuranceRecord[]): Promise<number> => {
       const existing = currentRecordsRef.current;
       const existingKeys = new Set(
-        existing.map((r) => `${r.vehicleNumber.toUpperCase()}_${r.year}`),
+        existing.map((r) => `${normalizeVehicleNumber(r.vehicleNumber)}_${r.year}`),
       );
 
       const toAdd: PendingInsuranceRecord[] = [];
       for (const rec of newRecords) {
-        const key = `${rec.vehicleNumber.toUpperCase()}_${rec.year}`;
+        const key = `${normalizeVehicleNumber(rec.vehicleNumber)}_${rec.year}`;
         if (!existingKeys.has(key)) {
           existingKeys.add(key);
           toAdd.push(rec);
